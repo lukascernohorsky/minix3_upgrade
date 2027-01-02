@@ -91,7 +91,7 @@ struct fsdriver {
 	    struct timespec *mtime);
 	int (*fdr_mountpt)(ino_t ino_nr);
 	int (*fdr_statvfs)(struct statvfs *buf);
-	void (*fdr_sync)(void);
+	int (*fdr_sync)(void);
 	void (*fdr_driver)(dev_t dev, char *label);
 	ssize_t (*fdr_bread)(dev_t dev, struct fsdriver_data *data,
 	    size_t bytes, off_t pos, int call);
@@ -99,9 +99,14 @@ struct fsdriver {
 	    size_t bytes, off_t pos, int call);
 	ssize_t (*fdr_bpeek)(dev_t dev, struct fsdriver_data *data,
 	    size_t bytes, off_t pos, int call);
-	void (*fdr_bflush)(dev_t dev);
+	int (*fdr_bflush)(dev_t dev);
 	void (*fdr_postcall)(void);
 	void (*fdr_other)(const message *m_ptr, int ipc_status);
+	/* Checked unmount leaves the filesystem mounted on failure.
+	 * A server implements either this or the legacy void callback. */
+	int (*fdr_unmount_checked)(void);
+	/* Optional admission check for a recognized VFS request. */
+	int (*fdr_admit)(unsigned int request);
 };
 
 /* Functions defined by libfsdriver. */

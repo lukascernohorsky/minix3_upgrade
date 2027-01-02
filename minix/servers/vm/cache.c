@@ -8,6 +8,7 @@
 
 #include <assert.h>
 #include <string.h>
+#include <stdint.h>
 
 #include <minix/hash.h>
 
@@ -213,8 +214,16 @@ struct cached_page *find_cached_page_byino(dev_t dev, ino_t ino, u64_t ino_off, 
 	return NULL;
 }
 
-int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
-	struct phys_block *pb)
+int cache_has_file_refs(const struct cached_page *cp)
+{
+    for (const struct phys_region *pr=cp->page->firstregion;pr;
+        pr=pr->next_ph_list)
+        if (pr->memtype==&mem_type_mappedfile) return 1;
+    return 0;
+}
+
+static int publish_cache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off,
+    int flags, struct phys_block *pb, int replace)
 {
 	int hv_dev;
         struct cached_page *hb;
@@ -223,6 +232,7 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
 		printf("VM: already in cache\n");
 		return EINVAL;
 	}
+	if (pb->refcount == UINT32_MAX) return EOVERFLOW;
 
         if(!SLABALLOC(hb)) {
                 printf("VM: no memory for cache node\n");
@@ -230,6 +240,21 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
         }
 
 	assert(dev != NO_DEV);
+    if (replace) {
+        /* Allocation may evict cache-only entries. Reacquire the old
+         * record by its key only after reserving the replacement node. */
+        struct cached_page *old=find_cached_page_bydev(dev,dev_off,
+            VMC_NO_INODE,0,0);
+        if (old) {
+            /* Until native MFS can reattach the same backing, preserve the
+             * canonical record if ordinary file mappings still refer to it. */
+            if (cache_has_file_refs(old)) {
+                SLABFREE(hb);
+                return EBUSY;
+            }
+            rmcache(old);
+        }
+    }
 #if CACHE_SANITY
 	assert(!find_cached_page_bydev(dev, dev_off, ino, ino_off));
 #endif
@@ -256,6 +281,20 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
 	return OK;
 }
 
+int addcache(dev_t dev,u64_t dev_off,ino_t ino,u64_t ino_off,int flags,
+    struct phys_block *pb)
+{
+    return publish_cache(dev,dev_off,ino,ino_off,flags,pb,0);
+}
+
+/* Native MFS has already validated and pinned the candidate frame.
+ * Do not destroy an existing record before all fallible allocation. */
+int replacecache(dev_t dev,u64_t dev_off,ino_t ino,u64_t ino_off,int flags,
+    struct phys_block *pb)
+{
+    return publish_cache(dev,dev_off,ino,ino_off,flags,pb,1);
+}
+
 void rmcache(struct cached_page *cp)
 {
 	struct phys_block *pb = cp->page;
@@ -263,6 +302,11 @@ void rmcache(struct cached_page *cp)
 
 	assert(cp->page->flags & PBF_INCACHE);
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	/* Retire the independent kernel cache pin before the last cache
+	 * reference can release a frame to VM's allocator. */
+	if (pb->flags&PBF_NATIVE_CACHE) vm_native_mfs_cache_unpin(pb);
+#endif
 	cp->page->flags &= ~PBF_INCACHE;
 
 	rmhash_bydev(cp, &cache_hash_bydev[hv_dev]);
@@ -289,18 +333,14 @@ int cache_freepages(int pages)
 {
 	struct cached_page *cp, *newercp;
 	int freed = 0;
-	int oldsteps = 0;
-	int skips = 0;
 
 	for(cp = lru_oldest; cp && freed < pages; cp = newercp) {
 		newercp = cp->newer;
 		assert(cp->page->refcount >= 1);
-		if(cp->page->refcount == 1) {
+		if(pb_cache_only(cp->page)) {
 			rmcache(cp);
 			freed++;
-			skips = 0;
-		} else skips++;
-		oldsteps++;
+		}
 	}
 
 	return freed;

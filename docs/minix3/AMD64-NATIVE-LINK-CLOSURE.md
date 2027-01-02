@@ -758,3 +758,85 @@ reservation calculation, not measured runtime memory headroom or boot.
 
 The corresponding actual firmware test kernel links for both profiles
 with the expanded root; it is not executed in this host-only step.
+
+### ACPI static service link (2026-12-30)
+
+The existing storage qualification now also links the actual 151 ACPICA
+production translation units into a static ELF64 ACPI service using the
+ordered MINIX service libraries and real CSU. The gate checks ELF class,
+executable type, absence of strong undefined imports and dynamic loader,
+and non-writable executable load segments. It consumes only the combined
+object freshly produced by the existing native ACPICA object-inventory
+check; it does not install or execute the ACPI service. PCI and AHCI
+checks are retained. The complete storage gate runs in the existing
+AMD64 runcom workflow. ACPI firmware access, interrupts, resource
+authorization, SATA transfers, installer media and installed-disk boot
+remain separate runtime qualification requirements.
+
+[Runcom CI #50](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52755538645)
+stopped before guest execution in the fortified GCC build of the actual
+ACPICA table lookup. The six-byte OEM ID and eight-byte OEM table ID are
+fixed-width byte fields, not C strings. Their normalization now copies up
+to the field width and zero-pads shorter inputs, retaining the existing
+lookup comparisons, signature handling and table validation. The host-model
+object gate explicitly enables fortification; a native test exercises 18
+ordinary identifier and field-width combinations, without touching firmware.
+No compiler warning, validation, or service permission is disabled.
+
+### AHCI ordinary storage requests
+
+The existing AHCI driver now uses the available physical descriptor capacity
+of its existing authorized mapping call, reserves space for both sector pads,
+and validates the exact requested byte total and original alignment and
+32-bit DMA aperture before submission. A contiguous or fragmented ordinary
+buffer is accepted only when the mapping is complete; incomplete mappings
+still fail. Opening absent or out-of-device partitions fails before the open
+count or worker count is changed. The final close reports an actual supported
+cache-flush failure and retains the existing shutdown check; devices without
+flush capability retain their prior close behavior. These checks do not change
+PCI/VM authorization, device activation or ownership. Native object and inert
+host fixtures qualify the source in both IPC profiles, not actual SATA I/O.
+
+### Dedicated SATA data/flush qualification
+
+The test-only source `releasetools/amd64_ahci_data_probe.c` supplies two
+isolation-separated modes. A host binary creates a **new**, exclusive
+16 MiB regular scratch image with a run-specific 32-hex-character nonce.
+The host also verifies every byte after the guest stops. The MINIX binary
+rejects paths other than whole primary-controller disk nodes, requires a
+block device, exact zero-base capacity and the complete expected scratch
+contents before writing. It writes two bounded sectors, requests the
+existing `DIOCFLUSH` ioctl, reads back every byte, and checks close status.
+No host device or real installation disk is used. The runtime marker and
+independent host comparison are both necessary; an object, static link or
+host fixture test is not runtime proof.
+
+The qualification-only binary is compiled and exported with
+`X86_AHCI_DATA_PROBE=yes` alongside native startup applications. It is
+deliberately excluded from the ordinary RAM-root stage. Do not execute it
+until the existing authorized PCI/ACPI/AHCI resource and VM/DMA/IRQ
+lifecycle is operational in a disposable guest. Next require the real
+AHCI-backed filesystem root and actual installed SATA reboot. The native
+release qualification guard remains in effect; no driver permissions are
+broadened to make this test pass.
+
+### Storage resource admission and teardown
+
+Before admitting storage services to the native AMD64 boot, the legacy
+ACPI-wide physical-memory grant is explicitly refused on AMD64. This is
+a fail-closed qualification state, not a replacement firmware resource
+authority. The legacy i386 behaviour is unchanged. Normal ACPI table and
+device-resource handling still needs a validated firmware inventory and
+independently enforced ownership; do not activate the storage probe by
+granting broad access.
+
+AHCI independently checks the configured SATA/AHCI PCI class after
+reservation and checks the BAR alignment. It enforces DMA buffer alignment
+in release builds in addition to the unchanged 32-bit aperture. Because registering the existing IRQ policy may itself unmask the line,
+both registration and enable follow reset, confirmed hardware masking,
+and preparation and activation of all port resources. Teardown must successfully
+withdraw the IRQ policy before freeing buffers or unmapping registers; an
+unconfirmed withdrawal leaves the backing allocated. These are conservative
+checks of existing interfaces, not proof of DMA isolation or successful
+device activation. The inert fixture and actual object builds are separate
+from the future real device qualification.

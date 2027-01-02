@@ -28,6 +28,14 @@ run releasetools/test_x86_native_mthread_archive.sh "$nbmake"
 export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
+run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers"
+( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
+  if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
+  run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120"
+  run releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/ahci-headers120"
+  run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" )
 run releasetools/test_x86_native_ipc_wire.sh "$work/headers"
 run releasetools/test_x86_ipc_selector.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_ipc_compact.sh "$work/headers"
@@ -85,8 +93,8 @@ test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual SEF state and G
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
@@ -161,8 +169,8 @@ for bits in 32 64; do
         "PASS: ELF$bits full libm demand client closes through actual numeric and compiler-rt archives; missing-libm control detected"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
-    for lib in z bz2; do
-        case "$lib" in z) n=15;; bz2) n=7;; esac
+    for lib in z bz2 lzma; do
+        case "$lib" in z) n=15;; bz2) n=7;; lzma) n=69;; esac
         for marker in \
             "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
             "PASS: ELF$bits lib$lib demand client resolves compression providers; exact residual libc imports and missing-library control verified"; do
@@ -182,14 +190,15 @@ for bits in 32 64; do
         done
     done
 done
-test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (143 native, 276 bitcode graph; no duplicates)' "$log")" -eq 1
 for marker in \
     "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \
     "PASS: actual MINIX Clang + MINIX binutils ELF64 complete MINIX makecontext declaration" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
     "PASS: actual MINIX Clang + MINIX binutils ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 complete production libmthread archive (13 objects; no execution)" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
@@ -202,7 +211,7 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 for prefix in '' 'IPC120: '; do
-    test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM four-level construction core, nine public functions, no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM four-level construction core, fifteen public functions, no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM activation preparation and physical root publication" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual native boot-image allocator/loader and VM core linked; no target execution" "$log")" -eq 1
@@ -216,6 +225,18 @@ for prefix in '' 'IPC120: '; do
         test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF$bits actual VM region AVL 16 public functions; no target execution" "$log")" -eq 1
     done
 done
-echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
 test "$(grep -Fxc 'PASS: earm actual selected VM page-table source path (no cross-architecture fallback)' "$log")" -eq 1
+for mode in UP SMP; do
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF32 IPC56 $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 2
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF32 IPC56 $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 2
+    for payload in 56 120; do
+        test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 1
+        test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 1
+    done
+done
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 IPC56 actual 151 ACPICA objects, native widths and combined relocatable (no device activation)' "$log")" -eq 2
+for payload in 56 120; do
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload actual 151 ACPICA objects, native widths and combined relocatable (no device activation)" "$log")" -eq 1
+done
+echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
 echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers and libc paths'

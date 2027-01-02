@@ -11,6 +11,28 @@
 extern void __minix_init(void);
 extern struct minix_kerninfo *_minix_kerninfo;
 
+/* The independent boot-only VM executable has no filesystem or file
+ * regions. The real pt_writemap() compares these memory-type identities
+ * even when its cache paths are unreachable here. Provide distinct
+ * fixture identities, with no callbacks or backing memory; production
+ * VM links the real types from mem_cache.c and mem_file.c instead. */
+#if !defined(MINIX_AMD64_VM_BOOT_FIXTURE)
+#error This VM fixture must not be used as the production VM
+#endif
+mem_type_t mem_type_cache = { .name = "unavailable fixture cache" };
+mem_type_t mem_type_mappedfile = { .name = "unavailable fixture file" };
+mem_type_t mem_type_anon = { .name = "unavailable fixture anonymous region" };
+
+/* The independent boot fixture has no file cache. A lookup can never
+ * supply backing data or satisfy the real native publication check. */
+struct cached_page *find_cached_page_byino(dev_t dev, ino_t ino,
+    u64_t offset, int touchlru)
+{
+    (void)dev; (void)ino; (void)offset; (void)touchlru;
+    return NULL;
+}
+
+
 int vm_check(void)
 {
     vmctl_pdbr_t pdbr;

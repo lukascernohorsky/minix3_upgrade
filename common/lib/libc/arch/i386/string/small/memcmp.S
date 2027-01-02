@@ -49,3 +49,8 @@ ENTRY(memcmp)
 	decl %eax
 	ret
 END(memcmp)
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

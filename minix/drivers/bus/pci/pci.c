@@ -47,7 +47,6 @@ Created:	Jan 2000 by Philip Homburg <philip@cs.vu.nl>
 
 #define BAM_NR		6	/* Number of base-address registers */
 
-struct pci_acl pci_acl[NR_DRIVERS];
 
 static struct pcibus
 {

@@ -24,29 +24,46 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <assert.h>
+#include <stdint.h>
 
 #include "glo.h"
 #include "proto.h"
 #include "util.h"
 #include "region.h"
+#include "checked_range.h"
+
+/* Only scalar identity is retained across a VFS callback. The region
+ * may be unmapped, split or replaced while an I/O is outstanding. The
+ * original VM descriptor stays valid until the FIFO has serviced FDIO. */
+struct pending_file_page {
+	u64_t offset;
+	u32_t region_id;
+	int fd;
+};
 
 struct pf_state {
         endpoint_t ep;
         vir_bytes vaddr;
 	u32_t err;
+	struct pending_file_page file;
 };
 
 struct hm_state {
 	endpoint_t caller;	/* KERNEL or process? if NONE, no callback */
 	endpoint_t requestor;	/* on behalf of whom? */
 	int transid;		/* VFS transaction id if valid */
-	struct vmproc *vmp;	/* target address space */
+	endpoint_t target;	/* full endpoint of target address space */
 	vir_bytes mem, len;	/* memory range */
 	int wrflag;		/* must it be writable or not */
 	int valid;		/* sanity check */
 	int vfs_avail;		/* may vfs be called to satisfy this range? */
+	struct pending_file_page file;
 #define VALID	0xc0ff1
 };
+
+/* The minimum VFS queue callback allocation is 70 bytes. */
+_Static_assert(sizeof(struct pf_state) <= 70, "page fault callback state");
+_Static_assert(sizeof(struct hm_state) <= 70, "memory check callback state");
 
 static void handle_memory_continue(struct vmproc *vmp, message *m,
         void *arg, void *statearg);
@@ -69,9 +86,68 @@ char *pf_errstr(u32_t err)
 	return buf;
 }
 
+/* Capture the backing of the exact virtual byte within a file region.
+ * The non-reused region ID distinguishes an unmap/remap even if the
+ * same file, descriptor and virtual address are used again. */
+static struct pending_file_page file_page_identity(struct vir_region *vr,
+    vir_bytes addr)
+{
+	struct pending_file_page id = {0};
+	if (vr && vr->id && vr->def_memtype == &mem_type_mappedfile &&
+	    vr->param.file.inited && vr->param.file.fdref &&
+	    addr >= vr->vaddr && addr - vr->vaddr < vr->length &&
+	    addr - vr->vaddr <= UINT64_MAX - vr->param.file.offset) {
+		id.region_id = vr->id;
+		id.offset = vr->param.file.offset + (addr - vr->vaddr);
+		id.fd = vr->param.file.fdref->fd;
+	}
+	return id;
+}
+
+static int file_page_matches(struct vmproc *vmp, vir_bytes addr, int write,
+    const struct pending_file_page *expected)
+{
+	struct vir_region *vr = map_lookup(vmp, addr, NULL);
+	struct pending_file_page current = file_page_identity(vr, addr);
+	return expected->region_id && current.region_id == expected->region_id &&
+	    current.fd == expected->fd && current.offset == expected->offset &&
+	    (!write || (vr->flags & VR_WRITABLE));
+}
+
+/* Only the original, still-current region can lose its empty placeholder.
+ * The callback retains no region or block pointer across the I/O. */
+static void discard_failed_file_page(struct vmproc *vmp, vir_bytes addr,
+    int write, const struct pending_file_page *expected)
+{
+	struct vir_region *vr;
+
+	if (!file_page_matches(vmp, addr, write, expected))
+		return;
+	vr = map_lookup(vmp, addr, NULL);
+	map_discard_file_placeholder(vr, addr - vr->vaddr);
+}
+
 static void pf_cont(struct vmproc *vmp, message *m, void *arg, void *statearg);
 
 static void handle_memory_continue(struct vmproc *vmp, message *m, void *arg, void *statearg);
+
+/* Only terminate a live fault using the existing PM signal and kernel
+ * fault completion protocol. A failed file read may not retry as success. */
+static void pagefault_failed(endpoint_t ep)
+{
+    int r;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    /* Native VM can complete only the recorded hardware fault; the
+     * kernel queues the corresponding signal to the existing PM. */
+    if ((r=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, EFAULT)) != OK)
+        panic("do_pagefaults: native failure completion: %d", r);
+#else
+    if ((r=sys_kill(ep, SIGSEGV)) != OK)
+        panic("sys_kill failed: %d", r);
+    if ((r=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0)) != OK)
+        panic("do_pagefaults: sys_vmctl failed: %d", ep);
+#endif
+}
 
 static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry)
 {
@@ -99,10 +175,7 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
 					ep, addr, pf_errstr(err));
 			sys_diagctl_stacktrace(ep);
 		}
-		if((s=sys_kill(vmp->vm_endpoint, SIGSEGV)) != OK)
-			panic("sys_kill failed: %d", s);
-		if((s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0 /*unused*/)) != OK)
-			panic("do_pagefaults: sys_vmctl failed: %d", ep);
+		pagefault_failed(ep);
 		return;
 	}
 
@@ -110,10 +183,7 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
 	if(!(region->flags & VR_WRITABLE) && wr) {
 		printf("VM: pagefault: SIGSEGV %d ro map 0x%lx %s\n",
 				ep, addr, pf_errstr(err));
-		if((s=sys_kill(vmp->vm_endpoint, SIGSEGV)) != OK)
-			panic("sys_kill failed: %d", s);
-		if((s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0 /*unused*/)) != OK)
-			panic("do_pagefaults: sys_vmctl failed: %d", ep);
+		pagefault_failed(ep);
 		return;
 	}
 
@@ -129,6 +199,7 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
 		state.ep = ep;
 		state.vaddr = addr;
 		state.err = err;
+		state.file = file_page_identity(region, addr);
 		result = map_pf(vmp, region, offset, wr, pf_cont,
 			&state, sizeof(state), &io);
 	}
@@ -143,18 +214,18 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
 
 	if(result != OK) {
 		printf("VM: pagefault: SIGSEGV %d pagefault not handled\n", ep);
-		if((s=sys_kill(ep, SIGSEGV)) != OK)
-			panic("sys_kill failed: %d", s);
-		if((s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0 /*unused*/)) != OK)
-			panic("do_pagefaults: sys_vmctl failed: %d", ep);
+		pagefault_failed(ep);
 		return;
 	}
 
         pt_clearmapcache();
 
 	/* Pagefault is handled, so now reactivate the process. */
-	if((s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0 /*unused*/)) != OK)
-		panic("do_pagefaults: sys_vmctl failed: %d", ep);
+	s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	if (s==EFAULT) { pagefault_failed(ep); return; }
+#endif
+	if (s!=OK) panic("do_pagefaults: sys_vmctl failed: %d", ep);
 }
 
 
@@ -163,7 +234,20 @@ static void pf_cont(struct vmproc *vmp, message *m,
 {
 	struct pf_state *state = statearg;
 	int p;
-	if(vm_isokendpt(state->ep, &p) != OK) return;	/* signal */
+	if (!vmp || vm_isokendpt(state->ep, &p) != OK ||
+	    vmp != &vmproc[p] || (vmp->vm_flags & VMF_EXITING)) return;
+	if (m->VMV_RESULT != OK) {
+		discard_failed_file_page(vmp, state->vaddr,
+		    PFERR_WRITE(state->err), &state->file);
+		printf("VM: pagefault: file I/O failed for %d\n", state->ep);
+		pagefault_failed(state->ep);
+		return;
+	}
+	if (!file_page_matches(vmp, state->vaddr, PFERR_WRITE(state->err),
+	    &state->file)) {
+		pagefault_failed(state->ep);
+		return;
+	}
 	handle_pagefault(state->ep, state->vaddr, state->err, 1);
 }
 
@@ -176,12 +260,34 @@ static void handle_memory_continue(struct vmproc *vmp, message *m,
 	assert(state->caller != NONE);
 	assert(state->valid == VALID);
 
+	/* VFS may finish a normal read after the target begins exit. Never
+	 * follow a slot pointer across asynchronous I/O. Complete a live
+	 * requesting operation with the normal error instead. */
+	int p;
+	if (state->caller == KERNEL) {
+		if (vm_isokendpt(state->requestor, &p) != OK) return;
+		if (vmproc[p].vm_flags & VMF_EXITING) {
+			handle_memory_final(state, EFAULT);
+			return;
+		}
+	}
+	if (!vmp || vm_isokendpt(state->target, &p) != OK ||
+	    vmp != &vmproc[p] || (vmp->vm_flags & VMF_EXITING)) {
+		handle_memory_final(state, EFAULT);
+		return;
+	}
 	if(m->VMV_RESULT != OK) {
+		discard_failed_file_page(vmp, state->mem, state->wrflag,
+		    &state->file);
 		printf("VM: handle_memory_continue: vfs request failed\n");
 		handle_memory_final(state, m->VMV_RESULT);
 		return;
 	}
 
+	if (!file_page_matches(vmp, state->mem, state->wrflag, &state->file)) {
+		handle_memory_final(state, EFAULT);
+		return;
+	}
 	r = handle_memory_step(state, TRUE /*retry*/);
 
 	assert(state->valid == VALID);
@@ -203,6 +309,10 @@ static void handle_memory_final(struct hm_state *state, int result)
 	assert(state->valid == VALID);
 
 	if(state->caller == KERNEL) {
+		int p;
+		/* The exact requestor may have exited while VFS was busy. A
+		 * successor in the same slot must never receive this reply. */
+		if (vm_isokendpt(state->requestor, &p) != OK) return;
 		if((r=sys_vmctl(state->requestor, VMCTL_MEMREQ_REPLY, result)) != OK)
 			panic("handle_memory_continue: sys_vmctl failed: %d", r);
 	} else if(state->caller != NONE) {
@@ -239,6 +349,9 @@ static void handle_memory_final(struct hm_state *state, int result)
  *===========================================================================*/
 void do_pagefaults(message *m)
 {
+	int slot;
+	if (vm_isokendpt(m->m_source,&slot)!=OK ||
+	    (vmproc[slot].vm_flags&VMF_EXITING)) return;
 	handle_pagefault(m->m_source, m->VPF_ADDR, m->VPF_FLAGS, 0);
 }
 
@@ -257,16 +370,9 @@ int handle_memory_start(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 {
 	int r;
 	struct hm_state state;
-	vir_bytes o;
+	uint64_t aligned, rounded;
 
-	if((o = mem % PAGE_SIZE)) {
-		mem -= o;
-		len += o;
-	}
-
-	len = roundup(len, PAGE_SIZE);
-
-	state.vmp = vmp;
+	state.target = vmp->vm_endpoint;
 	state.mem = mem;
 	state.len = len;
 	state.wrflag = wrflag;
@@ -275,8 +381,18 @@ int handle_memory_start(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 	state.transid = transid;
 	state.valid = VALID;
 	state.vfs_avail = vfs_avail;
+	state.file = (struct pending_file_page){0};
 
-	r = handle_memory_step(&state, FALSE /*retry*/);
+	/* An empty memory operation touches no pages. Align nonempty
+	 * ranges without truncation on either supported address width. */
+	if (!len) r = OK;
+	else if (!vm_checked_page_range(mem, len, VM_PAGE_SIZE,
+	    (vir_bytes)-1, &aligned, &rounded)) r = EFAULT;
+	else {
+		state.mem = (vir_bytes)aligned;
+		state.len = (vir_bytes)rounded;
+		r = handle_memory_step(&state, FALSE /*retry*/);
+	}
 
 	if(r == SUSPEND) {
 		assert(caller != NONE);
@@ -309,10 +425,26 @@ void do_memory(void)
 		case VMPTYPE_CHECK:
 		{
 			int transid = 0;
-			int vfs_avail;
+			int vfs_avail, reqslot;
 
-			if(vm_isokendpt(who, &p) != OK)
-				panic("do_memory: bad endpoint: %d", who);
+			if (vm_isokendpt(requestor, &reqslot) != OK)
+				break;
+			/* The kernel may have delivered the request just before
+			 * the target retired in VM. Complete the live requester
+			 * with an ordinary error, rather than following its slot
+			 * or aborting the VM service. */
+			if ((vmproc[reqslot].vm_flags & VMF_EXITING) ||
+			    vm_isokendpt(who, &p) != OK ||
+			    (vmproc[p].vm_flags & VMF_EXITING)) {
+				struct hm_state state = {
+					.caller = KERNEL,
+					.requestor = requestor,
+					.target = who,
+					.valid = VALID
+				};
+				handle_memory_final(&state, EFAULT);
+				break;
+			}
 			vmp = &vmproc[p];
 
 			assert(!IS_VFS_FS_TRANSID(transid));
@@ -336,19 +468,23 @@ void do_memory(void)
 static int handle_memory_step(struct hm_state *hmstate, int retry)
 {
 	struct vir_region *region;
+	struct vmproc *vmp;
 	vir_bytes offset, length, sublen;
-	int r;
+	int r, p;
 
 	/* Page-align memory and length. */
 	assert(hmstate);
 	assert(hmstate->valid == VALID);
 	assert(!(hmstate->mem % VM_PAGE_SIZE));
 	assert(!(hmstate->len % VM_PAGE_SIZE));
+	if (vm_isokendpt(hmstate->target, &p) != OK) return EFAULT;
+	vmp = &vmproc[p];
+	if (vmp->vm_flags & VMF_EXITING) return EFAULT;
 
 	while(hmstate->len > 0) {
-		if(!(region = map_lookup(hmstate->vmp, hmstate->mem, NULL))) {
+		if(!(region = map_lookup(vmp, hmstate->mem, NULL))) {
 #if VERBOSE
-			map_printmap(hmstate->vmp);
+			map_printmap(vmp);
 			printf("VM: do_memory: memory doesn't exist\n");
 #endif
 			return EFAULT;
@@ -363,7 +499,7 @@ static int handle_memory_step(struct hm_state *hmstate, int retry)
 		assert(!(region->vaddr % VM_PAGE_SIZE));
 		offset = hmstate->mem - region->vaddr;
 		length = hmstate->len;
-		if (offset + length > region->length)
+		if (length > region->length - offset)
 			length = region->length - offset;
 
 		/*
@@ -391,12 +527,13 @@ static int handle_memory_step(struct hm_state *hmstate, int retry)
 			if((region->def_memtype == &mem_type_mappedfile &&
 			    (!hmstate->vfs_avail || retry)) ||
 			    hmstate->caller == NONE) {
-				r = map_handle_memory(hmstate->vmp, region,
+				r = map_handle_memory(vmp, region,
 				    offset, sublen, hmstate->wrflag, NULL,
 				    NULL, 0);
 				assert(r != SUSPEND);
 			} else {
-				r = map_handle_memory(hmstate->vmp, region,
+				hmstate->file = file_page_identity(region, hmstate->mem);
+				r = map_handle_memory(vmp, region,
 				    offset, sublen, hmstate->wrflag,
 				    handle_memory_continue, hmstate,
 				    sizeof(*hmstate));

@@ -103,7 +103,7 @@ for arch in $arches; do
     # Real common VM source graph, not a VM build or page-table test.
     printf '%s\n' main alloc utility exit fork break mmap slaballoc region pagefaults pagetable \
         rs pb regionavl mem_anon mem_directphys mem_anon_contig mem_shared mem_cache cache \
-        vfs mem_file fdref acl dma_lease dma_lease_vm > "$work/vm-names"
+        vfs mem_file fdref acl dma_lease dma_lease_vm phys_owner > "$work/vm-names"
     if [ "$arch" = x86_64 ]; then
         printf "%s\n" pt64_core pt64_vm_range pt64_vm_boot_image pt64_vm_arena pt64_vm_reservation >> "$work/vm-names"
     fi

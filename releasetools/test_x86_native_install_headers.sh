@@ -64,7 +64,7 @@ for bits in 32 64; do
         makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/dev includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/uvm includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
-        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu minix/lib/libexec; do
+        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu lib/libpci minix/lib/libexec; do
             makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         done
         makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
@@ -77,6 +77,8 @@ for bits in 32 64; do
     awk '{for(i=1;i<=NF;i++) print "./usr/include/minix/" $i}' "$work/minix-inc" > "$work/expected-set"
     makeinc minix/lib/libexec -V '${INCS}' > "$work/exec-inc"
     test "$(cat "$work/exec-inc")" = libexec.h
+    test "$(makeinc lib/libpci -V '${INCS}')" = pci.h
+    awk '$1=="./usr/include/pci.h" {n++; if($2!="comp-c-include") bad=1} END{exit bad || n!=1}' "$root/distrib/sets/lists/comp/mi"
     printf '%s\n' ./usr/include/libexec.h >> "$work/expected-set"
     awk 'NR==FNR {needed[$1]=1; next}
          $1 in needed {if ($2=="minix-comp" && NF==2) seen[$1]++; else bad=1}
@@ -85,19 +87,21 @@ for bits in 32 64; do
          } exit bad}' "$work/expected-set" "$root/distrib/sets/lists/minix-comp/mi"
     if [ "$bits" = 64 ]; then
         makeinc minix/include/arch/x86_64/include -V '${INCS}' > "$work/amd64-inc"
-        awk '{for(i=1;i<=NF;i++) print "./usr/include/amd64/" $i}' "$work/amd64-inc" | sort > "$work/expected-md"
+        { awk '{for(i=1;i<=NF;i++) print "./usr/include/amd64/" $i}' "$work/amd64-inc";
+          printf "%s\n" ./usr/include/x86/minix_interrupt.h; } | sort > "$work/expected-md"
         awk '$1 !~ /^#/ && NF {if ($2!="minix-comp" || NF!=2) bad=1; print $1} END{exit bad}' \
             "$root/distrib/sets/lists/minix-comp/md.amd64" > "$work/raw"
         sort "$work/raw" > "$work/actual-md"
         cmp "$work/expected-md" "$work/actual-md"
     fi
+    awk '$1=="./usr/include/x86/minix_interrupt.h" {n++; if($2!="minix-comp" || NF!=2) bad=1} END{exit bad || n!=1}' "$root/distrib/sets/lists/minix-comp/md.$machine"
     echo "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set"
 
     # Assert every file against the actual evaluated leaf manifests, not a
     # hand-selected header sample or assumed total. No source include fallback.
     : > "$work/files"; : > "$work/links"
     for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci sys/uvm include \
-        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu minix/lib/libexec \
+        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu lib/libpci minix/lib/libexec \
         minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
         minix/include/ddekit/minix minix/include/libdde minix/include/minix \
         minix/include/net minix/include/net/gen minix/include/sys \
@@ -157,11 +161,31 @@ for bits in 32 64; do
 #include <unistd.h>
 #include <locale.h>
 #include <machine/archconst.h>
+#include <machine/memory.h>
+#include <machine/ipcconst.h>
+#include <minix/ipcconst.h>
 #include <sys/exec_elf.h>
 #include <machine/elf.h>
 #include <minix/type.h>
 #include <minix/const.h>
 #include <libexec.h>
+_Static_assert(IO_MEMORY_BEGIN == 0 && IO_MEMORY_END == 0xffff, "physical I/O landmarks");
+_Static_assert(BASE_MEM_END + 1 == UPPER_MEM_BEGIN, "PC low memory landmarks");
+_Static_assert(UPPER_MEM_END + 1 == EXTENDED_MEM_BEGIN, "PC extended memory start");
+_Static_assert(UMA_COLOR_TEXT_BEGIN == 0xb8000, "legacy color text address");
+#if EXPECTED_WIDTH == 8
+_Static_assert(KERVEC_INTR == 0xf0 && IPCVEC_INTR == 0xf1, "AMD64 native trap vectors");
+#ifdef EXTENDED_MEM_END
+#error AMD64 physical ceiling must not be copied from i386
+#endif
+#if defined(KERVEC_UM) || defined(IPCVEC_UM)
+#error AMD64 user-mapped alternate trap vectors are not implemented
+#endif
+#else
+_Static_assert(KERVEC_INTR == 32 && IPCVEC_INTR == 33, "i386 trap vectors unchanged");
+_Static_assert(KERVEC_UM == 34 && IPCVEC_UM == 35, "i386 user-mapped vectors unchanged");
+_Static_assert(EXTENDED_MEM_END == 0xffffffffU, "i386 physical ceiling unchanged");
+#endif
 _Static_assert(sizeof(void *) == EXPECTED_WIDTH, "pointer");
 _Static_assert(sizeof(size_t) == EXPECTED_WIDTH, "size_t");
 _Static_assert(sizeof(uintptr_t) == EXPECTED_WIDTH, "uintptr_t");
@@ -200,6 +224,7 @@ CLIENT
         mv "$inc" "$export_dir/ELF$bits"
         test ! -e "$inc"
     fi
+    echo "PASS: ELF$bits installed native architecture IPC vectors and PC memory landmarks"
     echo "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version"
     echo "PASS: $label ELF$bits ordinary client from actual installed public header subset (no source fallback)"
 done

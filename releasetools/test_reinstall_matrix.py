@@ -2,6 +2,7 @@
 """Host checks for MBR R/F scheduling and neighboring disk protection."""
 import ast
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -49,6 +50,13 @@ class ReinstallMatrixTests(unittest.TestCase):
         self.assertEqual(LANES['mbr'], ['mbr-reinstall'])
         outputs = dict.fromkeys(LANES, 'false')
         outputs['mbr'] = 'true'
+        # Network qualification is an independent selection output,
+        # not a separate job in LANES.
+        outputs['virtio_network'] = 'false'
+        outputs["virtio_devices"] = "false"
+        outputs["virtio_matrix"] = json.dumps([
+            {"transport": transport, "scope": "network"}
+            for transport in ("legacy", "modern")])
         jobs = {'build': {'result': 'success', 'outputs': outputs},
                 'mbr-reinstall': {'result': 'success'}}
         required, errors = evaluate(jobs, 'false')

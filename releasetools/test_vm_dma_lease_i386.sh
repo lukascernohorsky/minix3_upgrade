@@ -19,7 +19,6 @@ for p in "$root"/sys/sys/* "$root"/minix/include/sys/*; do
     ln -sfT "$p" "$inc/sys/${p##*/}"
 done
 ln -sfT "$root/sys/arch/x86/include" "$inc/x86"
-ln -sfT "$root/minix/include/minix" "$inc/minix"
 ln -sfT "$root/sys/uvm" "$inc/uvm"
 ln -sfT "$root/sys/dev" "$inc/dev"
 gccinc=$(gcc -print-file-name=include)

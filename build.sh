@@ -1045,6 +1045,7 @@ Usage: ${progname} [-EhnorUuxy] [-a arch] [-B buildid] [-C cdextras]
     params              Display various make(1) parameters.
     target-check        Check MINIX port readiness without building tools.
     amd64-runcom        Build and test the AMD64 shell startup in QEMU (-O required).
+    amd64-toolchain     Qualify the x86 cross-toolchain and archives (-O required).
     ipc-profile         Show selected MINIX IPC payload and envelope (no build).
     list-arch           Display a list of valid MACHINE/MACHINE_ARCH values,
                         and exit.  The list may be narrowed by passing glob
@@ -1363,6 +1364,7 @@ parseoptions()
 		syspkgs|\
 		target-check|\
 		amd64-runcom|\
+		amd64-toolchain|\
 		ipc-profile|\
 		tools)
 			;;
@@ -2241,6 +2243,18 @@ main()
 		${runcmd} sh "${TOP}/releasetools/amd64_transfer/runcom.sh" "${TOP_objdir}" "${MINIX_IPC_PAYLOAD}" || bomb "AMD64 runcom failed"
 		exit 0 ;;
 	*amd64-runcom*) bomb "amd64-runcom must be used alone." ;;
+	amd64-toolchain)
+		[ "${MACHINE}:${MACHINE_ARCH}" = amd64:x86_64 ] || bomb "amd64-toolchain requires -m amd64"
+		[ -n "${TOP_objdir}" ] || bomb "amd64-toolchain requires a new external -O directory"
+		[ "${MINIX_IPC_PAYLOAD}" = 56 ] || bomb "amd64-toolchain qualifies both IPC profiles; use the default profile"
+		${do_removedirs} && bomb "amd64-toolchain cannot remove existing output"
+		toolchain_jobs=${parallel#-j }
+		toolchain_jobs=${toolchain_jobs:-2}
+		case "${toolchain_jobs}" in ""|*[!0-9]*) bomb "Invalid toolchain job count";; esac
+		[ "${toolchain_jobs}" -gt 0 ] || bomb "Invalid toolchain job count"
+		${runcmd} sh "${TOP}/releasetools/amd64_toolchain.sh" "${TOP_objdir}" "${toolchain_jobs}" || bomb "AMD64 toolchain qualification failed"
+		exit 0 ;;
+	*amd64-toolchain*) bomb "amd64-toolchain must be used alone." ;;
 	esac
 	if [ "${operations# }" = "ipc-profile" ]; then
 		echo "MINIX IPC profile: ${IPC_ABI_PROFILE}"

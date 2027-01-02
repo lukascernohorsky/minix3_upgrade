@@ -19,7 +19,7 @@
 
 static void anon_split(struct vmproc *vmp, struct vir_region *vr,
 			struct vir_region *r1, struct vir_region *r2);
-static int anon_lowshrink(struct vir_region *vr, vir_bytes len);
+static void anon_lowshrink(struct vir_region *vr, vir_bytes len);
 static int anon_unreference(struct phys_region *pr);
 static int anon_pagefault(struct vmproc *vmp, struct vir_region *region, 
 	struct phys_region *ph, int write, vfs_callback_t cb, void *state,
@@ -68,10 +68,14 @@ static int anon_pagefault(struct vmproc *vmp, struct vir_region *region,
 	phys_bytes new_page, new_page_cl;
 	u32_t allocflags;
 
-	allocflags = vrallocflags(region->flags);
-
 	assert(ph->ph->refcount > 0);
 
+	/* A resident page that needs no COW already satisfies the ordinary
+	 * request. Do not allocate an unused physical frame on this path. */
+	if(ph->ph->phys != MAP_NONE && (ph->ph->refcount < 2 || !write))
+		return OK;
+
+	allocflags = vrallocflags(region->flags);
 	if((new_page_cl = alloc_mem(1, allocflags)) == NO_MEM) {
 		printf("anon_pagefault: out of memory\n");
 		return ENOMEM;
@@ -86,14 +90,10 @@ static int anon_pagefault(struct vmproc *vmp, struct vir_region *region,
 		return OK;
 	}
 
-	if(ph->ph->refcount < 2 || !write) {
-		/* memory is ready already */
-		return OK;
-	}	
 
         assert(region->flags & VR_WRITABLE);
 
-	return mem_cow(region, ph, new_page_cl, new_page);
+	return mem_cow(region, ph, new_page_cl, new_page, 0);
 }
 
 static int anon_sanitycheck(struct phys_region *pr, const char *file, int line)
@@ -134,9 +134,10 @@ static u32_t anon_regionid(struct vir_region *region)
 	return region->id;
 }
 
-static int anon_lowshrink(struct vir_region *vr, vir_bytes len)
+static void anon_lowshrink(struct vir_region *vr, vir_bytes len)
 {
-	return OK;
+	(void)vr;
+	(void)len;
 }
 
 static int anon_refcount(struct vir_region *vr)

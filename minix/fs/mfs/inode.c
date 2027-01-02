@@ -372,23 +372,23 @@ register struct inode *rip;	/* pointer to inode to be read/written */
 /*===========================================================================*
  *				rw_inode				     *
  *===========================================================================*/
-void rw_inode(rip, rw_flag)
-register struct inode *rip;	/* pointer to inode to be read/written */
-int rw_flag;			/* READING or WRITING */
+int rw_inode_checked(struct inode *rip, int rw_flag)
 {
 /* An entry in the inode table is to be copied to or from the disk. */
 
-  register struct buf *bp;
+  struct buf *bp;
   register struct super_block *sp;
   d2_inode *dip2;
   block_t b, offset;
+  int r;
 
   /* Get the block where the inode resides. */
   sp = &superblock;
   rip->i_sp = sp;		/* inode must contain super block pointer */
   offset = START_BLOCK + sp->s_imap_blocks + sp->s_zmap_blocks;
   b = (block_t) (rip->i_num - 1)/sp->s_inodes_per_block + offset;
-  bp = get_block(rip->i_dev, b, NORMAL);
+  if ((r = lmfs_get_block(&bp, rip->i_dev, b, NORMAL)) != OK)
+	return r == ENOENT ? EIO : r;
   dip2 = b_v2_ino(bp) + (rip->i_num - 1) %
   	 V2_INODES_PER_BLOCK(sp->s_block_size);
 
@@ -406,6 +406,17 @@ int rw_flag;			/* READING or WRITING */
   
   put_block(bp);
   IN_MARKCLEAN(rip);
+  return OK;
+}
+
+/* Legacy callers still rely on a successful inode transfer. Sync uses the
+ * checked entry point so a disk read failure cannot lose dirty inode state. */
+void rw_inode(struct inode *rip, int rw_flag)
+{
+  int r;
+
+  if ((r = rw_inode_checked(rip, rw_flag)) != OK)
+	panic("MFS: inode transfer failed (%d)", r);
 }
 
 /*===========================================================================*

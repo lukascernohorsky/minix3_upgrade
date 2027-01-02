@@ -8,10 +8,16 @@
 #include <sys/param.h>
 #include <sys/dirent.h>
 #include <assert.h>
+#include <limits.h>
 
 
-static struct buf *rahead(struct inode *rip, block_t baseblock, u64_t
-	position, unsigned bytes_ahead);
+/* An MFS instance handles one fsdriver request at a time.  The on-disk
+ * s_block_size is an unsigned short, so this bounded staging buffer is
+ * sufficient for any admitted chunk without adding a large stack frame. */
+static unsigned char write_stage[USHRT_MAX];
+
+static int rahead(struct inode *rip, block_t baseblock, u64_t
+	position, unsigned bytes_ahead, struct buf **result);
 static int rw_chunk(struct inode *rip, u64_t position, unsigned off,
 	size_t chunk, unsigned left, int call, struct fsdriver_data *data,
 	unsigned buf_off, unsigned int block_size, int *completed);
@@ -107,7 +113,7 @@ ssize_t fs_readwrite(ino_t ino_nr, struct fsdriver_data *data, size_t nrbytes,
   /* even on a ROFS, writing to a device node on it is fine, 
    * just don't update the inode stats for it. And dito for reading.
    */
-  if (!rip->i_sp->s_rd_only) {
+  if (!rip->i_sp->s_rd_only && call != FSC_PEEK) {
 	  if (call == FSC_READ) rip->i_update |= ATIME;
 	  if (call == FSC_WRITE) rip->i_update |= CTIME | MTIME;
 	  IN_MARKDIRTY(rip);		/* inode is thus now dirty */
@@ -146,6 +152,14 @@ int *completed;			/* number of bytes copied */
 
   if (ex64hi(position) != 0)
 	panic("rw_chunk: position too high");
+  /* A failed source copy may have partially modified its destination.
+   * Stage the ordinary grant read before obtaining/allocating a file
+   * block.  Only a complete copy may change cached file bytes. */
+  if (call == FSC_WRITE) {
+	if (!data || chunk > sizeof(write_stage)) return EINVAL;
+	r = fsdriver_copyin(data, buf_off, write_stage, chunk);
+	if (r != OK) return r;
+  }
   b = read_map(rip, (off_t) ex64lo(position), 0);
   dev = rip->i_dev;
   ino = rip->i_num;
@@ -161,8 +175,7 @@ int *completed;			/* number of bytes copied */
 		return r;
 	} else if (call == FSC_PEEK) {
 		/* Peeking a nonexistent block. Report to VM. */
-		lmfs_zero_block_ino(dev, ino, ino_off);
-		return OK;
+		return lmfs_zero_block_ino(dev, ino, ino_off);
 	} else {
 		/* Writing to a nonexistent block.
 		 * Create and enter in inode.
@@ -170,9 +183,13 @@ int *completed;			/* number of bytes copied */
 		if ((bp = new_block(rip, (off_t) ex64lo(position))) == NULL)
 			return(err_code);
 	}
+  } else if (call == FSC_PEEK) {
+	/* Demand paging must report the result for this exact block. */
+	if ((r = lmfs_get_block_ino(&bp, dev, b, NORMAL, ino,
+	    ino_off)) != OK) return r;
   } else if (call != FSC_WRITE) {
 	/* Read and read ahead if convenient. */
-	bp = rahead(rip, b, position, left);
+	if ((r = rahead(rip, b, position, left, &bp)) != OK) return r;
   } else {
 	/* Normally an existing block to be partially overwritten is first read
 	 * in.  However, a full block need not be read in.  If it is already in
@@ -184,7 +201,7 @@ int *completed;			/* number of bytes copied */
 	assert(ino != VMC_NO_INODE);
 	assert(!(ino_off % block_size));
 	if ((r = lmfs_get_block_ino(&bp, dev, b, n, ino, ino_off)) != OK)
-		panic("MFS: error getting block (%llu,%u): %d", (unsigned long long)dev, b, r);
+		return r;
   }
 
   /* In all cases, bp now points to a valid buffer. */
@@ -199,11 +216,12 @@ int *completed;			/* number of bytes copied */
 	/* Copy a chunk from the block buffer to user space. */
 	r = fsdriver_copyout(data, buf_off, b_data(bp)+off, chunk);
   } else if (call == FSC_WRITE) {
-	/* Copy a chunk from user space to the block buffer. */
-	r = fsdriver_copyin(data, buf_off, b_data(bp)+off, chunk);
+	/* The complete ordinary source copy succeeded before disk/cache I/O. */
+	memcpy(b_data(bp)+off, write_stage, chunk);
 	MARKDIRTY(bp);
   }
   
+  if (call == FSC_PEEK) return lmfs_put_block_peek(bp);
   put_block(bp);
 
   return(r);
@@ -333,11 +351,12 @@ int index;			/* index into *bp */
 /*===========================================================================*
  *				rahead					     *
  *===========================================================================*/
-static struct buf *rahead(rip, baseblock, position, bytes_ahead)
+static int rahead(rip, baseblock, position, bytes_ahead, result)
 register struct inode *rip;	/* pointer to inode for file to be read */
 block_t baseblock;		/* block at current position */
 u64_t position;			/* position within file */
 unsigned bytes_ahead;		/* bytes beyond position for immediate use */
+struct buf **result;			/* requested block on success */
 {
 /* Fetch a block from the cache or the device.  If a physical read is
  * required, prefetch as many more blocks as convenient into the cache.
@@ -371,10 +390,11 @@ unsigned bytes_ahead;		/* bytes beyond position for immediate use */
   blocks_ahead = (bytes_ahead + block_size - 1) / block_size;
 
   r = lmfs_get_block_ino(&bp, dev, block, PEEK, rip->i_num, position);
-  if (r == OK)
-	return(bp);
-  if (r != ENOENT)
-	panic("MFS: error getting block (%llu,%u): %d", (unsigned long long)dev, block, r);
+  if (r == OK) {
+	*result = bp;
+	return OK;
+  }
+  if (r != ENOENT) return r;
 
   /* The best guess for the number of blocks to prefetch:  A lot.
    * It is impossible to tell what the device looks like, so we don't even
@@ -443,14 +463,14 @@ unsigned bytes_ahead;		/* bytes beyond position for immediate use */
 		break;
 	}
 	if (r != ENOENT)
-		panic("MFS: error getting block (%llu,%u): %d", (unsigned long long)dev, block, r);
+		break; /* Optional read-ahead; demand read below reports its own error. */
   }
   lmfs_prefetch(dev, read_q, read_q_size);
 
   r = lmfs_get_block_ino(&bp, dev, baseblock, NORMAL, rip->i_num, position);
-  if (r != OK)
-	panic("MFS: error getting block (%llu,%u): %d", (unsigned long long)dev, baseblock, r);
-  return bp;
+  if (r != OK) return r;
+  *result = bp;
+  return OK;
 }
 
 

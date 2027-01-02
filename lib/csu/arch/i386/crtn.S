@@ -44,3 +44,8 @@ RCSID("$NetBSD: crtn.S,v 1.1 2010/08/07 18:01:34 joerg Exp $")
 	.section ".fini", "ax", @progbits
 	leave
 	ret
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

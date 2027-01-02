@@ -194,6 +194,12 @@ void system_init(void)
    * The call mask and native admission checks remain authoritative. */
   map(SYS_EXEC, do_exec);
   map(SYS_RUNCTL, do_runctl);
+  /* Use the same native signal/context handlers as the production
+   * kernel, including when INIT proceeds past /etc/rc. */
+  map(SYS_SIGSEND, do_sigsend);
+  map(SYS_SIGRETURN, do_sigreturn);
+  map(SYS_GETMCONTEXT, do_getmcontext);
+  map(SYS_SETMCONTEXT, do_setmcontext);
   map(SYS_CLEAR, do_clear);
   map(SYS_SCHEDCTL, do_schedctl);
   map(SYS_SCHEDULE, do_schedule);
@@ -530,6 +536,8 @@ static void clear_memreq(struct proc *rp)
 	}
   }
 
+  rp->p_vmrequest.nextrequestor = NULL;
+  rp->p_vmrequest.vmresult = EFAULT;
   RTS_UNSET(rp, RTS_VMREQUEST);
 }
 

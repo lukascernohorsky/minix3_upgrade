@@ -3,6 +3,8 @@
 
 #include <string.h>
 #include <assert.h>
+#include <errno.h>
+#include <stdint.h>
 
 #include <sys/mman.h>
 
@@ -16,9 +18,12 @@ static int vm_cachecall(message *m, int call, void *addr, dev_t dev,
 	off_t dev_offset, ino_t ino, off_t ino_offset, u32_t *flags,
 	int blocksize, int setflags)
 {
-    if(blocksize % PAGE_SIZE)
-    	panic("blocksize %d should be a multiple of pagesize %d\n",
-		blocksize, PAGE_SIZE);
+    /* The cache request ABI has an eight-bit count in all IPC profiles.
+     * Validate before narrowing: 256 pages used to wrap to zero and 257
+     * pages could silently map or forget only one page. */
+    if (blocksize <= 0 || blocksize % PAGE_SIZE ||
+        blocksize / PAGE_SIZE > UINT8_MAX)
+        return EINVAL;
 
     if(ino_offset % PAGE_SIZE)
     	panic("inode offset %lld should be a multiple of pagesize %d\n",
@@ -44,16 +49,26 @@ static int vm_cachecall(message *m, int call, void *addr, dev_t dev,
     return _taskcall(VM_PROC_NR, call, m);
 }
 
+int vm_map_cacheblock_status(dev_t dev, off_t dev_offset,
+    ino_t ino, off_t ino_offset, u32_t *flags, int blocksize, void **result)
+{
+    message m;
+    int r;
+    if (!result) return EINVAL;
+    *result=MAP_FAILED;
+    r=vm_cachecall(&m,VM_MAPCACHEPAGE,NULL,dev,dev_offset,
+        ino,ino_offset,flags,blocksize,0);
+    if (r==OK) *result=m.m_vmmcp_reply.addr;
+    return r;
+}
+
 void *vm_map_cacheblock(dev_t dev, off_t dev_offset,
 	ino_t ino, off_t ino_offset, u32_t *flags, int blocksize)
 {
-	message m;
-
-	if(vm_cachecall(&m, VM_MAPCACHEPAGE, NULL, dev, dev_offset,
-		ino, ino_offset, flags, blocksize, 0) != OK)
-		return MAP_FAILED;
-
-	return m.m_vmmcp_reply.addr;
+    void *result;
+    if (vm_map_cacheblock_status(dev,dev_offset,ino,ino_offset,flags,
+        blocksize,&result)!=OK) return MAP_FAILED;
+    return result;
 }
 
 int vm_set_cacheblock(void *block, dev_t dev, off_t dev_offset,

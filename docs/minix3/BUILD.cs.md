@@ -218,3 +218,147 @@ Oba skutečné příkazy `freebsd-version` musí úspěšně skončit před test
 STABLE/CURRENT, předběžná vydání a starší verze nekvalifikují test.
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 podporuje 15.2; skutečný běh upravené hostitelské úlohy zatím čeká.
+
+## Experimentální ověření nativního nástrojového řetězce x86
+
+Ve vývojovém kandidátu AMD64 má jednotné sestavovací rozhraní samostatnou
+operaci pro ověření nástrojového řetězce, nikoli vydání systému:
+```sh
+# Použijte již stažený archiv zdrojů Binutils 2.23.2.
+MINIX_BINUTILS_ARCHIVE=/absolutni/cesta/binutils-2.23.2.tar.bz2 \
+  sh build.sh -m amd64 -a x86_64 -O ../novy-minix-toolchain -j 4 amd64-toolchain
+```
+Nadřazený adresář musí existovat a cílový adresář nesmí existovat.
+Skript ověří SHA-256 archivu, sestaví nbmake ze zdrojového stromu,
+oba cílové nástrojové řetězce Binutils a skutečný Clang ze zdrojů
+projektu a vyžaduje úspěch nativních testů komponent a archivů. Nic
+nestahuje, neinstaluje do hostitelského systému a nespouští cílové programy.
+Překladač je společný oběma profilům IPC; nativní testy archivů samostatně
+ověřují ELF32 a ELF64/IPC56 a IPC120. Výchozí profil vstupní operace je
+56. Volitelně lze prostřednictvím `X86_LLVM_COMPARE_BIN` dodat ověřený
+adresář s hostitelským LLVM pro nezávislé srovnání. FreeBSD vyžaduje
+nejméně 15.2-RELEASE a GNU make pro Binutils; jeho nativní ověření je
+samostatná etapa.
+
+Operace **neodblokuje** běžné AMD64 `tools`, `build`, `release` ani
+`target-check`. Produkční live-update VM a úplná instalace s následným
+restartem vyžadují další ověření. CI #43 prošlo oběma izolovanými profily
+přihlášení a shellu v QEMU; to není instalační médium.
+
+Přísná hostitelská kontrola archivů ověřuje také nativní typy polí
+plánovače. U diagnostického objektu AMD64 vyžaduje výpis bezprostředního
+volajícího bez historického importu `get_bp` pro průchod řetězcem rámců.
+Diagnostické rozhraní i386 zůstává stejné.
+
+Aktualizovaná předběžná kontrola hostitelské kompatibility vyžaduje
+skutečný instalovaný archiv libmthread pro AMD64 s 13 objekty včetně
+nativního kooperativního kontextu a assemblerového přepínání a nezměněný
+archiv s 11 objekty pro i386. Ověřuje uzavření nativních symbolů bez
+historických kontextových importů libc a bez spouštění cílových kontextů.
+Přemístěné částečné SDK kontroluje přesný obsah a odkazy: 715 běžných
+hlaviček pro ELF32, 676 pro ELF64 a po 18 relativních odkazech. Stále
+nejde o ověření úplného vydání systému ani všech ovladačů.
+Obě souhrnné kontroly archivů vyžadují současných 15 exportovaných funkcí
+jádra VM; dílčí test porovnává přesný seznam jmen i importů.
+
+[CI nástrojového řetězce #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52701412357)
+sestavilo skutečný Clang pro MINIX a ověřilo jeho hlavičku IPC pro ELF32.
+Hlavička ELF64 následně neprošla přísnou kontrolou inicializace polí
+starého překladače v existujícím kodéru zprávy RS/VM.
+Všechna pole mají nyní explicitní inicializaci; rozložení zprávy ani
+validace se nemění. Místní test navíc ověřuje vynulování rezervovaných
+bajtů při opakovaném použití záznamu a nezměněný výstup při odmítnutí
+vstupu. Úplná nativní kontrola skutečným překladačem musí projít,
+než bude nástrojový řetězec kvalifikován.
+
+[CI nástrojového řetězce #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52706031169)
+poté skutečným překladačem ověřilo hlavičku ELF64 IPC56 a všech osm
+objektů AHCI. Stejná diagnostika starého Clangu se následně objevila
+u inicializace zprávy fork v nativním jádře. Odpovídající lokální agregáty
+v nativním jádře, VM a VFS nyní používají explicitní vynulování bajtů;
+dva pomocné evidenční typy inicializují každé pojmenované pole.
+Pole IPC, velikosti datových modelů, životní cyklus, oprávnění i validace
+zůstávají stejné. Jde o kompatibilitu překladače, nikoli důkaz kompletního
+nástrojového řetězce či instalace na disk.
+
+[CI nástrojového řetězce #4](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52709276303)
+ověřilo nativní hlavičky, úložné ovladače a řadu objektů VM/jádra,
+poté odmítlo explicitní mnemoniky FXSAVE64/FXRSTOR64 v produkčním
+kontextu. Kontext nyní používá totožné kódování REX.W již ověřené
+pro assemblerová primitiva, s pevnou adresou v RDI a úplnou paměťovou
+vazbou překladače. Kontrola nativních archivů ověřuje všechny čtyři
+produkční instrukce; vlastnictví FPU, validace MXCSR a pravidla kontextu
+zůstávají stejné. Úplná kvalifikace překladače a instalace se ověřují zvlášť.
+
+[CI nástrojového řetězce #5](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259373)
+prošlo úplnou kvalifikací skutečného cílového překladače a produkčních
+archivů. [Runcom CI #45](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259255)
+dosáhlo skutečného přihlašovacího shellu v obou profilech IPC.
+
+Další krok úložiště sdílí původní definice PCI registrů AMD/Intel/SiS/VIA
+pro x86, zachovává jejich hodnoty i původní cesty hlaviček i386. Veřejná
+hlavička libpci z NetBSD se instaluje existujícím pravidlem sestavení.
+Služba PCI má jednu definici tabulky ACL místo dvou a původní 32bitový
+fyzický offset se převádí přes uintptr_t bez změny ABI nebo přidělování
+dalších oprávnění. Produkční test NBMake překládá všech sedm objektů PCI
+včetně dvou převzatých souborů NetBSD a spojí je do relokovatelného
+objektu s jedinou tabulkou ACL a skutečnými systémovými importy.
+Testy i386/AMD64 a UP/SMP neaktivují zařízení PCI, neprovádějí
+hardwarové příkazy a neověřují zápis na disk, instalaci ani obrazy vydání.
+
+AMD64 doplňuje chybějící nativní pomocné čekání na podmínku přes běžný
+uptime jádra a GET_HZ, s konzervativním zaokrouhlením a bezpečným
+přetečením tiků. Nulový timeout stále dovolí jednu kontrolu; nedostupná
+nebo neplatná kalibrace čekání ukončí, nikoli nasimuluje čas.
+Nevzniká nová kalibrace TSC ani další hardwarové oprávnění. Sestavení
+runcom nyní navíc linkuje skutečné statické ELF64 programy PCI a AHCI
+v produkčním pořadí knihoven (libacpi, libchardriver, libblockdriver,
+libsys a existující částečná cílová libc/CSU). V obou profilech IPC musí
+být bez nevyřešených silných importů. Nejsou spuštěny ani přidány do
+plánu bootu; skutečné SATA I/O a úplné vydání zůstávají dalšími etapami.
+
+[Runcom CI #46](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887411)
+prošlo v obou profilech IPC včetně kontroly statického linku PCI/AHCI.
+[CI nástrojového řetězce #6](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887440)
+ověřilo nativní hlavičky a začalo překládat nové skutečné objekty PCI;
+historický Clang však vyžadoval předchozí prototyp vstupního bodu služby
+ve freestanding režimu. PCI nyní explicitně deklaruje `int main(void)`;
+kontrola varování zůstává zapnutá, ABI ani chování služby se nemění.
+Kontrola zdrojů našla i nedeklarované vstupní body současných služeb
+bootu AMD64 a navazujících služeb ACPI/AHCI. Mají nyní odpovídající
+explicitní prototypy; test objektu AHCI zapíná kontrolu chybějících
+prototypů. Hostitelské programy a neověřené ovladače nezapočítáváme
+jako kvalifikované cílovým překladačem ve freestanding režimu.
+
+### Kvalifikace šířky cílové architektury ACPICA (2026-12-30)
+
+[Runcom CI #47](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391701)
+a [CI nástrojového řetězce #7](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391722)
+prošly po opravě deklarací vstupních bodů. Dalším předpokladem úložiště
+je existující ovladač odvozený od Intel ACPICA. Jeho adaptace MINIXu
+měla pevnou 32bitovou šířku; velikost, nativní celá čísla a typ fyzické
+adresy musí odpovídat cíli. Výběr MINIXu má nyní přednost před makry
+kompatibility hostitele, AMD64 používá existující nativní 64bitovou
+aritmetiku ACPICA a i386 zachovává původní cestu. Pořadí hlaviček OSL
+odstraňuje duplicitní definice booleovských konstant. Oprávnění zařízení
+ani politika startu se nemění.
+
+`releasetools/test_x86_native_acpica.sh NBMAKE STAGED_HEADERS` překládá
+všech 151 produkčních překladových jednotek, ověřuje třídu a architekturu
+ELF, šířky typů i pevný formát hlavičky firmwaru a spojuje objekty do
+relokovatelného objektu. V hostitelském modelu běží pouze čistá nativní
+celočíselná aritmetika. Oba profily IPC ověřují souhrnné hostitelské i
+nativní testy. Jde o důkaz překladu/linku, nikoli živého ACPI, firmwaru,
+PCI či SATA. Aktivace ACPI čeká na samostatnou kvalifikaci životního
+cyklu a pravidel přístupu. Jde o datované úpravy existující adaptace
+MINIXu odvozené od ACPICA, nikoli nahrazení upstream ACPICA.
+
+[Runcom CI #48](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774948)
+prošlo v obou profilech včetně nativního přihlašovacího shellu v CPL3.
+[CI nástrojového řetězce #8](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774901)
+došlo až ke kontrole celého ACPICA, kde historický Clang odmítl zkrácenou
+nulovou inicializaci struktury při zpracování PCI směrování. Pojmenovaná
+nulová inicializace zachovává původní stav i logiku směrování. Kontrola
+zdrojů našla obdobnou inicializaci metadat baterie; explicitně používá
+původní nulovou hodnotu neznámé jednotky. Kontrola chybějících položek
+zůstává zapnutá. Jde o opravu překladu, nikoli aktivaci ACPI, PCI či disku.

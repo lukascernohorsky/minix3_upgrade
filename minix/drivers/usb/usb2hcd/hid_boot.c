@@ -431,3 +431,100 @@ usb2_hid_boot_mouse_tracker_update(struct usb2_hid_boot_mouse_tracker *tracker,
     *out = update;
     return USB2_OK;
 }
+
+enum usb2_result
+usb2_hid_boot_poll_plan(const struct usb2_hid_boot_profile *profile,
+    uint32_t phase, struct usb2_hid_periodic_plan *out)
+{
+    struct usb2_hid_periodic_plan plan = { 0 };
+    const struct usb2_endpoint_descriptor *ep;
+    unsigned expected, frames, stride, bit;
+    enum usb2_result result;
+
+    if (!profile || !out)
+        return USB2_INVALID;
+    switch (profile->candidate.kind) {
+    case USB2_HID_BOOT_KEYBOARD:
+        expected = USB2_HID_BOOT_KEYBOARD_SIZE;
+        break;
+    case USB2_HID_BOOT_MOUSE:
+        expected = USB2_HID_BOOT_MOUSE_SIZE;
+        break;
+    default:
+        return USB2_INVALID;
+    }
+    ep = &profile->candidate.input;
+    if (!(ep->address & 0x80U) || profile->input_report_length != expected ||
+        profile->candidate.interface.interface_class != USB_CLASS_HID ||
+        profile->candidate.interface.interface_subclass != USB_HID_BOOT_SUBCLASS ||
+        profile->candidate.interface.interface_protocol !=
+            (profile->candidate.kind == USB2_HID_BOOT_KEYBOARD ?
+            USB_HID_KEYBOARD_PROTOCOL : USB_HID_MOUSE_PROTOCOL))
+        return USB2_INVALID;
+    result = boot_interrupt_period(ep, profile->speed,
+        profile->candidate.interface.alternate, expected,
+        &plan.requested_uframes);
+    if (result != USB2_OK)
+        return result;
+    if (plan.requested_uframes != profile->input_period_uframes)
+        return USB2_INVALID;
+    plan.report_length = expected;
+    plan.endpoint_address = ep->address;
+
+    if (profile->speed == USB2_SPEED_HIGH) {
+        plan.controller = USB2_EHCI;
+        plan.scheduled_uframes = plan.requested_uframes;
+        /* Do not silently shorten a high-speed request which does not
+         * fit one full periodic-list revolution. */
+        if (plan.scheduled_uframes > USB2_HID_PERIODIC_FRAMES * 8U)
+            return USB2_UNSUPPORTED;
+        if (phase >= plan.scheduled_uframes)
+            return USB2_INVALID;
+        if (plan.scheduled_uframes < 8U) {
+            plan.frame_stride = 1;
+            for (bit = phase; bit < 8U; bit += plan.scheduled_uframes)
+                plan.start_mask |= (uint8_t)(1U << bit);
+        } else {
+            plan.frame_stride = plan.scheduled_uframes / 8U;
+            plan.frame_phase = phase / 8U;
+            plan.start_mask = (uint8_t)(1U << (phase % 8U));
+        }
+    } else {
+        /* Direct companion UHCI uses whole frames. Choose a repeating
+         * power-of-two cadence at least as frequent as requested. */
+        plan.controller = USB2_UHCI;
+        frames = plan.requested_uframes / 8U;
+        for (stride = 1; stride <= frames / 2U; stride *= 2U)
+            ;
+        plan.scheduled_uframes = stride * 8U;
+        if (phase >= plan.scheduled_uframes || phase % 8U)
+            return USB2_INVALID;
+        plan.frame_stride = stride;
+        plan.frame_phase = phase / 8U;
+    }
+    *out = plan;
+    return USB2_OK;
+}
+
+enum usb2_result
+usb2_hid_boot_poll_map(const struct usb2_hid_boot_profile *profile,
+    uint32_t phase, struct usb2_hid_poll_map *out)
+{
+    struct usb2_hid_periodic_plan plan;
+    enum usb2_result result;
+    unsigned frame;
+    uint8_t mask;
+
+    if (!out)
+        return USB2_INVALID;
+    /* Validate the actual profile and phase before changing any output. */
+    result = usb2_hid_boot_poll_plan(profile, phase, &plan);
+    if (result != USB2_OK)
+        return result;
+    mask = plan.controller == USB2_EHCI ? plan.start_mask : 1;
+    out->plan = plan;
+    for (frame = 0; frame < USB2_HID_PERIODIC_FRAMES; frame++)
+        out->frames[frame] = frame % plan.frame_stride == plan.frame_phase ?
+            mask : 0;
+    return USB2_OK;
+}

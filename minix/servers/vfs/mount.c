@@ -482,6 +482,8 @@ int unmount(
   struct vnode *vp;
   struct vmnt *vmp_i = NULL, *vmp = NULL;
   int count, locks, r;
+  unsigned int old_flags;
+  int old_max_reqs;
 
   /* Find vmnt that is to be unmounted */
   for (vmp_i = &vmnt[0]; vmp_i < &vmnt[NR_MNTS]; ++vmp_i) {
@@ -510,25 +512,36 @@ int unmount(
 	return(EBUSY);    /* can't umount a busy file system */
   }
 
-  /* This FS will now disappear, so stop listing it in statistics. */
-  vmp->m_flags &= ~VMNT_CANSTAT;
+  /* Do not dismantle a mount whose filesystem reports failed writeback. */
+  if ((r = req_sync(vmp->m_fs_e)) != OK) {
+	unlock_vmnt(vmp);
+	return r;
+  }
 
-  /* Tell FS to drop all inode references for root inode except 1. */
-  vnode_clean_refs(vmp->m_root_node);
+  /* Tell FS to drop all inode references for root inode except 1.
+   * Keep the surviving root and parent mountpoint referenced on failure. */
+  if ((r = vnode_clean_refs(vmp->m_root_node)) != OK) {
+	unlock_vmnt(vmp);
+	return r;
+  }
+
+  old_flags = vmp->m_flags;
+  old_max_reqs = vmp->m_comm.c_max_reqs;
+  vmp->m_flags &= ~VMNT_CANSTAT;
+  vmp->m_comm.c_max_reqs = 1;
+
+  /* Do not destroy mount state before the filesystem confirms unmount. */
+  if ((r = req_unmount(vmp->m_fs_e)) != OK) {
+	vmp->m_flags = old_flags;
+	vmp->m_comm.c_max_reqs = old_max_reqs;
+	unlock_vmnt(vmp);
+	return r;
+  }
 
   if (vmp->m_mounted_on) {
 	put_vnode(vmp->m_mounted_on);
 	vmp->m_mounted_on = NULL;
   }
-
-  vmp->m_comm.c_max_reqs = 1;	/* Force max concurrent reqs to just one, so
-				 * we won't send any messages after the
-				 * unmount request */
-
-  /* Tell FS to unmount */
-  if ((r = req_unmount(vmp->m_fs_e)) != OK)              /* Not recoverable. */
-	printf("VFS: ignoring failed umount attempt FS endpoint: %d (%d)\n",
-	       vmp->m_fs_e, r);
 
   if (is_nonedev(vmp->m_dev)) free_nonedev(vmp->m_dev);
 
@@ -556,40 +569,54 @@ int unmount(
 /*===========================================================================*
  *				unmount_all				     *
  *===========================================================================*/
-void unmount_all(int force)
+int unmount_all(int final)
 {
-/* Unmount all filesystems.  File systems are mounted on other file systems,
- * so you have to pull off the loose bits repeatedly to get it all undone.
+/* Remove child mounts before their parents. Retry only busy mounts when
+ * progress was made; preserve the first real filesystem/driver error.
+ * A failed mount remains intact for diagnostics rather than causing panic.
  */
-
-  int i;
+  int i, r, status, busy, progress;
   struct vmnt *vmp;
 
-  /* Now unmount the rest */
   for (i = 0; i < NR_MNTS; i++) {
-	/* Unmount at least one. */
+	busy = progress = 0;
+	status = OK;
 	for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; vmp++) {
-		if (vmp->m_dev != NO_DEV)
-			unmount(vmp->m_dev, NULL);
+		if (vmp->m_dev == NO_DEV) continue;
+		r = unmount(vmp->m_dev, NULL);
+		if (r == OK)
+			progress = 1;
+		else if (r == EBUSY)
+			busy = 1;
+		else if (status == OK)
+			status = r;
 	}
+	if (status != OK) return status;
+	if (!busy) break;
+	if (!progress) return EBUSY;
   }
 
-  if (!force) return;
-
-  /* Verify nothing is locked anymore */
-  check_vnode_locks();
-  check_vmnt_locks();
-  check_filp_locks();
-  check_bsf_lock();
-
-  /* Verify we succesfully unmounted all file systems */
+  /* No success if there are mounts left, even on the last iteration. */
   for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; vmp++) {
 	if (vmp->m_dev != NO_DEV) {
-		panic("vmp still mounted: %s %d %llx\n", vmp->m_label,
-			vmp->m_fs_e, (unsigned long long)vmp->m_dev);
+		if (final)
+			printf("VFS: still mounted: %s %d %llx\n",
+			    vmp->m_label, vmp->m_fs_e,
+			    (unsigned long long)vmp->m_dev);
+		return EBUSY;
 	}
   }
+
+  if (final) {
+	check_vnode_locks();
+	check_vmnt_locks();
+	check_filp_locks();
+	check_bsf_lock();
+  }
+
+  return OK;
 }
+
 
 /*===========================================================================*
  *                              name_to_dev                                  *

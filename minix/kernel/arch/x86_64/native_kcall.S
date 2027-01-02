@@ -1,4 +1,6 @@
+#define __ASSEMBLY__ 1
 #include "include/native_frame_asm.h"
+#include "include/native_pagefault.h"
 .text
 /* Enter only from the kernel root. Pick the runnable frame internally. */
 .globl amd64_boot_enter
@@ -66,8 +68,8 @@ amd64_native_irq\number:
 NATIVE_UART_IRQ 3
 NATIVE_UART_IRQ 4
 
-/* Normalize the architectural CPU exception frame for a fatal
- * diagnostic only. No fault is masked, retried or returned to userland. */
+/* Normalize architectural exception metadata. Only the ordinary user
+ * page fault has a scheduler return; all other traps retain diagnostics. */
 .macro NATIVE_EXCEPTION number has_error
 .type amd64_native_exception\number,@function
 amd64_native_exception\number:
@@ -111,6 +113,19 @@ NATIVE_EXCEPTION 29 1
 NATIVE_EXCEPTION 30 1
 NATIVE_EXCEPTION 31 0
 .Lexception:
+    cmpq $AMD64_NATIVE_PF_VECTOR,AMD64_NATIVE_EX_VECTOR(%rsp)
+    jne .Lfatal_exception
+    testb $3,AMD64_NATIVE_EX_CS(%rsp)
+    jz .Lfatal_exception
+    /* No GPR is changed before capture. The kernel copies the
+     * hardware frame without its vector/error words, then schedules. */
+    MINIX_AMD64_PUSH_GPRS
+    cld
+    movq %rsp,%rdi
+    andq $-16,%rsp
+    call amd64_boot_dispatch_pagefault
+    jmp .Lreturn
+.Lfatal_exception:
     cld
     movq %rsp,%rdi
     andq $-16,%rsp

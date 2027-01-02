@@ -25,29 +25,41 @@
 /*================================================================
  *                    minix_sizeup  -  determine device size
  *===============================================================*/
-int minix_sizeup(device, bytes)
-char *device;
-u64_t *bytes;
+int minix_sizeup(char *device, u64_t *bytes)
 {
-  int fd;
+  int fd, r, saved;
   struct part_geom entry;
   struct stat st;
+  u64_t size;
 
-  if ((fd = open(device, O_RDONLY)) == -1) {
-        if (errno != ENOENT)
-                perror("sizeup open");
+  if ((fd = open(device, O_RDONLY)) == -1)
         return -1;
-  }
-  if (ioctl(fd, DIOCGETP, &entry) == -1) {
-        perror("sizeup ioctl");
-        if(fstat(fd, &st) < 0) {
-                perror("fstat");
-                entry.size = ((u64_t)(0));
+
+  /* Regular images have an ordinary file length. A device must supply
+   * its geometry; a failed device query is not a zero-sized image. */
+  r = fstat(fd, &st);
+  if (r == 0) {
+        if (S_ISREG(st.st_mode)) {
+                if (st.st_size < 0) {
+                        errno = EIO;
+                        r = -1;
+                } else
+                        size = (u64_t)st.st_size;
         } else {
-                entry.size = ((u64_t)(st.st_size));
+                r = ioctl(fd, DIOCGETP, &entry);
+                if (r >= 0) {
+                        size = entry.size;
+                        r = 0;
+                }
         }
   }
-  close(fd);
-  *bytes = entry.size;
+  saved = errno;
+  if (close(fd) < 0 && r == 0)
+        return -1;
+  if (r < 0) {
+        errno = saved;
+        return -1;
+  }
+  *bytes = size;
   return 0;
 }

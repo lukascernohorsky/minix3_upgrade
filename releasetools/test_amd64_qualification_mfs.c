@@ -107,7 +107,7 @@ static const char *const startup_names[] = {
 };
 static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
     unsigned ps_extra, unsigned rc_extra, unsigned root_extra, unsigned tools_extra,
-    unsigned boot_extra)
+    unsigned boot_extra, unsigned storage_extra)
 {
     static const char *const usr_names[] = {"id", "uname", "fmt", "cut", "wc"};
     enum { dev_insertion=12, insertion=18, sbin_insertion=21, usr_insertion=26, rc_insertion=37, metadata_insertion=44 };
@@ -116,7 +116,9 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
     const unsigned metadata_extra=2*boot_extra+7*extended;
     const unsigned full_usr=3+2*tools_extra;
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
-    if (tools_extra>1 || (tools_extra && !root_extra) ||
+    if ((storage_extra!=0 && storage_extra!=4) ||
+        (storage_extra && !extended) ||
+        tools_extra>1 || (tools_extra && !root_extra) ||
         (usr_extra!=0 && usr_extra!=full_usr) ||
         boot_extra>1 || (boot_extra && !tools_extra) ||
         (sbin_extra!=0 && sbin_extra!=1+3*boot_extra+extended) || (sbin_extra && usr_extra!=full_usr) ||
@@ -182,7 +184,9 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
         static const char *const services[]={
             "rs","vm","pm","sched","vfs","ds","tty","memory","mib","pfs","readclock.drv"
         };
-        const unsigned nsvc=sizeof services/sizeof *services;
+        static const char *const storage[]={"acpi","ahci","devman","pci"};
+        const unsigned ordinary=sizeof services/sizeof *services;
+        const unsigned nsvc=ordinary+storage_extra;
         if (count+nsvc>=sizeof startup_tree/sizeof *startup_tree)
             fail("service inode inventory");
         /* Insert after MFS, renumbering references to all later parents. */
@@ -191,9 +195,13 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
             if (item.parent>3) item.parent+=nsvc;
             startup_tree[n+nsvc]=item;
         }
-        for (unsigned n=0;n<nsvc;n++) {
+        for (unsigned n=0;n<ordinary;n++) {
             const struct item item=BIN(2,services[n],60+n);
             startup_tree[4+n]=item;
+        }
+        for (unsigned n=0;n<storage_extra;n++) {
+            const struct item item=BIN(2,storage[n],71+n);
+            startup_tree[4+ordinary+n]=item;
         }
         count+=nsvc;
     }
@@ -211,13 +219,41 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71) fail("expected image, mfs, marker and optional userland inputs");
+    /* Only the separate ordinary login profile may append four storage
+     * files; preserve every existing independent input index. */
+    const unsigned storage_extra=argc==75 ? 4 : 0;
+    argc-=storage_extra;
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71 && argc!=74 && argc!=76) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71 || argc==74 || argc==76) {
         tree=startup_tree;
-        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
-            argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0);
+        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc>=71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
+            argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0,
+            storage_extra);
+    }
+    if (argc==74 || argc==76) {
+        const unsigned dir=count+1;
+        if (count+(argc==76 ? 6 : 4)>=sizeof startup_tree/sizeof *startup_tree)
+            fail("fixture inode inventory");
+        const struct item directory=DIR(1,"archiveqa");
+        startup_tree[++count]=directory;
+        if (argc==74) {
+            const struct item gzip=BIN(dir,"gzip",71), pax=BIN(dir,"pax",72),
+                run=CFG(dir,"run.sh",73);
+            startup_tree[++count]=gzip;
+            startup_tree[++count]=pax;
+            startup_tree[++count]=run;
+        } else {
+            const struct item mkfs=BIN(dir,"mkfs_mfs",71), cmp=BIN(dir,"cmp",72),
+                run=CFG(dir,"run.sh",73), reference=CFG(dir,"reference.mfs",74),
+                mmap_probe=BIN(dir,"file_mmap",75);
+            startup_tree[++count]=mkfs;
+            startup_tree[++count]=cmp;
+            startup_tree[++count]=run;
+            startup_tree[++count]=reference;
+            startup_tree[++count]=mmap_probe;
+        }
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
     first_zone=4+(limit+63)/64;
@@ -275,7 +311,10 @@ int main(int argc,char **argv)
         if (bit(3,n-(first_zone-1))!=used[n]) fail("zone map");
         if (!used[n]) freeblocks++;
     }
-    if (argc!=4 && freeblocks!=16) fail("userland reserve");
+    /* Both validated archive input shapes retain the same scratch budget. */
+    const unsigned runtime_reserve = argc==74 || argc==76 ? 24 : 16;
+    if (argc!=4 && freeblocks!=runtime_reserve) fail("userland reserve");
+    if (argc!=4) printf("PASS: exact qualification MFS runtime reserve %u free blocks\n", freeblocks);
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");
     puts("PASS: actual qualification /dev/console character device");
     return 0;

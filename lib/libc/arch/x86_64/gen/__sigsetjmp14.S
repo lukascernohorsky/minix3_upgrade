@@ -137,3 +137,8 @@ ENTRY(__siglongjmp14)
 1:	incl	%eax		/* val@eax := 1 */
 	ret			/* return val@eax */
 END(__siglongjmp14)
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

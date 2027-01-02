@@ -60,7 +60,29 @@ case "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" in
         fi;;
     *) echo 'Invalid INIT wait qualification selector' >&2; exit 2;;
 esac
+case "${AMD64_TRANSFER_GETTY_CHECK:-no}" in
+    no) ;;
+    yes)
+        [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ] &&
+            [ -f "${AMD64_TRANSFER_GETTY_ELF:-}" ] || {
+            echo 'Getty qualification requires completed runcom and the real staged ELF' >&2; exit 2;
+        };;
+    *) echo 'Invalid getty qualification selector' >&2; exit 2;;
+esac
+case "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" in
+    no) ;;
+    yes) [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ] &&
+         [ -f "${AMD64_TRANSFER_LOGIN_ELF:-}" ] || exit 2 ;;
+    *) exit 2;;
+esac
+case "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" in
+    no) ;;
+    yes) [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ] &&
+         [ -f "${AMD64_TRANSFER_AUTH_SECRET_FILE:-}" ] || exit 2 ;;
+    *) exit 2;;
+esac
 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
+
     [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
     echo 'Runcom qualification requires the real exec-commit trial' >&2
     exit 2
@@ -87,7 +109,9 @@ fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
+probe_pid=
 cleanup() {
+    if [ -n "$probe_pid" ]; then kill "$probe_pid" 2>/dev/null || :; wait "$probe_pid" || :; fi
     if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi
     rm -rf "$out"
 }
@@ -123,6 +147,29 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
 # Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 . "$src/serial_diagnostics.sh"
+boot_getty_observed() {
+    # Getty emits a prompt without a newline. Another process can write
+    # a diagnostic on the same console while the prompt remains active.
+    # Match the start of the actual prompt, not the end of the line.
+    grep -Fq 'NATIVE: REAL GETTY CPL3 KERNEL GATE' "$out/$boot_ram.log" &&
+        { grep -Eq '^([[:alnum:]_.-]+[[:space:]]+)?login:([[:space:]]|$)' "$out/$boot_ram.tty1.log" ||
+          grep -Eq '^([[:alnum:]_.-]+[[:space:]]+)?login:([[:space:]]|$)' "$out/$boot_ram.tty2.log"; }
+}
+boot_done() {
+    grep -Fq "$boot_expected" "$out/$boot_ram.log" || return 1
+    if [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ] &&
+        [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+        boot_getty_observed || return 1
+        if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
+            grep -Fq 'NATIVE: REAL GETTY LOGIN REEXEC CPL3' "$out/$boot_ram.log" || return 1
+        fi
+        if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+            grep -Fq 'NATIVE: REAL LOGIN SHELL REEXEC CPL3' "$out/$boot_ram.log" || return 1
+            test -f "$out/$boot_ram.auth-result" || return 1
+            grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$out/$boot_ram.auth-result" || return 1
+        fi
+    fi
+}
 boot() {
     boot_ram=$1; boot_expected=$2
     shift 2
@@ -130,10 +177,29 @@ boot() {
     if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
         : > "$out/$boot_ram.tty1.log"
         : > "$out/$boot_ram.tty2.log"
-        set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
+        if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ] &&
+            [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ]; then
+            cc -std=c17 -Wall -Wextra -Werror "$src/login_reexec_probe.c" -o "$out/login-probe"
+            "$out/login-probe" --selftest
+            if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                set -- "$@" -chardev "socket,id=loginprobe,path=$out/login.sock,server=on,wait=off" \
+                    -serial chardev:loginprobe -serial null
+                "$out/login-probe" "$out/login.sock" "$out/$boot_ram.tty1.log" "$AMD64_TRANSFER_AUTH_SECRET_FILE" "$out/$boot_ram.auth-result" &
+            else
+                set -- "$@" -chardev "socket,id=loginprobe,path=$out/login.sock,server=on,wait=off" \
+                    -serial chardev:loginprobe -serial "file:$out/$boot_ram.tty2.log"
+                "$out/login-probe" "$out/login.sock" "$out/$boot_ram.tty1.log" &
+            fi
+            probe_pid=$!
+        else
+            set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
+        fi
+
     fi
     cp "${OVMF_DIR:-/usr/share/OVMF}/OVMF_VARS_4M.fd" "$out/vars.fd"
-    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$boot_ram" -smp 1 -no-reboot \
+    cpu=qemu64
+    if [ "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes ]; then cpu=qemu64,+rdrand; fi
+    qemu-system-x86_64 -machine q35,accel=tcg -cpu "$cpu" -m "$boot_ram" -smp 1 -no-reboot \
         -display none -net none -monitor none -serial "file:$out/$boot_ram.log" "$@" \
         -drive if=pflash,format=raw,readonly=on,"file=${OVMF_DIR:-/usr/share/OVMF}/OVMF_CODE_4M.fd" \
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
@@ -143,18 +209,36 @@ boot() {
         boot_timeout=300
     fi
     for i in $(seq 1 "$boot_timeout"); do
-        if grep -Fq "$boot_expected" "$out/$boot_ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if boot_done || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC|NATIVE: RS DIAGNOSTIC .*panic:" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
     wait "$pid" || :
     pid=
+    if [ -n "$probe_pid" ]; then
+        wait "$probe_pid" || :
+        probe_pid=
+    fi
     tr -d '\r' < "$out/$boot_ram.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$boot_ram.log"
     cat "$out/seen"
-    if ! grep -Fxq "$boot_expected" "$out/seen"; then
+    if ! grep -Fxq "$boot_expected" "$out/seen" || ! boot_done; then
         # Preserve ordinary service diagnostics, not only the NATIVE
         # checkpoints, when real initialization stops before the gate.
-        echo "Service serial output before missing checkpoint: $boot_expected"
+        if [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ] &&
+            [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ] &&
+            grep -Fxq "$boot_expected" "$out/seen"; then
+            if boot_getty_observed && [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
+                if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                    echo 'Authentication/interactive shell gate not yet satisfied; see bounded getty and host status markers'
+                else
+                    echo 'Runcom and real getty completed; missing login reexec CPL3 checkpoint'
+                fi
+            else
+                echo 'Runcom completed, but the real getty CPL3 entry and console prompt were not both observed'
+            fi
+        else
+            echo "Service serial output before missing checkpoint: $boot_expected"
+        fi
         tail -c 12000 "$out/$boot_ram.log"
         if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
             amd64_service_serial_diagnostics "$out/$boot_ram"
@@ -164,6 +248,17 @@ boot() {
     if [ "$boot_expected" != "NATIVE: ABORT BEFORE EXIT" ]; then
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
+        test "$(grep -Ec "^NATIVE: ACPI MEMORY INVENTORY (PRESENT|EMPTY)$" "$out/seen")" = 1
+        test "$(grep -Ec "^NATIVE: ACPI ROOT TABLE (VERIFIED|UNAVAILABLE)$" "$out/seen")" = 1
+        grep -Fxq "NATIVE: ACPI ROOT TABLE VERIFIED" "$out/seen" || {
+            echo "Firmware ACPI root table could not be qualified"; return 1;
+        }
+        test "$(grep -Ec "^NATIVE: ACPI CHILD CATALOG (VERIFIED|UNAVAILABLE)$" "$out/seen")" = 1
+        grep -Fxq "NATIVE: ACPI CHILD CATALOG VERIFIED" "$out/seen" || {
+            echo "Firmware ACPI child catalog could not be qualified"; return 1;
+        }
+        test "$(grep -Fxc "NATIVE: ACPI RESOURCE TABLE LAYOUT VERIFIED" "$out/seen")" = 1
+        test "$(grep -Ec "^NATIVE: ACPI MCFG (PRESENT|ABSENT)$" "$out/seen")" = 1
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
     fi
 }
@@ -327,6 +422,26 @@ if [ "$#" -ge 2 ]; then
                             shell_entry=$(awk '/Entry point address:/{print $4}' "$out/real-shell-header")
                             printf '%s\n' "$shell_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
                             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK -DMINIX_AMD64_REAL_EXEC_SHELL_ENTRY=$shell_entry"
+                            if [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+                                readelf -h "$AMD64_TRANSFER_GETTY_ELF" > "$out/real-getty-header"
+                                grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-getty-header"
+                                grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-getty-header"
+                                getty_entry=$(awk '/Entry point address:/{print $4}' "$out/real-getty-header")
+                                printf '%s\n' "$getty_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+                                real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_GETTY_CHECK -DMINIX_AMD64_REAL_GETTY_ENTRY=$getty_entry"
+                                if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
+                                    readelf -h "$AMD64_TRANSFER_LOGIN_ELF" > "$out/real-login-header"
+                                    grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-login-header"
+                                    grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-login-header"
+                                    login_entry=$(awk '/Entry point address:/{print $4}' "$out/real-login-header")
+                                    printf '%s\n' "$login_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+                                    real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_LOGIN_REEXEC_CHECK -DMINIX_AMD64_REAL_LOGIN_ENTRY=$login_entry"
+                                    if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                                        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_AUTH_SHELL_CHECK"
+                                    fi
+                                fi
+
+                            fi
                             if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
                                 # Embed independent source bytes in the observer only.
                                 for spec in rc:rc subr:rc.subr conf:rc.conf; do
@@ -454,7 +569,36 @@ if [ "$#" -ge 2 ]; then
                                                             if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
                                                                 grep -Fxq "NATIVE: REAL RS RESTRICTIVE EDIT VERIFIED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RS EDIT SCHEDULING VERIFIED" "$out/seen"
+                                                                # MIB, PFS and the root MFS must actually acquire SCHED
+                                                                # after their respective restrictive RS edits.
+                                                                test "$(grep -Fxc 'NATIVE: RS EDIT CHECK: userspace service scheduling verified' "$out/seen")" -ge 3
+                                                                grep -Fxq "NATIVE: REAL RS ACTIVE ANON PAGE MAPPED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
+                                                                if [ "${AMD64_TRANSFER_RS_IMAGE_CHECK:-no}" = yes ]; then
+                                                                    grep -Fq 'RS: native service PM preflight validated' "$out/seen"
+                                                                    grep -Fq 'RS: native service PM-mediated image check confirmed' "$out/seen"
+                                                                    grep -Eq 'VM: independent native RS service regions prepared \([1-9][0-9]* pages\)' "$out/seen"
+                                                                    grep -Eq 'VM: independent native RS service image released \([1-9][0-9]* pages\)' "$out/seen"
+                                                                    grep -Eq 'RS: native service image release confirmed \([1-9][0-9]* pages\)' "$out/seen"
+                                                                    test "$(sed -n 's/.*VM: independent native RS service image released (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)" = "$(sed -n 's/.*RS: native service image release confirmed (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)"
+                                                                    test "$(sed -n 's/.*VM: independent native RS service regions prepared (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)" = "$(sed -n 's/.*VM: independent native RS service image released (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)"
+                                                                    grep -Fq "RS: native service image transaction stopped: -86" "$out/seen"
+                                                                fi
+                                                                if [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+                                                                    grep -Fxq "NATIVE: REAL GETTY CPL3 KERNEL GATE" "$out/seen"
+                                                                    boot_getty_observed
+                                                                    echo 'PASS: actual getty entered CPL3 and emitted a console login prompt'
+                                                                    if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
+                                                                        grep -Fxq 'NATIVE: REAL GETTY LOGIN REEXEC CPL3' "$out/seen"
+                                                                        echo 'PASS: actual getty exec replaced its root and entered the login ELF in CPL3'
+                                                                        if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                                                                            grep -Fxq 'NATIVE: REAL LOGIN SHELL REEXEC CPL3' "$out/seen"
+                                                                            grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$out/512.auth-result"
+                                                                            echo 'PASS: ordinary bootqa login entered real shell and returned UID 1001'
+                                                                        fi
+                                                                    fi
+
+                                                                fi
                                                                 grep -Fxq "NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE" "$out/seen"

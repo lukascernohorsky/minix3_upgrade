@@ -80,6 +80,8 @@ int do_rs_set_priv(message *m)
 		call_mask_p = NULL;
 	}
 
+	/* A privilege change invalidates any bound device incarnation. */
+	vm_page_owner_lost(vmp->vm_endpoint);
 	acl_set(vmp, call_mask_p, m->VM_RS_SYS);
 #endif
 
@@ -112,7 +114,9 @@ int do_rs_prepare(message *m_ptr)
 	/* Do not transfer an experimental lease or its VM allocator state
 	 * until VM/PCI/RS live-update recovery has been qualified. */
 	if (vm_dma_has_owner(src_e) || vm_dma_has_owner(dst_e) ||
-	    (vm_dma_has_any() && (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
+	    vm_page_has_owner(src_e) || vm_page_has_owner(dst_e) ||
+	    ((vm_dma_has_any() || vm_page_has_any()) &&
+	     (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
 		return EBUSY;
 
 	/* Lookup slots for source and destination process. */
@@ -189,7 +193,9 @@ int do_rs_update(message *m_ptr)
 	/* Do not transfer an experimental lease or its VM allocator state
 	 * until VM/PCI/RS live-update recovery has been qualified. */
 	if (vm_dma_has_owner(src_e) || vm_dma_has_owner(dst_e) ||
-	    (vm_dma_has_any() && (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
+	    vm_page_has_owner(src_e) || vm_page_has_owner(dst_e) ||
+	    ((vm_dma_has_any() || vm_page_has_any()) &&
+	     (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
 		return EBUSY;
 
 	/* Lookup slots for source and destination process. */
@@ -250,10 +256,14 @@ int do_rs_update(message *m_ptr)
  *===========================================================================*/
 static int rs_memctl_make_vm_instance(struct vmproc *new_vm_vmp)
 {
-#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_BOOTSTRAP_VM)
-	/* Boot qualification only: native live-update transport is not yet
-	 * implemented. Refuse before pinning memory or changing instance state.
-	 * The normal native build still requires pt_ptmap. */
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The initial native VM runs under a sealed kernel-owned root. A
+	 * second VM instance cannot inherit writable aliases of active
+	 * page tables as on legacy architectures. Until a kernel-mediated
+	 * ownership transfer has been implemented, refuse the optional
+	 * replica operation before pinning or changing instance state.
+	 * This restriction applies to every native build, not only a
+	 * qualification executable. Ordinary service startup is separate. */
 	(void)new_vm_vmp;
 	return ENOTSUP;
 #else
@@ -407,13 +417,23 @@ int do_rs_memctl(message *m_ptr)
 	switch(req)
 	{
 	case VM_RS_MEM_PIN:
+#if defined(__x86_64__) && defined(__LP64__)
+		/* Static RS pages are eagerly backed, even with one VM.
+		 * Validate actual ownership before reporting a successful pin. */
+		if (vmp == &vmproc[RS_PROC_NR]) {
+			if (m_ptr->m_source != RS_PROC_NR || ep != RS_PROC_NR ||
+			    m_ptr->VM_RS_CTL_ADDR || m_ptr->VM_RS_CTL_LEN)
+				return EPERM;
+			return pt_verify_rs_memory(vmp);
+		}
+#endif
 		/* Only actually pin RS memory if VM can recover from crashes (saves memory). */
 		if (num_vm_instances <= 1)
 			return OK;
 		r = map_pin_memory(vmp);
 		return r;
 	case VM_RS_MEM_MAKE_VM:
-		if (vm_dma_has_any())
+		if (vm_dma_has_any() || vm_page_has_any())
 			return EBUSY;
 		r = rs_memctl_make_vm_instance(vmp);
 		return r;

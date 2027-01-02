@@ -52,8 +52,8 @@ int main(void)
 CLIENT
 for bits in 32 64; do
     case "$bits" in
-      32) machdesc='Intel 80386'; emulation=elf_i386; header_count=707; stdlib_count=13; runtime_count=28;;
-      64) machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64; header_count=659; stdlib_count=12; runtime_count=32;;
+      32) machdesc='Intel 80386'; emulation=elf_i386; header_count=715; stdlib_count=13; runtime_count=28;;
+      64) machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64; header_count=676; stdlib_count=12; runtime_count=32;;
     esac
     x86_archive_model
     stage="$work/original$bits"; relocated="$work/relocated$bits"
@@ -93,7 +93,10 @@ for bits in 32 64; do
     (cd "$headers/ELF$bits"; find . -type f -print | sort) > "$work/headers.files"
     (cd "$relocated/include"; find . -type f -print | sort) > "$work/actual.files"
     cmp "$work/headers.files" "$work/actual.files"
-    test "$(wc -l < "$work/actual.files")" -eq "$header_count"
+    actual_header_count=$(wc -l < "$work/actual.files")
+    test "$actual_header_count" -eq "$header_count" || {
+        echo "ELF$bits staged header count $actual_header_count, expected $header_count" >&2; exit 1;
+    }
     while IFS= read -r file; do
         cmp "$headers/ELF$bits/$file" "$relocated/include/$file"
     done < "$work/headers.files"

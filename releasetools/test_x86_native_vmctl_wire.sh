@@ -102,6 +102,18 @@ int main(void)
     vir_bytes mem=0,len=0,mem_s=0;
     phys_bytes phys=0,physlen=0;
     int wr=0,flags=0;
+    message pf;
+    memset(&pf,0,sizeof(pf));
+    pf.m_type=VM_PAGEFAULT;
+    pf.VPF_ADDR=address;
+    pf.VPF_FLAGS=7;
+    if ((vir_bytes)pf.VPF_ADDR!=address || pf.VPF_FLAGS!=7) return 5;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    _Static_assert(sizeof(pf.VPF_ADDR)==sizeof(vir_bytes),
+        "native page fault preserves the full linear address");
+#else
+    _Static_assert(sizeof(pf.VPF_ADDR)==4, "legacy page fault field retained");
+#endif
     if (sys_vmctl(12,VMCTL_MEMREQ_REPLY,(u32_t)-5)!=OK ||
         sys_vmctl_get_pdbr(12,&pdbr)!=OK || pdbr!=root ||
         sys_vmctl_set_addrspace(12,root,(void*)address)!=OK) return 1;

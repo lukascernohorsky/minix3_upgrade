@@ -140,9 +140,9 @@ int do_down(message *m_ptr)
          */
         if(rs_verbose)
             printf("RS: recovery script performs service down...\n");
-  	unpublish_service(rp);
-  	cleanup_service(rp);
-    	return(OK);
+        s = unpublish_service(rp);
+        cleanup_service(rp);
+        return s;
   }
   stop_service(rp,RS_EXITING);
 
@@ -757,7 +757,7 @@ int do_update(message *m_ptr)
           /* Create new version of the service but don't let it run. */
           new_rp->r_priv.s_flags |= LU_SYS_PROC;
           new_rp->r_priv.s_init_flags |= rpupd->init_flags;
-          s = create_service(new_rp);
+          s = create_service(new_rp, FALSE /* unpublished update */);
           if(s != OK) {
               printf("RS: do_update: unable to create a new service: %d\n", s);
               return s;
@@ -1076,7 +1076,10 @@ void do_sigchld()
   if(rs_verbose)
      printf("RS: got SIGCHLD signal, cleaning up dead children\n");
 
-  while ( (pid = waitpid(-1, &status, WNOHANG)) != 0 ) {
+  for (;;) {
+      pid = waitpid(-1, &status, WNOHANG);
+      if (pid < 0 && errno == -EINTR) continue;
+      if (pid <= 0) break; /* ECHILD, another error, or no child ready */
       rp = lookup_slot_by_pid(pid);
       if(rp != NULL) {
 

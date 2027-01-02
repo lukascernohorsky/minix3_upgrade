@@ -62,6 +62,20 @@ static char utfile[MAXPATHLEN] = _PATH_UTMPX;
 
 static struct utmpx *utmp_update(const struct utmpx *);
 
+/* A relative lockf lock cannot be released after writing and moving
+ * the stdio offset. Always acquire and release the same whole-file
+ * record lock, independent of the current file position. */
+static int
+utmpx_lock(int fd, int acquire)
+{
+	struct flock fl;
+
+	memset(&fl, 0, sizeof(fl));
+	fl.l_whence = SEEK_SET;
+	fl.l_type = acquire ? F_WRLCK : F_UNLCK;
+	return fcntl(fd, acquire ? F_SETLKW : F_SETLK, &fl);
+}
+
 static const char vers[] = "utmpx-2.00";
 
 struct otimeval {
@@ -270,7 +284,7 @@ pututxline(const struct utmpx *utx)
 	if (getutxid(&temp) == NULL) {
 		setutxent();
 		if (getutxid(&temp) == NULL) {
-			if (lockf(fileno(fp), F_LOCK, (off_t)0) == -1)
+			if (utmpx_lock(fileno(fp), 1) == -1)
 				return NULL;
 			gotlock++;
 			if (fseeko(fp, (off_t)0, SEEK_END) == -1)
@@ -295,7 +309,7 @@ pututxline(const struct utmpx *utx)
 	u = memcpy(&ut, &temp, sizeof(ut));
 fail:
 	if (gotlock) {
-		if (lockf(fileno(fp), F_ULOCK, (off_t)0) == -1)
+		if (utmpx_lock(fileno(fp), 0) == -1)
 			return NULL;
 	}
 	return u;

@@ -59,6 +59,23 @@ ahci_dma_range(uint64_t base, uint64_t bytes, uint64_t maximum)
 	    base <= UINT32_MAX && bytes - 1 <= UINT32_MAX - base;
 }
 
+/* Match the already configured RS class rule (mass-storage/SATA/AHCI).
+ * The revision byte does not affect the class or programming interface. */
+static inline int
+ahci_pci_class_valid(uint32_t class_revision)
+{
+    return (class_revision >> 8) == UINT32_C(0x010601);
+}
+
+/* DMA ring and temporary buffer alignment must hold in release builds. */
+static inline int
+ahci_dma_aligned(uint64_t base, uint64_t bytes, uint64_t maximum,
+    uint32_t alignment)
+{
+    return alignment != 0 && !(base % alignment) &&
+        ahci_dma_range(base, bytes, maximum);
+}
+
 static inline int
 ahci_port_mask_valid(uint32_t mask, unsigned ports)
 {

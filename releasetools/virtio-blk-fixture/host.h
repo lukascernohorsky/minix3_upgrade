@@ -58,7 +58,7 @@ void panic(const char *,...) __attribute__((noreturn));
 void *alloc_contig(size_t,int,phys_bytes *);
 void free_contig(void *,size_t);
 void partition(struct blockdriver *,int,int,int);
-void blockdriver_mt_set_workers(int,int);
+void blockdriver_mt_set_workers(device_id_t,unsigned int);
 thread_id_t blockdriver_mt_get_tid(void);
 void blockdriver_mt_sleep(void);
 void blockdriver_mt_wakeup(thread_id_t);

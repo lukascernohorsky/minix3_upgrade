@@ -1865,7 +1865,7 @@ shouldchroot(void)
 	size_t len, cnt;
 	int mib;
 
-	len = sizeof(struct sysctlnode);
+	len = sizeof(rootdir);
 
 	if (sysctlbyname("init.root", rootdir, &len, NULL, 0) == -1) {
 		warning("could not read init.root: %m");
@@ -1873,10 +1873,12 @@ shouldchroot(void)
 		/* Child killed our node. Recreate it. */
 		if (errno == ENOENT) {
 			/* Destroy whatever is left, recreate from scratch. */
-			if (sysctlnametomib("init", &mib, &cnt) != -1) {
+			cnt = 1;
+			if (sysctlnametomib("init", &mib, &cnt) != -1 && cnt == 1) {
 				(void)memset(&node, 0, sizeof(node));
 				node.sysctl_flags = SYSCTL_VERSION;
 				node.sysctl_num = mib;
+				(void)snprintf(node.sysctl_name, SYSCTL_NAMELEN, "init");
 				mib = CTL_DESTROY;
 
 				(void)sysctl(&mib, 1, NULL, NULL, &node,
@@ -1890,7 +1892,8 @@ shouldchroot(void)
 		return 0;
 	}
 
-	if (rootdir[len] != '\0' || strlen(rootdir) != len - 1) {
+	if (len == 0 || len > sizeof(rootdir) || rootdir[len - 1] != '\0' ||
+	    memchr(rootdir, '\0', len - 1) != NULL) {
 		warning("init.root is not a string");
 		return 0;
 	}

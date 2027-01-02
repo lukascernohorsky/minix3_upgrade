@@ -146,3 +146,81 @@ Firmware build-only tuto kontrolu sestaví, oddělený test zavření
 deskriptorů zůstává zachován. Jde o kandidáta pro nativní zkoušku QEMU,
 nikoli zatím o důkaz přenosu dat, celého rc, konzole či přihlášení.
 Zbývá kvalifikace plné obsluhy VM faultů a dalších běžných grantů.
+
+### Opakovaný nativní exec a uvolnění předchůdce
+
+Časný nativní UP běh používá dva střídavé sloty kořenů ve vlastnictví
+jádra pro každý běžný proces. VM připraví kompletní nový obraz a vypočte
+inventář všech stránek předchůdce včetně soukromých anonymních alokací.
+Před zveřejněním jádro porovná inventář se svou nezávislou procházkou
+živého kořene; při neshodě nebo jiné chybě před zveřejněním zůstane
+původní kořen autoritativní. Původní kontroly původu požadavků VFS/PM
+a oprávnění zůstávají. Nevzniká nové rozhraní pro přístup do paměti
+ani možnost zadat libovolnou adresu kořene.
+
+Teprve úspěšný finální PM SYS_EXEC s přesným zastaveným procesem, novým
+kořenem a rámcem registrů uvolní rezervaci původních tabulek jádra a
+odznačí vlastněné stránky; sdílená veřejná stránka se neuvolňuje. VM
+uchová konstrukční metadata do prokázaného dokončení pomocí stávajících
+kontrol aktuálního kořene a připravenosti stránky, poté předchůdce
+uvolní při další aktivitě VM nebo při ukončení procesu. Připnuté stránky
+obrazu a běžné anonymní alokace mají oddělené vlastníky uvolnění.
+Bez úplného ověření zůstane předchůdce v karanténě; na proces je možný
+nejvýše jeden takový předchůdce.
+
+PM před zveřejněním připravuje jméno a rámec, aniž by měnil původní
+efektivní/uložené identity, příznak TAINTED nebo rámec. Při běžné chybě
+exec zůstávají původní metadata; neúspěšné či nejisté zrušení ve VM
+zastaví transakci bezpečně. Po nevratném zveřejnění je porušení
+invarianty fatální, nikoli nebezpečný rollback. Set-ID měnící identitu a ostatní
+nepodporované způsoby exec zůstávají odmítnuté.
+
+Nové hostitelské testy používají skutečné funkce uvolnění s inertními
+vlastněnými kořeny, chybné inventáře, neúspěšné/duplicitní dokončení,
+obě střídání slotů, oddělené vlastníky stránek a zrušení/úspěch
+metadat PM. Volitelný `AMD64_RUNCOM_PHASE=reexec` rozšiřuje kvalifikaci
+getty: do izolované konzole odešle pouze testovací uživatelské jméno a
+jádro musí pozorovat skutečný vstup ELF login v CPL3 na stejném
+endpointu s odlišným ověřeným kořenem. Heslo se neposílá; nejde o
+autentizaci ani instalační test.
+
+### Označený soubor se shodnou identitou (getty → login)
+
+Nativní statické exec zatím nepodporuje změny identity. Soubor označený set-ID
+je přípustný pouze tehdy, když požadované identity již odpovídají volajícímu:
+VFS ověří reálné a efektivní identity, PM nezávisle i uložené identity a absenci
+trasování. VFS neobdrží pokyn ke změně oprávnění. PM před potvrzením eviduje
+příznak označeného souboru, při chybě zachová původní identitu i TAINTED a při
+úspěšném zveřejnění nastaví TAINTED. Jakákoli odlišná identita či neplatný
+příznak je odmítnut. Dynamické programy a skripty zůstávají mimo tuto cestu.
+Nejde o povýšení práv neprivilegovaného procesu. Skutečný běhový test přechodu
+getty na login nadále zůstává povinný.
+
+### Ověření běžné autentizace a interaktivního shellu
+
+Runcom CI #38 (commit `01c62590a1d4b881af4f575ba0c5293c0999fce6`)
+pro oba IPC profily ověřilo skutečný přechod getty → login s novým
+adresním prostorem v CPL3, bez autentizace. Přísnější volitelný režim
+`AMD64_RUNCOM_PHASE=auth` zachovává všechny předchozí kontroly. Vytvoří
+jednorázový bcrypt verifier a privátní testovací údaj pouze pro existující
+neprivilegovaný účet `bootqa` v dočasném MFS. Údaj předá až při skutečné
+výzvě Password přes izolovanou konzoli QEMU; následné surové konzolové
+výstupy se neukládají. Vyžaduje skutečný milník login → shell v jádře
+(stejný endpoint, nový kořen, skutečný vstup shellu) i výstup běžného
+příkazu `id -u` s hodnotou `1001`. Hostitelská kontrola zaznamená samostatný
+výsledkový soubor výhradně po pozorování tohoto výstupu. Nevzniká výchozí
+heslo, automatické přihlášení, výjimka autentizace, privilegovaný údaj ani
+účet v nainstalovaném systému. Selhání autentizace či absence shellu znamená
+selhání testu; instalace a restart zůstávají samostatnými kontrolami.
+
+Regresní zkouška úklidu VM nyní používá oddělené neaktivní testovací
+záznamy živého, předchozího a připraveného obrazu s různými identitami
+stránek. Selhání *druhé* kontroly inventáře při ukončení procesu nesmí
+uvolnit první obraz ani změnit oba záznamy; úspěšný opakovaný pokus
+uvolní každého vlastníka jednou. Zkouška provádí i skutečnou koordinaci
+`pt_abort_native_exec`: odmítnuté potvrzení zachová připravený obraz a
+nesouvisející záznamy, potvrzené zrušení uvolní pouze připravený obraz
+jednou a opakovaný či zastaralý požadavek je odmítnut. Běžný hostitelský
+test i UBSan prošly. Jde o ověření vlastnictví a rollbacku stávající
+transakce, nikoli změnu oprávnění nebo důkaz skutečné aktivace AHCI a
+instalace.

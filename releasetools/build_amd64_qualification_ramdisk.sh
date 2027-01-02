@@ -31,6 +31,39 @@ if [ "$#" -eq 3 ] && [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
     set -- "$@" "$X86_QUALIFICATION_USERLAND"
 fi
 if [ "$#" -ge 4 ]; then userland=$(cd "$4" && pwd -P); fi
+# Extra tools are permitted only on the explicit full authenticated RAM
+# root. Earlier small/shell roots in the same build remain unchanged.
+archive_tools=
+fixture_mode=${X86_ARCHIVE_GUEST_CHECK:-no}
+case "$fixture_mode" in
+    no|storage) ;;
+    yes|installer) if [ -n "$hashfile" ]; then
+             test -n "$startup_rc" && test -n "$userland" || exit 2
+             archive_tools=$(cd "${X86_QUALIFICATION_INSTALL_TOOLS:?}" && pwd -P)
+         fi;;
+    *) exit 2;;
+esac
+# Storage executables may be staged only in their distinct authenticated
+# qualification root. Preserve ordinary/archive/installer roots and
+# the existing memory-service limit; do not activate any service.
+storage_dir=
+storage_names=
+if [ -n "${X86_QUALIFICATION_STORAGE_DIR:-}" ]; then
+    test "$fixture_mode" = storage && test -z "$archive_tools" &&
+        test -n "$hashfile" && test -n "$startup_rc" || exit 2
+    test -d "$X86_QUALIFICATION_STORAGE_DIR" &&
+        test ! -L "$X86_QUALIFICATION_STORAGE_DIR" || exit 2
+    storage_dir=$(cd "$X86_QUALIFICATION_STORAGE_DIR" && pwd -P)
+    storage_names="acpi ahci devman pci"
+    for file in acpi.elf ahci.elf devman.elf pci.elf profile SHA256SUMS; do
+        test -f "$storage_dir/$file" && test ! -L "$storage_dir/$file" || exit 2
+    done
+    printf "ELF64 IPC%s\n" "${X86_IPC_PAYLOAD:?}" | cmp - "$storage_dir/profile"
+    # Compare a fixed list rather than following arbitrary manifest paths.
+    (cd "$storage_dir" && sha256sum acpi.elf ahci.elf devman.elf pci.elf profile | cmp - SHA256SUMS)
+elif [ "$fixture_mode" = storage ]; then
+    exit 2
+fi
 for name in imgrd.mfs imgrd.o; do
     if [ -e "$out/$name" ] || [ -L "$out/$name" ]; then exit 1; fi
 done
@@ -41,6 +74,15 @@ trap 'exit 1' HUP INT TERM
 export LC_ALL=C TZ=UTC0
 mkdir "$work/image"
 if [ -n "$userland" ]; then
+    . releasetools/amd64_shell_stage_inventory.sh
+    stage_login=no
+    [ -z "$hashfile" ] || stage_login=yes
+    amd64_check_stage_for_root "$userland" "${X86_STAGE_LOGIN_ROOT:-$stage_login}" \
+        "${X86_STAGE_STARTUP_UTILITIES:-${X86_STARTUP_UTILITIES:-no}}" $apps
+    if [ -n "$archive_tools" ]; then
+        amd64_check_stage_inventory "$archive_tools" $(amd64_install_programs)
+        cmp "$userland/profile" "$archive_tools/profile"
+    fi
     # Check the precise copies that will be installed, not just syntax in
     # the source tree. No startup script is executed on the build host.
     for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc $startup_rc; do
@@ -117,7 +159,16 @@ mkfs="$root/minix/usr.sbin/mkfs.mfs"
 "$hostcc" -I"$mkfs/v3" -I"$tooldir/include/compat" -I"$root/tools/compat" \
     -DHAVE_NBTOOL_CONFIG_H=1 -O2 "$mkfs/mkfs.c" "$tooldir/lib/libnbcompat.a" -o "$work/mkfs.mfs"
  "$hostcc" -std=c11 -O2 -Wall -Wextra -Werror "$root/releasetools/test_amd64_qualification_mfs.c" -o "$work/check-mfs"
-cp "$mfs" "$work/image/mfs.elf"
+if [ -n "$startup_rc" ]; then
+    # Match the existing stripped on-filesystem service convention. Keep
+    # the original boot ELF, 24-block scratch reserve and admission limit.
+    "$hostcc" -std=c17 -O2 -Wall -Wextra -Werror \
+        "$root/releasetools/check_amd64_stripped_service.c" -o "$work/check-stripped"
+    "${OBJCOPY:-objcopy}" -S "$mfs" "$work/image/mfs.elf"
+    "$work/check-stripped" "$mfs" "$work/image/mfs.elf"
+else
+    cp "$mfs" "$work/image/mfs.elf"
+fi
 printf '%s\n' 'MINIX amd64 qualification only' > "$work/image/marker"
 # -T and -d are mutually exclusive in mkfs; set source timestamp as well.
 touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
@@ -135,6 +186,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             if [ "$name" = vm ]; then src=vm-boot; fi
             "${OBJCOPY:-objcopy}" -S "$mfs_dir/$src.elf" "$name.elf"
         done
+        for name in $storage_names; do
+            "${OBJCOPY:-objcopy}" -S "$storage_dir/$name.elf" "$name.elf"
+            "$work/check-stripped" "$storage_dir/$name.elf" "$name.elf"
+        done
         cp "$root/etc/system.conf" .
         cp "$root/etc/devmand/"usb_hub.cfg "$root/etc/devmand/"usb_storage.cfg .
         cp "$root/etc/devmand/scripts/block" "$root/etc/devmand/scripts/singlechar" .
@@ -149,13 +204,45 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         for program in $apps; do
             cp "$userland/$program.elf" "$program.elf"
         done
-        for program in $apps mfs $services; do
+        archive_apps=
+        if [ -n "$archive_tools" ]; then
+            case "$fixture_mode" in
+            yes) archive_apps="gzip pax"; fixture_script=archiveqa.sh;;
+            installer) archive_apps="mkfs_mfs cmp"; fixture_script=installerqa.sh;;
+            *) exit 2;;
+            esac
+            for app in $archive_apps; do cp "$archive_tools/$app.elf" "$app.elf"; done
+            if [ "$fixture_mode" = installer ]; then
+                test -f "${X86_QUALIFICATION_FILE_MMAP:?}" && test ! -L "$X86_QUALIFICATION_FILE_MMAP"
+                cp "$X86_QUALIFICATION_FILE_MMAP" file_mmap_probe.elf
+                archive_apps="$archive_apps file_mmap_probe"
+            fi
+            cp "$root/releasetools/amd64_transfer/$fixture_script" "$fixture_script"
+            sh -n "$fixture_script"
+        fi
+        if [ -n "$archive_tools" ] && [ "$fixture_mode" = installer ]; then
+            # Reference filesystem for the actual unprivileged guest
+            # formatter. Fixed ordinary payload and complete independent
+            # host bytes; no block node, mount or hardware is involved.
+            printf '%s\n' 'MINIX native installer fixture' > install-payload
+            printf '%s\n' boot '8 16' 'd--755 1001 1001' \
+                'marker ---644 1001 1001 install-payload' '$' > install-proto
+            "$work/mkfs.mfs" -T 1700000000 -B 4096 install-reference.mfs install-proto
+            "$work/mkfs.mfs" -T 1700000000 -B 4096 install-repeat.mfs install-proto
+            cmp install-reference.mfs install-repeat.mfs
+            test "$(wc -c < install-reference.mfs | tr -d ' ')" = 32768
+            rm install-payload install-proto install-repeat.mfs
+        fi
+        for program in $apps mfs $services $storage_names $archive_apps; do
             "${READELF:-readelf}" -hW "$program.elf" > header
             grep -Eq 'Class:[[:space:]]+ELF64' header
             grep -Eq 'Type:[[:space:]]+EXEC' header
             grep -F 'Advanced Micro Devices X86-64' header >/dev/null
             "${READELF:-readelf}" -lW "$program.elf" > segments
-            if grep -Eq 'INTERP|DYNAMIC' segments; then exit 1; fi
+            awk -f "$root/releasetools/x86-static-segments.awk" segments || {
+                echo "Invalid static RAM-root program segment or stack flags: $program" >&2
+                exit 1
+            }
         done
         set -- "$@" sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc
         # Five metadata blocks, 13 directories, 16 free blocks.
@@ -178,6 +265,19 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 for name in $services; do extras="$extras $name.elf"; done
                 blocks=$((blocks+2)) # /etc/devmand and scripts
             fi
+            if [ -n "$archive_tools" ]; then
+                case "$fixture_mode" in
+                yes) extras="$extras gzip.elf pax.elf archiveqa.sh";;
+                installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs file_mmap_probe.elf";;
+                esac
+                # Ordinary login images reserve 16 free blocks. The archive
+                # fixture additionally needs scratch and restored file data;
+                # retain exactly 24 free blocks (8 extra), no device I/O.
+                blocks=$((blocks+1+8)) # /archiveqa directory + reserve
+            fi
+            # Extra storage inputs are last, after the fixed ordinary
+            # arguments, so every existing independent checker index stays.
+            for name in $storage_names; do extras="$extras $name.elf"; done
             set -- "$@" $extras
             blocks=$((blocks+5))
             if [ -n "$startup_usr" ]; then inodes=128; blocks=$((blocks+1)); fi
@@ -315,7 +415,7 @@ PROTO
         if [ -n "$startup_rc" ]; then
             # VFS mounts the existing DEV_IMGRD (major 1, minor 6)
             # as root in this qualification image. No SATA target is assumed.
-            awk -v services="$services" '
+            awk -v services="$services $storage_names" '
                  /^  mfs ---755 / {
                      print
                      n=split(services,names," ")
@@ -341,6 +441,24 @@ PROTO
             mv startup.proto login.proto
         fi
         mv login.proto proto
+        if [ -n "$archive_tools" ]; then
+            # Append a new private fixture directory after all ordinary
+            # entries; existing inode indices and paths remain unchanged.
+            awk -v mode="$fixture_mode" '/^\$$/ {
+                print " archiveqa d--755 0 0"
+                if (mode=="yes") {
+                    print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"
+                    print "  run.sh ---644 0 0 archiveqa.sh"
+                } else {
+                    print "  mkfs_mfs ---755 0 0 mkfs_mfs.elf"; print "  cmp ---755 0 0 cmp.elf"
+                    print "  run.sh ---644 0 0 installerqa.sh"
+                    print "  reference.mfs ---644 0 0 install-reference.mfs"
+                    print "  file_mmap ---755 0 0 file_mmap_probe.elf"
+                }
+                print " $"
+            } {print}' proto > archive.proto
+            mv archive.proto proto
+        fi
     fi
     "$work/mkfs.mfs" -T 1700000000 -B 4096 -l imgrd.mfs proto > layout.txt
     "$work/mkfs.mfs" -T 1700000000 -B 4096 repeat.mfs proto
@@ -351,21 +469,46 @@ PROTO
     grep -Eq 'Inode[[:space:]]+2: service$' layout.txt
     grep -Eq 'Inode[[:space:]]+3: mfs$' layout.txt
     marker_inode=4
-    for name in $services; do marker_inode=$((marker_inode+1)); done
+    for name in $services $storage_names; do marker_inode=$((marker_inode+1)); done
     grep -Eq "Inode[[:space:]]+$marker_inode: marker$" layout.txt
     "$work/check-mfs" "$@"
+    if [ -n "$archive_tools" ]; then
+        # Same exact input tree with the former 16-block runtime reserve
+        # must fail the independent archive-specific geometry check.
+        awk 'NR==2 {$1-=8} {print}' proto > undersized.proto
+        "$work/mkfs.mfs" -T 1700000000 -B 4096 undersized.mfs undersized.proto
+        if (shift; "$work/check-mfs" undersized.mfs "$@") >/dev/null 2>mismatch; then exit 1; fi
+        grep -Fq 'qualification MFS: userland reserve' mismatch
+        rm undersized.mfs undersized.proto
+        echo 'PASS: archive MFS rejects old 16-block runtime reserve'
+    fi
     if [ -n "$userland" ]; then
         mv sh.elf saved-sh
         cp init.elf sh.elf
         if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
         mv saved-sh sh.elf
-        for app in $startup_programs $services; do
+        for app in $startup_programs $services $storage_names $archive_apps; do
             mv "$app.elf" saved-app
             cp sh.elf "$app.elf"
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
+        if [ -n "$archive_tools" ]; then
+            mv "$fixture_script" saved-archiveqa
+            printf '%s\n' 'different fixture script' > "$fixture_script"
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-archiveqa "$fixture_script"
+            if [ "$fixture_mode" = installer ]; then
+            mv install-reference.mfs saved-reference
+            cp marker install-reference.mfs
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-reference install-reference.mfs
+            fi
+            echo "PASS: exact $fixture_mode fixture files verified in RAM root"
+        fi
         if [ -n "$startup_programs" ]; then echo "PASS: all expanded startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then
             mv rc.d_DISKS saved-disks
@@ -394,7 +537,7 @@ PROTO
     fi
     # Each added service precedes /dev/console in the inode table.
     console_offset=16704
-    for name in $services; do console_offset=$((console_offset+64)); done
+    for name in $services $storage_names; do console_offset=$((console_offset+64)); done
     printf "\000" | dd of=imgrd.mfs bs=1 seek="$console_offset" conv=notrunc 2>/dev/null
     if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
     mv repeat.mfs imgrd.mfs

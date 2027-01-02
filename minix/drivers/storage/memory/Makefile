@@ -24,6 +24,9 @@ touch-genfiles:
 .mfs.o:
 	${_MKTARGET_CREATE}
 	${OBJCOPY} -Ibinary -B${MACHINE_CPU} -O${MACHINE_GNU_PLATFORM} $< $@
+.if ${MACHINE_ARCH} == "x86_64" || ${MACHINE_ARCH} == "i386"
+	${OBJCOPY} --add-section .note.GNU-stack=/dev/null --set-section-flags .note.GNU-stack=readonly $@
+.endif
 
 CLEANFILES+=	../ramdisk/image
 # BJG - don't invoke parallel Makes

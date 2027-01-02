@@ -223,10 +223,26 @@ flushout(struct output *dest)
 
 	if (dest->buf == NULL || dest->nextc == dest->buf || dest->fd < 0)
 		return;
-	if (xwrite(dest->fd, dest->buf, dest->nextc - dest->buf) < 0)
+	if (xwrite(dest->fd, dest->buf, dest->nextc - dest->buf) !=
+	    dest->nextc - dest->buf)
 		dest->flags |= OUTPUT_ERR;
 	dest->nextc = dest->buf;
 	dest->nleft = dest->bufsize;
+}
+
+
+/* Complete a builtin before restoring its file descriptors.  An ordinary
+ * write failure (including a short write) cannot be reported as success. */
+int
+finish_builtin_output(int status)
+{
+	flushall();
+	if (status == 0 && ((output.flags | errout.flags | memout.flags) & OUTPUT_ERR))
+		status = 1;
+	output.flags &= ~OUTPUT_ERR;
+	errout.flags &= ~OUTPUT_ERR;
+	memout.flags &= ~OUTPUT_ERR;
+	return status;
 }
 
 
@@ -318,13 +334,34 @@ void
 doformat(struct output *dest, const char *f, va_list ap)
 {
 #if	HAVE_VASPRINTF
-	char *s;
+	char *s = NULL;
 
-	vasprintf(&s, f, ap);
-	if (s == NULL)
-		error("Could not allocate formatted output buffer");
+	/* Literal output and an unqualified string need no intermediate
+	 * allocation. In particular, printf's %s conversion uses this path.
+	 * Keep the general libc formatter for all other format strings. */
+	if (strchr(f, '%') == NULL) {
+		outstr(f, dest);
+		return;
+	}
+	if (strcmp(f, "%s") == 0) {
+		va_list copy;
+		const char *str;
+
+		va_copy(copy, ap);
+		str = va_arg(copy, char *);
+		va_end(copy);
+		if (str != NULL) {
+			outstr(str, dest);
+			return;
+		}
+	}
+	if (vasprintf(&s, f, ap) < 0 || s == NULL) {
+		/* Do not invoke the failing formatter again in error(). */
+		out2str("sh: could not format output\n");
+		error(NULL);
+	}
 	outstr(s, dest);
-	free(s);     
+	free(s);
 #else	/* !HAVE_VASPRINTF */
 	static const char digit[] = "0123456789ABCDEF";
 	char c;

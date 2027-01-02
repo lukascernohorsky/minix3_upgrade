@@ -39,9 +39,12 @@ fsdriver_process(const struct fsdriver * __restrict fdp,
 	if (fsdriver_mounted || call_nr == REQ_READSUPER) {
 		call_nr -= FS_BASE;	/* unsigned; wrapping is intended */
 
-		if (call_nr < NREQS && fsdriver_callvec[call_nr] != NULL)
-			r = (fsdriver_callvec[call_nr])(fdp, m_ptr, &m_out);
-		else
+		if (call_nr < NREQS && fsdriver_callvec[call_nr] != NULL) {
+			r = fdp->fdr_admit != NULL ?
+			    fdp->fdr_admit(call_nr + FS_BASE) : OK;
+			if (r == OK)
+				r = (fsdriver_callvec[call_nr])(fdp, m_ptr, &m_out);
+		} else
 			r = ENOSYS;
 	} else
 		r = EINVAL;

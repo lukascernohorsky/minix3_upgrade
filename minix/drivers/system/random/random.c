@@ -7,7 +7,7 @@ The random number generator collects data from the kernel and compressed
 that data into a seed for a psuedo random number generator.
 */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include "kernel/const.h"
 #include "assert.h"
 
@@ -90,6 +90,7 @@ size_t size;
 	rd_keyinstance key;
 	u8_t output[AES_BLOCKSIZE];
 
+	assert(got_seeded);
 	r= rijndael_makekey(&key, sizeof(random_key), random_key);
 	assert(r == 0);
 
@@ -113,21 +114,47 @@ size_t size;
 	assert(sizeof(random_key) == 2*AES_BLOCKSIZE);
 	data_block(&key, random_key);
 	data_block(&key, random_key+AES_BLOCKSIZE);
+	explicit_memset(&key, 0, sizeof(key));
+	explicit_memset(output, 0, sizeof(output));
 }
 
-void random_putbytes(buf, size)
-void *buf;
-size_t size;
+void
+random_mixbytes(const void *buf, size_t size)
 {
-	/* Add bits to pool zero */
+	/* User writes (including saved state) and ordinary VirtIO ingress
+	 * have no independently established min-entropy. Mix them without
+	 * granting credit or claiming the generator is seeded. */
 	SHA256_Update(&pool_ctx[0], buf, size);
+}
 
-	/* Assume that these bits are truely random. Increment samples
-	 * with the number of bits.
-	 */
-	samples += size*8;
+#if defined(__x86_64__) && defined(__LP64__)
+#include "../../../../common/lib/libc/gen/minix_amd64_seed.h"
 
+static int
+random_seed_from_source(int (*read_word)(uint64_t *))
+{
+	uint8_t seed[SHA256_DIGEST_LENGTH];
+
+	if (!amd64_seed_batch(seed, read_word))
+		return 0;
+	/* A complete fresh 256-bit seed permits a real reseed. The previous
+	 * secret and the mixed pool data are retained by the existing KDF. */
+	random_mixbytes(seed, sizeof(seed));
+	samples = MIN_SAMPLES;
 	reseed();
+	explicit_memset(seed, 0, sizeof(seed));
+	return 1;
+}
+#endif
+
+void
+random_refresh_entropy(void)
+{
+#if defined(__x86_64__) && defined(__LP64__)
+	int (*reader)(uint64_t *) = amd64_seed_reader();
+	if (reader != NULL)
+		(void)random_seed_from_source(reader);
+#endif
 }
 
 static void add_sample(source, sample)
@@ -173,8 +200,12 @@ unsigned long sample;
 
 	SHA256_Update(&pool_ctx[pool_nr], (unsigned char *)&sample,
 		sizeof(sample));
+#if !defined(__x86_64__) || !defined(__LP64__)
+	/* Keep the existing i386 timing estimator. AMD64 collects these
+	 * samples for mixing only: they cannot establish a trusted seed. */
 	if (pool_nr == 0)
 		samples++;
+#endif
 	pool_nr++;
 	if (pool_nr >= NR_POOLS)
 		pool_nr= 0;
@@ -233,6 +264,8 @@ static void reseed()
 	SHA256_Final(digest, &ctx);
 	assert(sizeof(random_key) == sizeof(digest));
 	memcpy(random_key, &digest, sizeof(random_key));
+	explicit_memset(digest, 0, sizeof(digest));
+	explicit_memset(&ctx, 0, sizeof(ctx));
 	samples= 0;
 
 	got_seeded= 1;

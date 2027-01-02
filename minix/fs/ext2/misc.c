@@ -10,7 +10,7 @@
 /*===========================================================================*
  *				fs_sync					     *
  *===========================================================================*/
-void fs_sync(void)
+int fs_sync(void)
 {
 /* Perform the sync() system call.  Flush all the tables.
  * The order in which the various tables are flushed is critical.  The
@@ -18,18 +18,21 @@ void fs_sync(void)
  * the block cache.
  */
   struct inode *rip;
+  int r;
 
   if (superblock->s_rd_only)
-	return; /* nothing to sync */
+	return OK; /* nothing to sync */
 
   /* Write all the dirty inodes to the disk. */
   for(rip = &inode[0]; rip < &inode[NR_INODES]; rip++)
 	if(rip->i_count > 0 && rip->i_dirt == IN_DIRTY) rw_inode(rip, WRITING);
 
-  lmfs_flushall();
+  if ((r = lmfs_flushall()) != OK)
+	return r;
 
   if (superblock->s_dev != NO_DEV) {
 	superblock->s_wtime = clock_time(NULL);
-	write_super(superblock);
+	return write_super(superblock);
   }
+  return OK;
 }

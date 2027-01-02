@@ -27,9 +27,7 @@ static int sef_cb_init_fresh(int __unused type,
 
 	setenv("TZ","",1);              /* Used to calculate the time */
 
-	lmfs_buf_pool(NR_BUFS);
-
-	return OK;
+	return lmfs_buf_pool(NR_BUFS);
 }
 
 static void sef_cb_signal_handler(int signo)

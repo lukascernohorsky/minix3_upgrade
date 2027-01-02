@@ -1247,6 +1247,11 @@
 ./usr/include/minix/padconf.h                           minix-comp
 ./usr/include/minix/param.h                             minix-comp
 ./usr/include/minix/partition.h                         minix-comp
+./usr/include/minix/pci_amd.h                          minix-comp
+./usr/include/minix/pci_intel.h                        minix-comp
+./usr/include/minix/pci_regs.h                          minix-comp
+./usr/include/minix/pci_sis.h                          minix-comp
+./usr/include/minix/pci_via.h                          minix-comp
 ./usr/include/minix/paths.h                             minix-comp
 ./usr/include/minix/portio.h                            minix-comp
 ./usr/include/minix/priv.h                              minix-comp

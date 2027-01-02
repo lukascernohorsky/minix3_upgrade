@@ -26,6 +26,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <fcntl.h>
+#include <stdint.h>
 
 #include "glo.h"
 #include "proto.h"
@@ -86,19 +87,26 @@ static struct vir_region *mmap_region(struct vmproc *vmp, vir_bytes addr,
 static int mmap_file(struct vmproc *vmp,
 	int vmfd, off_t file_offset, int flags,
 	ino_t ino, dev_t dev, u64_t filesize, vir_bytes addr, vir_bytes len,
-	vir_bytes *retaddr, u16_t clearend, int writable, int mayclosefd)
+	vir_bytes *retaddr, u16_t clearend, int writable, int mayclosefd,
+	int *adopted)
 {
 /* VFS has replied to a VMVFSREQ_FDLOOKUP request. */
 	struct vir_region *vr;
 	u64_t page_offset;
 	uint64_t base, rounded;
 	int result = OK;
+	int prefill = 1;
 	u32_t vrflags = 0;
 
 	if(writable) vrflags |= VR_WRITABLE;
 
 	/* File offsets are signed; align the length plus intra-page offset
 	 * without wrapping the guest's virtual address width. */
+	/* File regions cannot be prefaulted before a file reference exists. */
+	if (flags & MAP_PREALLOC) return EINVAL;
+	/* Only the original final page can carry executable zero-tail bytes. */
+	if (clearend >= VM_PAGE_SIZE || (clearend && (flags & MAP_SHARED)))
+		return EINVAL;
 	if (file_offset < 0)
 		return EINVAL;
 	page_offset = file_offset % VM_PAGE_SIZE;
@@ -107,6 +115,8 @@ static int mmap_file(struct vmproc *vmp,
 		return EINVAL;
 	file_offset -= page_offset;
 	len = (vir_bytes)rounded;
+	if ((u64_t)file_offset > INT64_MAX || len > (u64_t)INT64_MAX-(u64_t)file_offset)
+		return EINVAL;
 
 	/* All numbers should be page-aligned now. */
 	assert(!(len % VM_PAGE_SIZE));
@@ -124,15 +134,33 @@ static int mmap_file(struct vmproc *vmp,
 	}
 #endif
 
-	if(!(vr = mmap_region(vmp, addr, flags, len,
-		vrflags, &mem_type_mappedfile, 0))) {
+#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+	if (vmp->vm_pt.state==PT64_VM_SEALED) {
+		/* The initial qualification covers only bounded ordinary user
+		 * mappings of readable regular files. Leave executable, fixed,
+		 * third-party and writable shared mappings on the old refusal. */
+		if (vmp->vm_slot<NR_BOOT_MODULES || !vm_native_user_anon_owner(vmp) ||
+		    !mayclosefd || !adopted || addr || page_offset || clearend ||
+		    dev==NO_DEV || ino==VMC_NO_INODE || len>1024*VM_PAGE_SIZE ||
+		    (flags!=MAP_PRIVATE && flags!=MAP_SHARED) ||
+		    (flags==MAP_SHARED && writable)) return ENOTSUP;
+		vr=map_page_region(vmp,MINIX_AMD64_USER_ANON_BASE,
+		    MINIX_AMD64_USER_ANON_END,len,vrflags,0,&mem_type_mappedfile);
+		/* Publication requires the ordinary delivered page fault (or
+		 * independently verified cache reference), not an eager guess. */
+		prefill=0;
+	} else
+#endif
+		vr=mmap_region(vmp, addr, flags, len, vrflags, &mem_type_mappedfile, 0);
+	if (!vr) {
 		result = ENOMEM;
 	} else {
-		*retaddr = vr->vaddr + page_offset;
-		result = OK;
-
-		mappedfile_setfile(vmp, vr, vmfd,
-			file_offset, dev, ino, clearend, 1, mayclosefd);
+		result = mappedfile_setfile(vr, vmfd,
+			file_offset, dev, ino, clearend,
+			(flags & MAP_SHARED) != 0, prefill, mayclosefd, adopted);
+		if (result != OK)
+			map_discard_unbacked_file_region(vr);
+		else *retaddr = vr->vaddr + page_offset;
 	}
 
 	return result;
@@ -154,13 +182,18 @@ int do_vfs_mmap(message *m)
 	if((r=vm_isokendpt(m->m_vm_vfs_mmap.who, &n)) != OK)
 		panic("bad ep %d from vfs", m->m_vm_vfs_mmap.who);
 	vmp = &vmproc[n];
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Do not publish a file region into a sealed root before native
+	 * page-fault dispatch and leaf ownership are available. */
+	if (vmp->vm_pt.state == PT64_VM_SEALED) return ENOTSUP;
+#endif
 
 	return mmap_file(vmp, m->m_vm_vfs_mmap.fd, m->m_vm_vfs_mmap.offset,
 		MAP_PRIVATE | MAP_FIXED,
 		m->m_vm_vfs_mmap.ino, m->m_vm_vfs_mmap.dev,
 		(u64_t) LONG_MAX * VM_PAGE_SIZE,
 		m->m_vm_vfs_mmap.vaddr, m->m_vm_vfs_mmap.len, &v,
-		clearend, flags, 0);
+		clearend, flags, 0, NULL);
 }
 
 static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
@@ -170,7 +203,10 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
 	message mmap_reply;
 	int result;
 	int writable = 0;
+	int *handled = cbarg;
 	vir_bytes v = (vir_bytes) MAP_FAILED;
+
+	assert(vmp && handled);
 
 	if(origmsg->m_mmap.prot & PROT_WRITE)
 		writable = 1;
@@ -188,7 +224,9 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
 			replymsg->VMV_INO, replymsg->VMV_DEV,
 			(u64_t) replymsg->VMV_SIZE_PAGES*PAGE_SIZE,
 			(vir_bytes) origmsg->m_mmap.addr,
-			origmsg->m_mmap.len, &v, 0, writable, 1);
+			origmsg->m_mmap.len, &v, 0, writable, 1, handled);
+		/* Deduplication or an allocation failure leaves the new
+		 * duplicate with the FDLOOKUP queue for closing. */
 	}
 
 	/* Unblock requesting process. */
@@ -254,7 +292,7 @@ static int
 native_user_anon_mmap(struct vmproc *vmp, message *m)
 {
     uint64_t len;
-    if (!vm_native_exec_anon_owner(vmp) || m->m_source!=vmp->vm_endpoint ||
+    if (!vm_native_user_anon_owner(vmp) || m->m_source!=vmp->vm_endpoint ||
         m->m_mmap.fd!=-1 || m->m_mmap.offset || m->m_mmap.forwhom!=SELF ||
         m->m_mmap.addr || m->m_mmap.prot!=(PROT_READ|PROT_WRITE) ||
         m->m_mmap.flags!=(MAP_ANON|MAP_PRIVATE)) return ENOTSUP;
@@ -267,6 +305,29 @@ native_user_anon_mmap(struct vmproc *vmp, message *m)
     m->m_mmap.retaddr=(void *)vr->vaddr;
     return OK;
 }
+#if defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+static int native_user_file_mmap(struct vmproc *vmp,message *m)
+{
+    uint64_t len;
+    int flags=m->m_mmap.flags,prot=m->m_mmap.prot;
+    if (vmp->vm_slot<NR_BOOT_MODULES || !vm_native_user_anon_owner(vmp) ||
+        m->m_source!=vmp->vm_endpoint || m->m_mmap.forwhom!=SELF ||
+        m->m_mmap.addr || m->m_mmap.fd<0 ||
+        (flags!=MAP_PRIVATE && flags!=MAP_SHARED) ||
+        (prot!=PROT_READ && prot!=(PROT_READ|PROT_WRITE)) ||
+        (flags==MAP_SHARED && (prot&PROT_WRITE))) return ENOTSUP;
+    if (!m->m_mmap.len || m->m_mmap.offset<0 || m->m_mmap.offset%VM_PAGE_SIZE ||
+        !vm_checked_round_up(m->m_mmap.len,VM_PAGE_SIZE,1024*VM_PAGE_SIZE,&len) ||
+        (u64_t)m->m_mmap.offset>INT64_MAX ||
+        len>(u64_t)INT64_MAX-m->m_mmap.offset) return EINVAL;
+    if (!enable_filemap) return ENXIO;
+    /* The existing FDLOOKUP path checks the original descriptor's read
+     * access, owns the duplicate until adoption, and serializes callbacks. */
+    int r=vfs_request(VMVFSREQ_FDLOOKUP,m->m_mmap.fd,vmp,0,0,
+        mmap_file_cont,NULL,m,sizeof(*m));
+    return r==OK ? SUSPEND : (r==EBUSY ? EBUSY : ENXIO);
+}
+#endif
 #endif
 int do_mmap(message *m)
 {
@@ -295,9 +356,14 @@ int do_mmap(message *m)
 
 	vmp = &vmproc[n];
 #if defined(__x86_64__) && defined(__LP64__)
-	if (vmp->vm_pt.state==PT64_VM_SEALED)
-		return n>=NR_BOOT_MODULES ? native_user_anon_mmap(vmp,m) :
+	if (vmp->vm_pt.state==PT64_VM_SEALED) {
+#if defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+		if (n>=NR_BOOT_MODULES && m->m_mmap.fd>=0 && !(m->m_mmap.flags&MAP_ANON))
+			return native_user_file_mmap(vmp,m);
+#endif
+		return (n>=NR_BOOT_MODULES || n==INIT_PROC_NR) ? native_user_anon_mmap(vmp,m) :
 		    native_service_anon_mmap(vmp,m);
+	}
 #endif
 
 	/* "SUSv3 specifies that mmap() should fail if length is 0" */
@@ -346,10 +412,11 @@ int do_mmap(message *m)
 			return ENXIO;
 		}
 
-		if(vfs_request(VMVFSREQ_FDLOOKUP, m->m_mmap.fd, vmp, 0, 0,
-			mmap_file_cont, NULL, m, sizeof(*m)) != OK) {
+		int fd_result=vfs_request(VMVFSREQ_FDLOOKUP, m->m_mmap.fd, vmp, 0, 0,
+			mmap_file_cont, NULL, m, sizeof(*m));
+		if(fd_result != OK) {
 			printf("VM: vfs_request for mmap failed\n");
-			return ENXIO;
+			return fd_result==EBUSY?EBUSY:ENXIO;
 		}
 
 		/* request queued; don't reply. */
@@ -386,6 +453,34 @@ static int map_perm_check(endpoint_t caller, endpoint_t target,
 	r = sys_privquery_mem(target, physaddr, len);
 
 	return r;
+}
+
+/* Direct physical mappings are not represented in the usual page
+ * reference counts, and may not have faulted any pages in yet. A device
+ * range must not be reserved while any such mapping overlaps it. */
+int
+vm_phys_direct_alias(uint64_t base, uint64_t bytes)
+{
+	for (int i = 0; i < VMP_NR; i++) {
+		struct vmproc *vmp = &vmproc[i];
+		region_iter iter;
+		struct vir_region *vr;
+		if (!(vmp->vm_flags & VMF_INUSE) && i != VMP_EXECTMP)
+			continue;
+		region_start_iter_least(&vmp->vm_regions_avl, &iter);
+		while ((vr = region_get_iter(&iter))) {
+			if (vr->flags & VR_DIRECT) {
+				uint64_t other = vr->param.phys;
+				/* Difference comparisons avoid overflowing end addresses. */
+				if (vr->length && bytes &&
+				    (other <= base ? base - other < vr->length :
+				    other - base < bytes))
+					return 1;
+			}
+			region_incr_iter(&iter);
+		}
+	}
+	return 0;
 }
 
 /*===========================================================================*
@@ -439,6 +534,9 @@ int do_map_phys(message *m)
 
 	startaddr -= offset;
 	len = (vir_bytes)rounded;
+	/* Check the entire rounded mapping, not just the requested bytes. */
+	if (vm_phys_device_overlap(startaddr, len))
+		return EPERM;
 
 	if(!(vr = map_page_region(vmp, VM_MMAPBASE, VM_MMAPTOP, len,
 		VR_DIRECT | VR_WRITABLE, 0, &mem_type_directphys))) {
@@ -662,9 +760,9 @@ int do_munmap(message *m)
 	if(addr % VM_PAGE_SIZE)
 		return EFAULT;
 #if defined(__x86_64__) && defined(__LP64__)
-	if (vmp->vm_pt.state==PT64_VM_SEALED && n>=NR_BOOT_MODULES) {
+	if (vmp->vm_pt.state==PT64_VM_SEALED && (n>=NR_BOOT_MODULES || n==INIT_PROC_NR)) {
 		if (m->m_type!=VM_MUNMAP || target!=m->m_source ||
-		    !vm_native_exec_anon_owner(vmp)) return ENOTSUP;
+		    !vm_native_user_anon_owner(vmp)) return ENOTSUP;
 		if (!vm_checked_page_range(addr,m->VMUM_LEN,VM_PAGE_SIZE,
 		    MINIX_AMD64_USER_ANON_END,&base,&rounded) ||
 		    base!=addr || base<MINIX_AMD64_USER_ANON_BASE ||

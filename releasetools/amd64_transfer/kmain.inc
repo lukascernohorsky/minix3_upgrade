@@ -22,7 +22,7 @@ for file in minix/kernel/main.c \
     minix/kernel/usermapped_data.c \
     minix/kernel/interrupt.c \
     "$arch"/native_entry.S \
-    "$arch"/pc.c "$arch"/native_clock.c "$arch"/native_context.c minix/lib/libsys/cpuavg.c \
+    "$arch"/pc.c "$arch"/native_clock.c "$arch"/native_context.c "$arch"/native_context_calls.c minix/lib/libsys/cpuavg.c \
     "$arch"/process.c \
     "$arch"/native_vm_lookup.c \
     "$arch"/native_cr3.c \

@@ -55,3 +55,8 @@ ENTRY(alloca)
 	pushl	%eax		/* dummy to pop at callsite */
 	jmp	*%edx		/* "return" */
 END(alloca)
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

@@ -137,6 +137,7 @@ int __getcwd(char *path, size_t size)
 	}
 	if (recover(p) < 0) return -1;	/* Undo all those chdir("..")'s. */
 	if (*p == 0) *--p = '/';	/* Cwd is "/" if nothing added */
-	if (p > path) strcpy(path, p);	/* Move string to start of path. */
+	/* The source is in the caller's buffer and can overlap its start. */
+	if (p > path) memmove(path, p, strlen(p) + 1);
 	return 0;
 }

@@ -23,7 +23,8 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 static int mappedfile_sanitycheck(struct phys_region *pr, const char *file, int line);
 static int mappedfile_writable(struct phys_region *pr);
 static int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr);
-static int mappedfile_lowshrink(struct vir_region *vr, vir_bytes len);
+static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len);
+static void mappedfile_highshrink(struct vir_region *vr, vir_bytes len);
 static void mappedfile_delete(struct vir_region *region);
 static int mappedfile_pt_flags(struct vir_region *vr);
 
@@ -36,6 +37,7 @@ struct mem_type mem_type_mappedfile = {
 	.writable = mappedfile_writable,
 	.ev_split = mappedfile_split,
 	.ev_lowshrink = mappedfile_lowshrink,
+	.ev_highshrink = mappedfile_highshrink,
 	.ev_delete = mappedfile_delete,
 	.pt_flags = mappedfile_pt_flags,
 };
@@ -56,39 +58,22 @@ static int mappedfile_unreference(struct phys_region *pr)
 	return OK;
 }
 
-static int cow_block(struct vmproc *vmp, struct vir_region *region,
+static int cow_block(struct vir_region *region,
 	struct phys_region *ph, u16_t clearend)
 {
-	int r;
-
-	if((r=mem_cow(region, ph, MAP_NONE, MAP_NONE)) != OK) {
-		printf("mappedfile_pagefault: COW failed\n");
-		return r;
-	}
-
-	/* After COW we are a normal piece of anonymous memory. */
-	ph->memtype = &mem_type_anon;
-
-	if(clearend) {
-		phys_bytes phaddr = ph->ph->phys, po = VM_PAGE_SIZE-clearend;
-		assert(clearend < VM_PAGE_SIZE);
-		phaddr += po;
-		if(sys_memset(NONE, 0, phaddr, clearend) != OK) {
-			panic("cow_block: clearend failed\n");
-		}
-	}
-
-	return OK;
+	/* A private tail must be cleared before the new leaf is published. */
+	return mem_cow(region, ph, MAP_NONE, MAP_NONE, clearend);
 }
 
 static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 	struct phys_region *ph, int write, vfs_callback_t cb,
 	void *state, int statelen, int *io)
 {
-	u32_t allocflags;
 	int procfd = region->param.file.fdref->fd;
 
-	allocflags = vrallocflags(region->flags);
+	/* Shared file mappings are currently read-only. Only a private
+	 * mapping may replace file backing with an anonymous COW page. */
+	if (region->param.file.shared && write) return EACCES;
 
 	assert(ph->ph->refcount > 0);
 	assert(region->param.file.inited);
@@ -118,23 +103,23 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 		 * but relies on VM requests to VFS being fully serialized.
 		 */
 		if(cp && (!cb || !(cp->flags & VMSF_ONCE))) {
-			int result = OK;
 			pb_unreferenced(region, ph, 0);
 			pb_link(ph, cp->page, ph->offset, region);
 
-			if(roundup(ph->offset+region->param.file.clearend,
-				VM_PAGE_SIZE) >= region->length) {
-				result = cow_block(vmp, region, ph,
-					region->param.file.clearend);
-			} else if(result == OK && write) {
-				result = cow_block(vmp, region, ph, 0);
-			}
-
-			/* Discard one-use pages after mapping them in. */
-			if (result == OK && (cp->flags & VMSF_ONCE))
+			/* The mapping reference now owns the frame independently.
+			 * Drop a one-use cache entry before COW can allocate and
+			 * evict cache records. Never retain cp across allocation. */
+			if (cp->flags & VMSF_ONCE)
 				rmcache(cp);
 
-			return result;
+			if(roundup(ph->offset+region->param.file.clearend,
+				VM_PAGE_SIZE) >= region->length)
+				return cow_block(region, ph,
+					region->param.file.clearend);
+			if(write)
+				return cow_block(region, ph, 0);
+
+			return OK;
 		}
 
 		if(!cb) {
@@ -145,10 +130,11 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 			return EFAULT;
 		}
 
-                if(vfs_request(VMVFSREQ_FDIO, procfd, vmp, referenced_offset,
-			VM_PAGE_SIZE, cb, NULL, state, statelen) != OK) {
+                int r=vfs_request(VMVFSREQ_FDIO, procfd, vmp, referenced_offset,
+			VM_PAGE_SIZE, cb, NULL, state, statelen);
+		if(r != OK) {
 			printf("VM: mappedfile_pagefault: vfs_request failed\n");
-			return ENOMEM;
+			return r==EBUSY?EBUSY:ENOMEM;
 		}
 		*io = 1;
 		return SUSPEND;
@@ -161,7 +147,7 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 		return OK;
 	}
 
-	return cow_block(vmp, region, ph, 0);
+	return cow_block(region, ph, 0);
 }
 
 static int mappedfile_sanitycheck(struct phys_region *pr, const char *file, int line)
@@ -179,30 +165,33 @@ static int mappedfile_writable(struct phys_region *pr)
 int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr)
 {
 	assert(vr->param.file.inited);
-	mappedfile_setfile(newvr->parent, newvr, vr->param.file.fdref->fd,
-		vr->param.file.offset,
-		vr->param.file.fdref->dev, vr->param.file.fdref->ino,
-		vr->param.file.clearend, 0, 0);
-	assert(newvr->param.file.inited);
+	/* Inherit the exact open file description, not another lookup. */
+	assert(!newvr->param.file.inited);
+	newvr->param.file = vr->param.file;
+	fdref_ref(vr->param.file.fdref, newvr);
 
 	return OK;
 }
 
-int mappedfile_setfile(struct vmproc *owner,
-	struct vir_region *region, int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclosefd)
+int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
+	dev_t dev, ino_t ino, u16_t clearend, int shared, int prefill,
+	int mayclosefd, int *adopted)
 {
 	vir_bytes vaddr;
 	struct fdref *newref;
 
-	newref = fdref_dedup_or_new(owner, ino, dev, fd, mayclosefd);
-
-	assert(newref);
+	if (dev == NO_DEV) return EINVAL;
+	/* No writeback or shared executable-tail COW is implemented here. */
+	if (shared && (clearend || (region->flags & VR_WRITABLE)))
+		return ENXIO;
+	newref = fdref_dedup_or_new(ino, dev, fd, mayclosefd, adopted);
+	if (!newref) return ENOMEM;
 	assert(!region->param.file.inited);
 	assert(dev != NO_DEV);
 	fdref_ref(newref, region);
 	region->param.file.offset = offset;
 	region->param.file.clearend = clearend;
+	region->param.file.shared = shared != 0;
 	region->param.file.inited = 1;
 
 	if(!prefill) return OK;
@@ -210,6 +199,7 @@ int mappedfile_setfile(struct vmproc *owner,
 	for(vaddr = 0; vaddr < region->length; vaddr+=VM_PAGE_SIZE) {
 		struct cached_page *cp = NULL;
 		struct phys_region *pr;
+		struct phys_block *placeholder;
 		u64_t referenced_offset = offset + vaddr;
 
 		if(roundup(vaddr+region->param.file.clearend,
@@ -217,27 +207,37 @@ int mappedfile_setfile(struct vmproc *owner,
 			break;
 		}
 
-		if(ino == VMC_NO_INODE) {
-			cp = find_cached_page_bydev(dev, referenced_offset,
-			  	VMC_NO_INODE, 0, 1);
-		} else {
-			cp = find_cached_page_byino(dev, ino,
-				referenced_offset, 1);
-		}
-		/*
-		 * If we get a hit for a page that is to be used only once,
-		 * then either we found a stale page (due to a process dying
-		 * before a requested once-page could be mapped in) or this is
-		 * a rare case of concurrent requests for the same page.  In
-		 * both cases, force the page to be obtained from its FS later.
-		 */
-		if(!cp || (cp->flags & VMSF_ONCE)) continue;
-		if(!(pr = pb_reference(cp->page, vaddr, region,
-			&mem_type_mappedfile))) {
-			printf("mappedfile_setfile: pb_reference failed\n");
+		/* First lookup is only a hint: avoid allocating for a miss.
+		 * Slab allocation may itself evict the cache-only hit. */
+		cp = ino == VMC_NO_INODE ?
+		    find_cached_page_bydev(dev, referenced_offset, VMC_NO_INODE, 0, 0) :
+		    find_cached_page_byino(dev, ino, referenced_offset, 0);
+		if (!cp || (cp->flags & VMSF_ONCE)) continue;
+
+		if (!(placeholder = pb_new(MAP_NONE))) break;
+		if (!(pr = pb_reference(placeholder, vaddr, region,
+		    &mem_type_mappedfile))) {
+			pb_free(placeholder);
 			break;
 		}
+
+		/* Look up the exact backing again after both allocations.
+		 * A once-only page must be obtained from the FS on fault. */
+		cp = ino == VMC_NO_INODE ?
+		    find_cached_page_bydev(dev, referenced_offset, VMC_NO_INODE, 0, 1) :
+		    find_cached_page_byino(dev, ino, referenced_offset, 1);
+		if (!cp || (cp->flags & VMSF_ONCE)) {
+			pb_unreferenced(region, pr, 1);
+			SLABFREE(pr);
+			continue;
+		}
+		pb_unreferenced(region, pr, 0);
+		pb_link(pr, cp->page, vaddr, region);
 		if(map_ph_writept(region->parent, region, pr) != OK) {
+			/* No successful cache leaf was published. Drop the reference;
+			 * a subsequent genuine fault may retry. */
+			pb_unreferenced(region, pr, 1);
+			SLABFREE(pr);
 			printf("mappedfile_setfile: map_ph_writept failed\n");
 			break;
 		}
@@ -249,6 +249,7 @@ int mappedfile_setfile(struct vmproc *owner,
 static void mappedfile_split(struct vmproc *vmp, struct vir_region *vr,
 	struct vir_region *r1, struct vir_region *r2)
 {
+	(void)vmp;
 	assert(!r1->param.file.inited);
 	assert(!r2->param.file.inited);
 	assert(vr->param.file.inited);
@@ -270,11 +271,20 @@ static void mappedfile_split(struct vmproc *vmp, struct vir_region *vr,
 	assert(r2->param.file.inited);
 }
 
-static int mappedfile_lowshrink(struct vir_region *vr, vir_bytes len)
+static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len)
 {
 	assert(vr->param.file.inited);
 	vr->param.file.offset += len;
-	return OK;
+}
+
+/* The private executable tail belongs to the original last page. Removing
+ * a page-aligned suffix removes that tail, rather than moving its zeroing
+ * instruction to an earlier file page. */
+static void mappedfile_highshrink(struct vir_region *vr, vir_bytes len)
+{
+	assert(vr->param.file.inited);
+	assert(len && len < vr->length && !(len % VM_PAGE_SIZE));
+	vr->param.file.clearend = 0;
 }
 
 static void mappedfile_delete(struct vir_region *region)

@@ -2,6 +2,7 @@
 #define MINIX_VM_AMD64_BOOT_IMAGE_H
 #include "pt64_vm_range.h"
 #include <libexec.h>
+#include <minix/com.h>
 
 /* Eager native boot-image construction for an externally serialized,
  * inactive tree. These payload allocator callbacks are independent of
@@ -98,7 +99,14 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
 #define PT64_BOOT_BIND_PAGES 1024u
 /* The bounded, eagerly mapped initial user stack is not the maximum
  * copied argc/argv/envp frame. Keep the existing frame and grant limits. */
-#define PT64_NATIVE_EXEC_STACK_BYTES (128UL*1024UL)
+#define PT64_NATIVE_EXEC_STACK_BYTES MINIX_NATIVE_EXEC_RUNTIME_STACK
+/* Ordinary static programs such as gzip need more than the original
+ * 256 KiB eager reserve (about 399 KiB before allocator overhead).
+ * Retain the per-image page bound and separate unmapped stack guard. */
+#define PT64_NATIVE_EXEC_HEAP_BYTES (512UL*1024UL)
+/* INIT uses libc timezone conversion, whose tzload frame alone exceeds
+ * 64 KiB. Reserve a bounded initial RW/NX stack with an unmapped guard. */
+#define PT64_NATIVE_INIT_STACK_BYTES 262144u
 /* MEMORY embeds the MFS root and still needs its own heap and stack. */
 #define PT64_SERVICE_BIND_PAGES 2304u
 #define PT64_SERVICE_HEAP_PAGES 64u
@@ -112,6 +120,30 @@ struct pt64_boot_bind {
 struct pt64_exec_bind {
     struct pt64_vm_boot_service service;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    /* Scalar identity and independently enumerated old user leaves.
+     * Kernel compares the exact root, leaves and roles before replacement. */
+    phys_bytes previous_root;
+    uint64_t transaction;
+    uint32_t previous_count;
+    struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES];
+    unsigned char previous_role[PT64_BOOT_BIND_PAGES];
+};
+enum pt64_exec_previous_role {
+    PT64_EXEC_PREVIOUS_OWNED,
+    PT64_EXEC_PREVIOUS_BORROWED
+};
+struct pt64_exec_retirement_receipt_request {
+    uint64_t transaction;
+    phys_bytes old_root,new_root;
+    uint32_t resident_count,owned_count,borrowed_count,ack;
+};
+/* Exact, bounded resident inventory for a completed SYS_CLEAR. Lazy
+ * file slots are absent here; borrowed leaves retain their own role. */
+struct pt64_exit_retirement_request {
+    phys_bytes root;
+    uint32_t count,ack;
+    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    unsigned char role[PT64_BOOT_BIND_PAGES];
 };
 struct pt64_fork_bind {
     int child_slot;

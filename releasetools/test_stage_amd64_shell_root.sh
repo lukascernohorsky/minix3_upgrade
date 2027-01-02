@@ -14,13 +14,14 @@ stage="$root/releasetools/stage_amd64_shell_root.sh"
 programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand'
 unset X86_IPC_PAYLOAD
 export X86_LOGIN_ROOT=yes X86_STARTUP_UTILITIES=yes
+# Keep the caller's original and repeat destinations distinct.
 copy_profile()
-{
+(
     source=$1; dest=$2
     mkdir "$dest"
     cp "$source/profile" "$dest/"
     for name in $programs; do cp "$source/$name.elf" "$dest/"; done
-}
+)
 check_clean()
 {
     [ ! -e "$1/install" ] && [ ! -L "$1/install" ] && [ ! -e "$1/.install.lock" ]
@@ -45,7 +46,21 @@ for profile in 56 120; do
         test -s "$dest/install/$name.elf"
         cmp "$input/$name.elf" "$dest/$name.elf"
     done
-    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 34
+    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 35
+    ( . "$root/releasetools/amd64_shell_stage_inventory.sh"; amd64_check_stage_inventory "$dest/install" $programs )
+    repeat=$work/repeat-$profile
+    copy_profile "$input" "$repeat"
+    X86_IPC_PAYLOAD=$profile sh "$stage" "$repeat"
+    cmp "$dest/install/inventory.sha256" "$repeat/install/inventory.sha256"
+    (
+        . "$root/releasetools/amd64_shell_stage_inventory.sh"
+        amd64_check_stage_for_root "$dest/install" yes yes sh init getty
+        amd64_check_stage_for_root "$dest/install" yes yes $programs
+        printf "\n" >> "$dest/install/devmand.elf"
+        if amd64_check_stage_for_root "$dest/install" yes yes sh init getty; then exit 1; fi
+        cp "$repeat/install/devmand.elf" "$dest/install/devmand.elf"
+        amd64_check_stage_for_root "$dest/install" yes yes sh init getty
+    )
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"

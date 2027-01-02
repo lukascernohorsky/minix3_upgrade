@@ -56,6 +56,15 @@ compile()
         -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
         -std=gnu99 -Wformat -Werror -O2 "$@"
 }
+check_static_service_headers()
+{
+    awk -f "$root/releasetools/x86-static-segments.awk" "$1" || {
+        echo "Invalid static service segment or stack flags: $1" >&2
+        cat "$1" >&2
+        return 1
+    }
+    echo "PASS: actual ELF64 static service has RW/NX stack and no WX load"
+}
 check_object()
 {
     "${READELF:-readelf}" -h "$1" > "$work/object-header"
@@ -73,8 +82,14 @@ source_list()
 query "$vm" -V '${LDADD}' > "$work/link-order"
 test "$(cat "$work/link-order")" = '-nodefaultlibs -lsys -lexec -lsys -lminc'
 mkdir "$work/vm" "$work/sys" "$work/exec"
+case "${X86_VM_FILE_MMAP_TRIAL:-no}" in
+    no) file_mmap_trial=;;
+    yes) test "$partial" = yes || exit 2; file_mmap_trial=-DMINIX_AMD64_NATIVE_FILE_MMAP_TRIAL;;
+    *) echo 'X86_VM_FILE_MMAP_TRIAL must be yes or no' >&2; exit 2;;
+esac
 source_list "$vm" "$work/vm.sources"
-test "$(wc -l < "$work/vm.sources")" = 31
+test "$(wc -l < "$work/vm.sources")" = 32
+test "$(grep -Fxc phys_owner.c "$work/vm.sources")" -eq 1
 query "$vm" -V '${OBJS}' > "$work/vm.rawobjs"
 awk '{for(i=1;i<=NF;i++) print $i}' "$work/vm.rawobjs" > "$work/vm.objs"
 sed 's/\.c$/.o/' "$work/vm.sources" > "$work/vm.expected"
@@ -84,7 +99,7 @@ while IFS= read -r name; do
     if [ -f "$vm/$name" ]; then src="$vm/$name"; else src="$vm/arch/x86_64/$name"; fi
     test -f "$src"
     obj="$work/vm/${name%.c}.o"
-    compile -I"$vm" -I"$vm/arch/x86_64" -c "$src" -o "$obj"
+    compile $file_mmap_trial -I"$vm" -I"$vm/arch/x86_64" -c "$src" -o "$obj"
     check_object "$obj"; set -- "$@" "$obj"
 done < "$work/vm.sources"
 "$target_ld" -m "$emu" -r "$@" -o "$work/vm.rel"
@@ -92,7 +107,7 @@ check_object "$work/vm.rel"
 source_list "$sys" "$work/sys.sources"
 # Coverage is optional and intentionally disabled; PCI, live update and debug
 # objects are the actual NBMake graph. Their runtime behavior is not tested here.
-test "$(wc -l < "$work/sys.sources")" = 119
+test "$(wc -l < "$work/sys.sources")" = 120
 set --
 while IFS= read -r name; do
     src=
@@ -142,7 +157,7 @@ test -s "$work/resolvable"
 for symbol in libexec_native_prepare_image sys_vmctl sys_getinfo sef_startup; do grep -Fxq "$symbol" "$work/resolvable"; done
 comm -12 "$work/resolvable" "$work/strong.after" > "$work/unresolved.support"
 if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; exit 1; fi
-printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 119 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
+printf 'PASS: %s ELF64 production VM (payload %s) 32 objects + libsys 120 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
 
@@ -163,13 +178,14 @@ minc_make()
 }
 minc_make -V '${OBJS}' > "$work/minc.raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
-test "$(wc -l < "$work/minc.full")" -eq 142
+test "$(wc -l < "$work/minc.full")" -eq 143
+test "$(grep -Fxc explicit_memset.o "$work/minc.full")" -eq 1
 sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
 for obj in _ucontext.o localtime.o ucontext.o; do
     grep -Fxq "$obj" "$work/minc.full"
 done
 awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
-test "$(wc -l < "$work/minc.selected")" -eq 139
+test "$(wc -l < "$work/minc.selected")" -eq 140
 set --
 while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
 if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
@@ -194,7 +210,7 @@ awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.stron
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
-printf '%s\n' _end _etext pt_ptmap | sort > "$work/minc.expected"
+printf '%s\n' _end _etext | sort > "$work/minc.expected"
 if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     echo "Unexpected production VM strong imports:" >&2
     "${CC:-cc}" --version >&2
@@ -204,12 +220,15 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     exit 1
 fi
 cmp "$work/minc.expected" "$work/checked.strong"
-test "$(wc -l < "$work/strong.after")" -eq 30
+. "$root/releasetools/amd64_transfer/vm_imports.sh"
+vm_check_import_prefix "$work/strong.after" "$work"
 if grep -Fxq get_bp "$work/strong.after"; then exit 1; fi
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
-test "$(wc -l < "$work/minc.resolved")" -eq 27
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, 27/30 strong imports resolved"
-echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
+prefix_count=$(wc -l < "$work/strong.after" | tr -d " ")
+resolved_count=$(wc -l < "$work/minc.resolved" | tr -d " ")
+test "$resolved_count" -eq $((prefix_count-2))
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 140/143 objects, $resolved_count/$prefix_count strong imports resolved"
+echo 'Relocatable link: two final linker symbols remain; native VM replication is not implemented; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
 cat > "$work/conversion.c" <<'C'
@@ -284,28 +303,15 @@ if [ "$native_archive" = no ]; then
     for symbol in _start __start ___start; do
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/csu.defs"
     done
-    if "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
-        "$@" -o "$work/vm-final.elf" > "$work/final.stdout" 2> "$work/final.stderr"; then
-        echo 'Final VM link succeeded; update this pending-provider gate and qualify the executable' >&2
-        exit 1
-    fi
-    cat "$work/final.stderr"
-    sed -n "s/.*undefined reference to \`\([^']*\)'.*/\1/p" "$work/final.stderr" | sort -u > "$work/final.missing"
-    printf '%s\n' pt_ptmap > "$work/final.expected"
-    cmp "$work/final.expected" "$work/final.missing"
-    # Other linker errors are not an expected failure. Allow only the
-    # ordinary undefined-symbol diagnostics and their function context.
-    if grep -Ev '(: in function |undefined reference to |more undefined references to )' "$work/final.stderr"; then exit 1; fi
-    test ! -e "$work/vm-final.elf"
-    echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_ptmap remains (not a VM executable)"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$@" -o "$work/vm-final.elf"
+    "$nmtool" -u -P "$work/vm-final.elf" > "$work/final.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/final.undefined"; then exit 1; fi
+    echo "PASS: ordinary native VM object set and actual CSU link as ELF64 with zero strong undefined imports (host-link qualification; no VM live update)"
 
-    # Separate explicit boot-only candidate. The normal VM above still
-    # fails for pt_ptmap: do not claim live update or native qualification.
-    # Substitute exactly one real object, compiled with the opt-in policy
-    # that rejects creation of a second VM before changing any state.
-    compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_BOOTSTRAP_VM=1 \
-        -c "$vm/rs.c" -o "$work/rs-boot.o"
-    check_object "$work/rs-boot.o"
+    # Keep explicit experiments isolated; in the normal qualification lane
+    # use the exact same object set and verify the loaded ELF is identical.
     if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
         compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_FORK_CLONE_TRIAL=1 \
             -c "$vm/fork.c" -o "$work/fork-boot.o"
@@ -324,7 +330,6 @@ if [ "$native_archive" = no ]; then
             else
                 set -- "$@" "$work/vm/$obj"
             fi;;
-        rs.o) set -- "$@" "$work/rs-boot.o";;
         fork.o)
             if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
                 set -- "$@" "$work/fork-boot.o"
@@ -333,7 +338,7 @@ if [ "$native_archive" = no ]; then
             fi;;
         *) set -- "$@" "$work/vm/$obj";; esac
     done < "$work/vm.objs"
-    test "$#" -eq 31
+    test "$#" -eq 32
     "$target_ld" -m "$emu" -r "$@" -o "$work/vm-boot.rel"
     check_object "$work/vm-boot.rel"
     "$nmtool" -u -P "$work/vm-boot.rel" > "$work/boot.imports"
@@ -344,6 +349,10 @@ if [ "$native_archive" = no ]; then
         "$work/csu/crtbegin.o" "$work/vm-boot.rel" "$work/libsys.a" "$work/libexec.a" \
         "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
         -o "$work/vm-boot.elf"
+    if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = no ] && [ "${X86_VM_EXEC_STAGE_TRIAL:-no}" = no ]; then
+        cmp "$work/vm-final.elf" "$work/vm-boot.elf"
+        echo 'PASS: firmware boot candidate is the ordinary native VM link, without replacement RS or VM objects'
+    fi
     "${READELF:-readelf}" -h "$work/vm-boot.elf" > "$work/boot.header"
     grep -Eq 'Class:[[:space:]]+ELF64' "$work/boot.header"
     grep -Eq 'Type:[[:space:]]+EXEC' "$work/boot.header"
@@ -355,8 +364,7 @@ if [ "$native_archive" = no ]; then
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/boot.defs"
     done
     "${READELF:-readelf}" -lW "$work/vm-boot.elf" > "$work/boot.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/boot.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/boot.phdr"
+    check_static_service_headers "$work/boot.phdr"
     # Feed the exact emitted ELF's real header to the in-tree native
     # loader preflight. Run the host test only, never the VM executable.
     vm_file_size=$(wc -c < "$work/vm-boot.elf" | tr -d ' ')
@@ -404,7 +412,7 @@ C
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/boot-preflight.o" "$work/boot-loader.o" -o "$work/boot-preflight"
     "$work/boot-preflight" > "$work/boot-preflight.out"
     cat "$work/boot-preflight.out"
-    echo "PASS: actual host-linked static ELF64 VM boot-only executable, 31 production units + real CSU/libraries; no strong imports (not executed)"
+    echo "PASS: actual host-linked static ELF64 VM qualification executable, 32 production units + real CSU/libraries; no strong imports (not executed)"
     echo "LIMIT: optional native VM live update excluded in this explicit boot qualification profile; dynamic VM and target execution still unqualified"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         mkdir "$X86_VM_BOOT_EXPORT_DIR"
@@ -504,8 +512,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/rs.defs"
     done
     "${READELF:-readelf}" -lW "$work/rs.elf" > "$work/rs.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/rs.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/rs.phdr"
+    check_static_service_headers "$work/rs.phdr"
     # The current RS image is a service, not the initial VM reservation.
     # Its actual native loader preflight is the same code, with the service
     # page limit and no extra kernel table carve attributed to this image.
@@ -601,8 +608,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/pm.defs"
     done
     "${READELF:-readelf}" -lW "$work/pm.elf" > "$work/pm.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/pm.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/pm.phdr"
+    check_static_service_headers "$work/pm.phdr"
     pm_file_size=$(wc -c < "$work/pm.elf" | tr -d ' ')
     case "$pm_file_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/pm-preflight.c"
@@ -666,7 +672,7 @@ C
         -c releasetools/test_amd64_pm_fork_local_state.c -o "$work/pm-fork-state-test.o"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
         "$work/pm-fork-state-test.o" "$work/pm-wait-production.o" \
-        "$work/pm-rusage-production.o" -o "$work/pm-fork-state-test"
+        "$work/pm-rusage-production.o" "$work/sys/srv_fork.o" -o "$work/pm-fork-state-test"
     "$work/pm-fork-state-test"
     compile -I"$vm" -I"$vm/arch/x86_64" -ffunction-sections -fdata-sections \
         -c "$vm/fork.c" -o "$work/vm-fork-rollback-production.o"
@@ -765,8 +771,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/vfs.defs"
     done
     "${READELF:-readelf}" -lW "$work/vfs.elf" > "$work/vfs.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/vfs.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/vfs.phdr"
+    check_static_service_headers "$work/vfs.phdr"
     vfs_file_size=$(wc -c < "$work/vfs.elf" | tr -d ' ')
     case "$vfs_file_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/vfs-preflight.c"
@@ -828,8 +833,7 @@ C
             awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/$name.defs"
         done
         "${READELF:-readelf}" -lW "$work/$name.elf" > "$work/$name.phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/$name.phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/$name.phdr"
+        check_static_service_headers "$work/$name.phdr"
         image_size=$(wc -c < "$work/$name.elf" | tr -d ' ')
         case "$image_size" in ''|*[!0-9]*) exit 1;; esac
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/$name-preflight.c"
@@ -853,6 +857,9 @@ C
     compile -Iminix/lib/libsys/arch/x86_64 -c releasetools/test_amd64_delay.c -o "$work/delay-test.o"
     "${CC:-cc}" -m64 -no-pie "$work/delay-test.o" "$work/sys/delay.o" -o "$work/delay-test"
     "$work/delay-test"
+    compile -c releasetools/test_amd64_spin.c -o "$work/spin-test.o"
+    "${CC:-cc}" -m64 -no-pie "$work/spin-test.o" "$work/sys/spin.o" -o "$work/spin-test"
+    "$work/spin-test"
     for name in fsdriver minixfs bdev; do
         directory=minix/lib/lib$name
         mkdir "$work/$name"
@@ -880,6 +887,22 @@ C
         "$work/mfs-file-test.o" "$work/mfs-file-production.o" \
         "$work/mfs-file-utility.o" -o "$work/mfs-file-test"
     "$work/mfs-file-test"
+    case "${MFS_FILE_SANITIZE:-no}" in
+      no) ;;
+      yes)
+        # Hosted host-ABI fixture, not a sanitizer-dependent native MFS.
+        for unit in minix/fs/mfs/read.c minix/lib/libfsdriver/utility.c releasetools/test_amd64_mfs_file_io.c; do
+            name=$(basename "$unit" .c)
+            compile -Iminix/fs/mfs -Iminix/lib/libfsdriver -O1 -g \
+                -fsanitize=address,undefined -fno-sanitize-recover=all \
+                -ffunction-sections -fdata-sections -c "$unit" -o "$work/mfs-sanitized-$name.o"
+        done
+        "${CC:-cc}" -m64 -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--gc-sections \
+            "$work/mfs-sanitized-read.o" "$work/mfs-sanitized-utility.o" \
+            "$work/mfs-sanitized-test_amd64_mfs_file_io.o" -o "$work/mfs-file-sanitized"
+        "$work/mfs-file-sanitized";;
+      *) exit 2;;
+    esac
     for name in pfs mfs; do
         directory=minix/fs/$name
         mkdir "$work/$name"
@@ -922,8 +945,7 @@ C
             awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/$name.defs"
         done
         "${READELF:-readelf}" -lW "$work/$name.elf" > "$work/$name.phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/$name.phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/$name.phdr"
+        check_static_service_headers "$work/$name.phdr"
         image_size=$(wc -c < "$work/$name.elf" | tr -d ' ')
         case "$image_size" in ''|*[!0-9]*) exit 1;; esac
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/$name-preflight.c"
@@ -964,6 +986,179 @@ C
         "$target_ar" rcs "$work/lib$name.a" "$@"
         "$target_ranlib" "$work/lib$name.a"
     done
+    # Separate storage link gate: use actual source and production library
+    # order, with the existing real partial libc and CSU. Never run these
+    # executables on the host or insert them into the boot service plan.
+    case "${X86_STORAGE_LINK:-no}" in
+    no) ;;
+    yes)
+        directory=minix/lib/libacpi
+        test "$(query "$directory" -V '${SRCS}')" = acpi.c
+        compile -U_SYSTEM -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/acpi.c" -o "$work/acpi.o"
+        check_object "$work/acpi.o"
+        "$target_ar" rcs "$work/libacpi.a" "$work/acpi.o"
+        "$target_ranlib" "$work/libacpi.a"
+        # devman provides the ordinary device-event filesystem consumed by
+        # devmand. Compile and link its actual filesystem dependency, not a stub.
+        directory=minix/lib/libvtreefs
+        mkdir "$work/vtreefs"
+        source_list "$directory" "$work/vtreefs.sources"
+        test "$(wc -l < "$work/vtreefs.sources")" = 10
+        set --
+        while IFS= read -r file; do
+            obj="$work/vtreefs/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/$file" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/vtreefs.sources"
+        "$target_ar" rcs "$work/libvtreefs.a" "$@"
+        "$target_ranlib" "$work/libvtreefs.a"
+        for name in pci ahci devman; do
+            mkdir "$work/storage-$name"
+            case "$name" in
+            pci)
+                directory=minix/drivers/bus/pci
+                count=7
+                order='-nodefaultlibs -lchardriver -lacpi -lsys -lminc'
+                ;;
+            ahci)
+                directory=minix/drivers/storage/ahci
+                count=1
+                order='-nodefaultlibs -lblockdriver -lsys -ltimers -lmthread -lsys -lminc'
+                ;;
+            devman)
+                directory=minix/servers/devman
+                count=4
+                order='-nodefaultlibs -lvtreefs -lfsdriver -lsys -lsys -lminc'
+                ;;
+            esac
+            test "$(query "$directory" -V '${LDADD}')" = "$order"
+            source_list "$directory" "$work/storage-$name.sources"
+            test "$(wc -l < "$work/storage-$name.sources")" = "$count"
+            set --
+            while IFS= read -r file; do
+                obj="$work/storage-$name/${file%.c}.o"
+                case "$name/$file" in
+                pci/dev_verbose.c) src=sys/dev/dev_verbose.c;;
+                pci/pci_subr.c) src=sys/dev/pci/pci_subr.c;;
+                *) src=$directory/$file;;
+                esac
+                flags=
+                [ "$name/$file" != pci/pci_subr.c ] || flags=-D_PCI_SERVER
+                compile -D_FORTIFY_SOURCE=2 -I"$directory" -Isys $flags -c "$src" -o "$obj"
+                check_object "$obj"; set -- "$@" "$obj"
+            done < "$work/storage-$name.sources"
+            "$target_ld" -m "$emu" -r "$@" -o "$work/storage-$name.rel"
+            case "$name" in
+            pci) set -- "$work/libchardriver.a" "$work/libacpi.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            ahci) set -- "$work/libblockdriver.a" "$work/libsys.a" "$work/libtimers.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            devman) set -- "$work/libvtreefs.a" "$work/libfsdriver.a" "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            esac
+            "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+                -z max-page-size=4096 -z common-page-size=4096 \
+                "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+                "$work/csu/crtbegin.o" "$work/storage-$name.rel" "$@" \
+                "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/storage-$name.elf"
+            "${READELF:-readelf}" -h "$work/storage-$name.elf" > "$work/storage-$name.header"
+            grep -Eq 'Class:[[:space:]]+ELF64' "$work/storage-$name.header"
+            grep -Eq 'Type:[[:space:]]+EXEC' "$work/storage-$name.header"
+            "$nmtool" -u -P "$work/storage-$name.elf" > "$work/storage-$name.undefined"
+            if awk '$2=="U"{bad=1} END{exit !bad}' "$work/storage-$name.undefined"; then exit 1; fi
+            "${READELF:-readelf}" -lW "$work/storage-$name.elf" > "$work/storage-$name.phdr"
+            check_static_service_headers "$work/storage-$name.phdr"
+            echo "PASS: actual host-linked static ELF64 $name executable, $count real units and ordered support libraries; no strong imports (not executed)"
+        done
+        # The complete ACPICA object build is the same checked native
+        # inventory as the toolchain gate; this link-only check does not
+        # publish an executable into the boot image.
+        directory=minix/drivers/power/acpi
+        test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lsys -lsys -lminc'
+        mkdir "$work/acpi-link"
+        X86_ACPICA_LINK_EXPORT_DIR="$work/acpi-link" \
+            sh releasetools/test_x86_native_acpica.sh "$nbmake" "$headers"
+        check_object "$work/acpi-link/acpica.rel"
+        "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+            -z max-page-size=4096 -z common-page-size=4096 \
+            "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+            "$work/csu/crtbegin.o" "$work/acpi-link/acpica.rel" \
+            "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a" \
+            "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/acpi-link/acpi.elf"
+        "${READELF:-readelf}" -h "$work/acpi-link/acpi.elf" > "$work/acpi-link/header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$work/acpi-link/header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$work/acpi-link/header"
+        "$nmtool" -u -P "$work/acpi-link/acpi.elf" > "$work/acpi-link/undefined"
+        if awk '$2=="U"{bad=1} END{exit !bad}' "$work/acpi-link/undefined"; then exit 1; fi
+        "${READELF:-readelf}" -lW "$work/acpi-link/acpi.elf" > "$work/acpi-link/phdr"
+        check_static_service_headers "$work/acpi-link/phdr"
+        echo 'PASS: actual host-linked static ELF64 ACPI executable, 151 production units and ordered support libraries; no strong imports (not executed)'
+        # Optional separate storage artifact: no additions to either
+        # boot service plan or RAM-root startup. Do not overwrite any
+        # existing output or publish a partial set.
+        if [ -n "${X86_STORAGE_LINK_EXPORT_DIR:-}" ]; then
+            export_dir=$X86_STORAGE_LINK_EXPORT_DIR
+            test ! -e "$export_dir" && test ! -L "$export_dir" || exit 2
+            mkdir "$work/storage-export"
+            for name in pci ahci devman; do
+                cp "$work/storage-$name.elf" "$work/storage-export/$name.elf"
+            done
+            cp "$work/acpi-link/acpi.elf" "$work/storage-export/acpi.elf"
+            printf 'ELF64 IPC%s\n' "$MINIX_IPC_PAYLOAD" > "$work/storage-export/profile"
+            (cd "$work/storage-export" && sha256sum acpi.elf ahci.elf devman.elf pci.elf profile > SHA256SUMS)
+            # Use a new directory and verified inventory. This artifact
+            # contains native executables only, no configuration or privileges.
+            mkdir "$export_dir"
+            cp "$work/storage-export/"* "$export_dir/"
+            (cd "$export_dir" && sha256sum -c SHA256SUMS)
+            echo 'PASS: separate native storage service artifact; no service enrollment or execution'
+        fi
+        ;;
+    *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
+    esac
+    # Compile/link the real random driver separately, without enrolling a
+    # service, supplying entropy, adding device nodes or changing admission.
+    case "${X86_RANDOM_LINK:-no}" in
+    no) ;;
+    yes)
+        directory=minix/drivers/system/random
+        test "$(query "$directory" -V '${PROG}')" = random
+        test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lchardriver -lsys -lsys -lminc'
+        test "$(query "$directory" -V '${FILES}')" = random.conf
+        test "$(query "$directory" -V '${FILESNAME}')" = random
+        test "$(query "$directory" -V '${FILESDIR}')" = /etc/system.conf.d
+        source_list "$directory" "$work/random.sources"
+        test "$(tr '\n' ' ' < "$work/random.sources")" = 'main.c random.c virtio_entropy.c rijndael_api.c rijndael_alg.c '
+        mkdir "$work/random-link"
+        set --
+        while IFS= read -r file; do
+            case "$file" in
+            rijndael_api.c|rijndael_alg.c) src="$directory/aes/$file";;
+            *) src="$directory/$file";;
+            esac
+            obj="$work/random-link/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -I"$directory/aes" -c "$src" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/random.sources"
+        "$target_ld" -m "$emu" -r "$@" -o "$work/random-link/random.rel"
+        "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+            -z max-page-size=4096 -z common-page-size=4096 \
+            "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+            "$work/csu/crtbegin.o" "$work/random-link/random.rel" \
+            "$work/libchardriver.a" "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a" \
+            "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/random-link/random.elf"
+        "${READELF:-readelf}" -h "$work/random-link/random.elf" > "$work/random-link/header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$work/random-link/header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$work/random-link/header"
+        "$nmtool" -u -P "$work/random-link/random.elf" > "$work/random-link/undefined"
+        if awk '$2=="U"{bad=1} END{exit !bad}' "$work/random-link/undefined"; then exit 1; fi
+        "${READELF:-readelf}" -lW "$work/random-link/random.elf" > "$work/random-link/phdr"
+        check_static_service_headers "$work/random-link/phdr"
+        "$nmtool" -P "$work/random-link/random.elf" > "$work/random-link/symbols"
+        for sym in random_init random_isseeded random_getbytes sys_getinfo sys_safecopyto chardriver_task; do
+            grep -Eq "^$sym [TW] " "$work/random-link/symbols" || { echo "Missing production random provider: $sym"; exit 1; }
+        done
+        echo 'PASS: actual host-linked static ELF64 random service, five production units and ordered libraries; not enrolled or executed'
+        ;;
+    *) echo 'X86_RANDOM_LINK must be yes or no' >&2; exit 2;;
+    esac
     directory=minix/drivers/storage/memory
     test "$(query "$directory" -V '${SRCS}')" = 'memory.c imgrd.mfs'
     test "$(query "$directory" -V '${OBJS}')" = 'memory.o imgrd.o'
@@ -973,9 +1168,16 @@ C
     mkdir "$work/memory"
     case "$#" in
         2) X86_STARTUP_UTILITIES="${X86_STARTUP_UTILITIES:-no}" sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
-        *) X86_STARTUP_UTILITIES=no sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
+        *) X86_STAGE_LOGIN_ROOT="${X86_LOGIN_ROOT:-no}" \
+           X86_STAGE_STARTUP_UTILITIES="${X86_STARTUP_UTILITIES:-no}" \
+           X86_STARTUP_UTILITIES=no sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
     esac
-    (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o)
+    (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o &&
+        "${OBJCOPY:-objcopy}" --add-section .note.GNU-stack=/dev/null --set-section-flags .note.GNU-stack=readonly imgrd.o)
+    "${READELF:-readelf}" -SW "$work/memory/imgrd.o" > "$work/imgrd.sections"
+    awk '/[.]note[.]GNU-stack/ {n++; if ($0 ~ /[[:space:]]X[[:space:]]/) bad=1} END{exit n!=1 || bad}' "$work/imgrd.sections"
+    "${OBJCOPY:-objcopy}" -O binary -j .data "$work/memory/imgrd.o" "$work/memory/imgrd.readback"
+    cmp "$work/memory/imgrd.mfs" "$work/memory/imgrd.readback"
     check_object "$work/memory/imgrd.o"
     compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/memory.c" -o "$work/memory/memory.o"
     check_object "$work/memory/memory.o"
@@ -999,8 +1201,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/memory.defs"
     done
     "${READELF:-readelf}" -lW "$work/memory.elf" > "$work/memory.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/memory.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/memory.phdr"
+    check_static_service_headers "$work/memory.phdr"
     image_size=$(wc -c < "$work/memory.elf" | tr -d ' ')
     case "$image_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/memory-preflight.c"
@@ -1186,8 +1387,7 @@ C
     grep -Eq 'Type:[[:space:]]+EXEC' "$work/tty.header"
     "$nmtool" -u -P "$work/tty.elf" > "$work/tty.undefined"
     if awk '$2=="U"{bad=1} END{exit !bad}' "$work/tty.undefined"; then exit 1; fi
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/tty.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/tty.phdr"
+    check_static_service_headers "$work/tty.phdr"
     # Account for the exact actual TTY ELF rather than the small fixture.
     tty_size=$(wc -c < "$work/tty.elf" | tr -d ' ')
     case "$tty_size" in ''|*[!0-9]*) exit 1;; esac
@@ -1219,8 +1419,11 @@ C
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/init-preflight.c"
         head -c 4096 "$init_elf" | od -An -v -tu1 |
             awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/init-preflight.c"
+        init_stack=$(awk '$2=="PT64_NATIVE_INIT_STACK_BYTES" {sub(/u$/, "", $3); print $3}' "$bind_header")
+        case "$init_stack" in ''|*[!0-9]*) exit 1;; esac
+        test "$init_stack" -ge 131072 && test $((init_stack % 4096)) -eq 0
         sed -n '/^};$/,$p' "$work/rs-preflight.c" |
-            sed "s/\.filesize=[0-9][0-9]*/.filesize=$init_size/;s/native RS image/native INIT image/" >> "$work/init-preflight.c"
+            sed "s/\.filesize=[0-9][0-9]*/.filesize=$init_size/;s/stack_size=64\*1024/stack_size=$init_stack/;s/native RS image/native INIT image/" >> "$work/init-preflight.c"
         compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/init-preflight.c" -o "$work/init-preflight.o"
         "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/init-preflight.o" "$work/boot-loader.o" -o "$work/init-preflight"
         "$work/init-preflight" > "$work/init-preflight.out"
@@ -1250,11 +1453,34 @@ C
                     --end-group "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/readclock.drv.elf"
                 "$nmtool" -u -P "$work/readclock.drv.elf" > "$work/rtc.undefined"
                 awk '$2=="U"{exit 1}' "$work/rtc.undefined"
+                "${READELF:-readelf}" -lW "$work/readclock.drv.elf" > "$work/rtc.phdr"
+                check_static_service_headers "$work/rtc.phdr"
             fi
             before=$(page_count "$work/memory-preflight.out")
             mv "$work/memory" "$work/shell-memory"
             directory=minix/drivers/storage/memory
-            build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+            # The expanded root embeds the smaller earlier MEMORY service.
+            # Both independent variants must use that exact same input:
+            # never recursively embed the archive-enlarged RAM disk.
+            if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+                test "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes
+                test -n "${X86_VM_BOOT_EXPORT_DIR:-}"
+                test "$X86_VM_INSTALL_EXPORT_DIR" != "$X86_VM_BOOT_EXPORT_DIR"
+                cp "$work/memory.elf" "$work/shell-memory.elf"
+            fi
+            case "${X86_STORAGE_LINK_STAGING:-no}" in
+                no) build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE";;
+                yes) test "${X86_STORAGE_LINK:-no}" = yes
+                     test -n "${X86_STORAGE_LINK_EXPORT_DIR:-}"
+                     test "${X86_ARCHIVE_GUEST_CHECK:-no}" = no
+                     test -z "${X86_VM_INSTALL_EXPORT_DIR:-}"
+                     (
+                         export X86_ARCHIVE_GUEST_CHECK=storage
+                         export X86_QUALIFICATION_STORAGE_DIR="$X86_STORAGE_LINK_EXPORT_DIR"
+                         build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+                     );;
+                *) exit 2;;
+            esac
             after=$(page_count "$work/memory-preflight.out")
             login_total=$((full_total-before+after))
             test "$login_total" -le "$reserve" || {
@@ -1262,11 +1488,37 @@ C
                 exit 1
             }
             printf 'PASS: login root, twelve real images, %s pages including %s table pages, reserve %s\n' "$login_total" "$tables" "$reserve"
+            if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+                mkdir "$X86_VM_INSTALL_EXPORT_DIR"
+                for name in vm-boot rs pm vfs ds sched mib pfs mfs; do
+                    cp "$X86_VM_BOOT_EXPORT_DIR/$name.elf" "$X86_VM_INSTALL_EXPORT_DIR/$name.elf"
+                done
+                mv "$work/memory" "$work/archive-memory"
+                cp "$work/shell-memory.elf" "$work/memory.elf"
+                (
+                    export X86_ARCHIVE_GUEST_CHECK=installer
+                    export X86_VM_BOOT_EXPORT_DIR="$X86_VM_INSTALL_EXPORT_DIR"
+                    build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+                )
+                after=$(page_count "$work/memory-preflight.out")
+                installer_total=$((full_total-before+after))
+                test "$installer_total" -le "$reserve" || {
+                    echo "installer root requires $installer_total pages, reserve $reserve" >&2
+                    exit 1
+                }
+                printf 'PASS: installer-only login root, twelve real images, %s pages including %s table pages, reserve %s\n' "$installer_total" "$tables" "$reserve"
+            fi
         fi
     fi
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
+    fi
+    if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+        cp "$work/tty.elf" "$X86_VM_INSTALL_EXPORT_DIR/tty.elf"
+        (cd "$X86_VM_INSTALL_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
+        test "$(wc -l < "$X86_VM_INSTALL_EXPORT_DIR/SHA256SUMS")" -eq 11
+        (cd "$X86_VM_INSTALL_EXPORT_DIR" && sha256sum -c SHA256SUMS)
     fi
     echo 'PASS: actual host-linked static ELF64 TTY executable, five production C units + font + real libraries; not executed'
     ;;

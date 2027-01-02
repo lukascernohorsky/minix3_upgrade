@@ -1,6 +1,7 @@
 #include "pt64_vm_boot_image.h"
 #include "pt64_vm_arena.h"
 #include "boot_module_source.h"
+#include "../minix/lib/libexec/native_exec_frame.h"
 #include <machine/elf.h>
 #include <sys/mman.h>
 #include <string.h>
@@ -12,7 +13,7 @@
 
 #define CHECK(e) do { if (!(e)) { return __LINE__; } } while (0)
 #define NT 32u
-#define NP 64u
+#define NP 192u
 #define TABLE_BASE UINT64_C(0x100000000)
 #define PAYLOAD_BASE UINT64_C(0x200000000)
 #define MODULE_BASE UINT64_C(0x900000000)
@@ -283,6 +284,52 @@ int main(void)
     allocs=reads=finishes=releases=0;
     /* Use the actual libc-generated frame, not invented argv bytes. The
      * candidate stack must survive unchanged in a new inactive ELF root. */
+    /* Inert interpreter argument layout only: no script execution,
+     * VFS admission, credential transition or process start. */
+    {
+        static _Alignas(16) char input[8192], output[8192], saved_input[8192];
+        char *script[]={"ordinary.sh","first argument","",NULL};
+        char *environment[]={"MODE=boot","EXAMPLE=one two",NULL};
+        minix_stack_ptr_t in_sp,out_sp;
+        vir_bytes in_ps,out_ps;
+        size_t in_size,out_size;
+        CHECK(minix_stack_build_at(script,environment,STACK-8192,STACK,
+            input,sizeof input,&in_sp,&in_size,&in_ps)==OK);
+        CHECK(libexec_native_validate_frame(input,in_size,in_ps,
+            STACK-8192,STACK)==OK);
+        CHECK(libexec_native_validate_frame(input,in_size,in_ps,
+            STACK,STACK-8192)==EINVAL);
+        memcpy(saved_input,input,in_size);
+        vir_bytes arguments[7];
+        memcpy(arguments,input,sizeof arguments);
+        CHECK(arguments[0]==3 && arguments[4]==0);
+        char *interp[]={"/bin/sh","/home/bootqa/ordinary.sh",
+            input+(arguments[2]-in_sp),input+(arguments[3]-in_sp),NULL};
+        char *env[]={input+(arguments[5]-in_sp),
+            input+(arguments[6]-in_sp),NULL};
+        out_sp=1; out_size=2; out_ps=3;
+        memset(output,0x5a,sizeof output);
+        CHECK(minix_stack_build_at(interp,env,STACK-8192,STACK,
+            output,16,&out_sp,&out_size,&out_ps)==-E2BIG);
+        CHECK(out_sp==1 && out_size==2 && out_ps==3);
+        for (size_t i=0;i<sizeof output;++i) CHECK(output[i]==0x5a);
+        CHECK(minix_stack_build_at(interp,env,STACK-8192,STACK,
+            output,sizeof output,&out_sp,&out_size,&out_ps)==OK);
+        CHECK(libexec_native_validate_frame(output,out_size,out_ps,
+            STACK-8192,STACK)==OK && !memcmp(input,saved_input,in_size));
+        vir_bytes decoded[9];
+        memcpy(decoded,output,sizeof decoded);
+        CHECK(decoded[0]==4 && !decoded[5] && !decoded[8]);
+        const char *expected[]={"/bin/sh","/home/bootqa/ordinary.sh",
+            "first argument","", "MODE=boot","EXAMPLE=one two"};
+        for (size_t i=0;i<6;i++) {
+            size_t word=i<4 ? i+1 : i+2;
+            CHECK(!strcmp(output+(decoded[word]-out_sp),expected[i]));
+        }
+        struct ps_strings reserialized;
+        memcpy(&reserialized,output+(out_ps-out_sp),sizeof reserialized);
+        CHECK(reserialized.ps_nargvstr==4 && reserialized.ps_nenvstr==2);
+    }
     const vir_bytes exec_ps=service.ps_strings;
     service=service_sentinel;
 #define EXEC_FRAME() pt64_vm_load_exec_image(&pt,&ex,&ops,NULL,&plan,pages,NP,stack_frame,frame_size,exec_ps,&service)
@@ -371,6 +418,41 @@ int main(void)
         ++seen_stack;
     }
     CHECK(seen_stack==stack_pages);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
+    /* Exercise the actual ordinary exec heap capacity, without executing
+     * an image or altering grant, root or privilege admission. */
+    const size_t heap_pages=PT64_NATIVE_EXEC_HEAP_BYTES/VM_PT64_PAGE_SIZE;
+    const size_t full_pages=5+stack_pages+heap_pages;
+    service=service_sentinel;
+    exec_heap=(struct pt64_vm_boot_heap){1,2};
+#define EXEC_FULL_HEAP(cap) pt64_vm_load_exec_image_heap(&pt,&ex,&ops,NULL,&plan,pages,(cap),stack_frame,frame_size,exec_ps,&service,PT64_NATIVE_EXEC_HEAP_BYTES,&exec_heap)
+    CHECK(full_pages<=NP && EXEC_FULL_HEAP(full_pages-1)==ENOMEM &&
+        !allocs && SAME_SERVICE && unchanged() && exec_heap.floor==1 && exec_heap.limit==2);
+    fail_alloc=(unsigned)full_pages;
+    CHECK(EXEC_FULL_HEAP(NP)==ENOMEM && allocs==full_pages &&
+        finishes==full_pages-1 && releases==full_pages-1 &&
+        SAME_SERVICE && unchanged() && exec_heap.floor==1 && exec_heap.limit==2);
+    allocs=reads=finishes=releases=fail_alloc=0;
+    CHECK(EXEC_FULL_HEAP(NP)==OK && service.image.page_count==full_pages &&
+        exec_heap.floor==DATA+39 && exec_heap.limit==DATA+VM_PT64_PAGE_SIZE+PT64_NATIVE_EXEC_HEAP_BYTES &&
+        service.sp==STACK-frame_size && service.ps_strings==exec_ps);
+    CHECK(vm_pt64_lookup(&pt.pt_tree,exec_heap.limit,&guard)!=VM_PT64_OK &&
+        vm_pt64_lookup(&pt.pt_tree,service.image.stack_low-VM_PT64_PAGE_SIZE,&guard)!=VM_PT64_OK);
+    size_t seen_heap=0;
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if(p->va<DATA+VM_PT64_PAGE_SIZE || p->va>=exec_heap.limit) continue;
+        const size_t k=index_of(p->phys);
+        CHECK(k<NP && p->prot==(VM_PT64_USER|VM_PT64_WRITE) && !writable[k]);
+        for (size_t j=0;j<VM_PT64_PAGE_SIZE;++j) CHECK(payload[k][j]==0);
+        ++seen_heap;
+    }
+    CHECK(seen_heap==heap_pages);
     for (size_t i=service.image.page_count;i;--i) {
         CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
         release(NULL,pages[i-1].phys);

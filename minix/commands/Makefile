@@ -35,6 +35,7 @@ SUBDIR=	at backup \
 
 .if ${MACHINE_ARCH} == "i386"
 SUBDIR+= gptsetup
+SUBDIR+= vconsole-tty
 .endif
 
 .include <bsd.subdir.mk>

@@ -6,6 +6,10 @@ struct vmproc;
 struct vir_region;
 struct phys_region;
 
+/* Internal page-fault callback result: COW already installed its new leaf
+ * before releasing the predecessor. map_pf must not publish it again. */
+#define MAP_PF_PUBLISHED (-10001)
+
 typedef void (*vfs_callback_t)(struct vmproc *vmp, message *m,
         void *, void *);
 
@@ -24,7 +28,9 @@ typedef struct mem_type {
 	int (*writable)(struct phys_region *pr);
 	int (*ev_sanitycheck)(struct phys_region *pr, const char *file, int line);
         int (*ev_copy)(struct vir_region *vr, struct vir_region *newvr);
-        int (*ev_lowshrink)(struct vir_region *vr, vir_bytes len);
+        /* Infallible metadata commits after the removed leaves are detached. */
+        void (*ev_lowshrink)(struct vir_region *vr, vir_bytes len);
+        void (*ev_highshrink)(struct vir_region *vr, vir_bytes len);
 	u32_t (*regionid)(struct vir_region *vr);
         int (*refcount)(struct vir_region *vr);
         int (*pt_flags)(struct vir_region *vr); /* page table flags */

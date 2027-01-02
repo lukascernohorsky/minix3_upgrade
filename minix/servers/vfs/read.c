@@ -19,6 +19,7 @@
 #include <sys/dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <stdint.h>
 #include "file.h"
 #include "vnode.h"
 #include "vmnt.h"
@@ -119,6 +120,43 @@ int actual_read_write_peek(struct fproc *rfp, int rw_flag, int fd,
 
   unlock_filp(f);
   return(r);
+}
+
+/* VM FDIO is positional. dupvm retains the same open file description as
+ * the caller (and any dup/fork peers), so neither lseek nor a temporary
+ * position change across an unlocked request is permissible. */
+int actual_peek_at(struct fproc *rfp, int fd, u64_t offset, u32_t length)
+{
+  struct filp *f;
+  struct vnode *vp;
+  int r;
+
+  if (!length || offset > INT64_MAX ||
+      (u64_t)length - 1 > (u64_t)INT64_MAX - offset ||
+      length > INT_MAX)
+      return EINVAL;
+
+  if ((f = get_filp2(rfp, fd, VNODE_READ)) == NULL)
+      return err_code;
+  assert(f->filp_count > 0);
+  vp = f->filp_vno;
+  if (!(f->filp_mode & R_BIT)) {
+      r = EBADF;
+  } else if (S_ISBLK(vp->v_mode)) {
+      if (vp->v_sdev == NO_DEV) r = EINVAL;
+      else {
+          lock_bsf();
+          r = req_bpeek(vp->v_bfs_e, vp->v_sdev, (off_t)offset, length);
+          unlock_bsf();
+      }
+  } else if (S_ISREG(vp->v_mode)) {
+      r = req_peek(vp->v_fs_e, vp->v_inode_nr, (off_t)offset, length);
+  } else {
+      r = EINVAL;
+  }
+
+  unlock_filp(f);
+  return r;
 }
 
 /*===========================================================================*
@@ -259,7 +297,7 @@ int read_write(struct fproc *rfp, int rw_flag, int fd, struct filp *f,
 	}
   }
 
-  f->filp_pos = position;
+  if (rw_flag != PEEKING) f->filp_pos = position;
 
   if (r == EPIPE && rw_flag == WRITING) {
 	/* Process is writing, but there is no reader. Tell the kernel to

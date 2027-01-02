@@ -22,7 +22,10 @@ struct amd64_param_scope {
 static inline void
 amd64_param_clear(struct amd64_param_scope *s)
 {
-    *s=(struct amd64_param_scope){0};
+    *s=(struct amd64_param_scope){
+        .owner=0, .phase=AMD64_PARAM_IDLE, .descriptor=0, .key=0,
+        .value=0, .keylen=0, .valuecap=0
+    };
 }
 static inline void
 amd64_param_begin(struct amd64_param_scope *s, int32_t owner, uintptr_t descriptor)

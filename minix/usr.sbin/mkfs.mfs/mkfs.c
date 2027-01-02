@@ -384,7 +384,7 @@ main(int argc, char *argv[])
 	testb[1] = 0x11FF;
 	testb[block_size/2-1] = 0x1F2F;
 	w=mkfs_write(testb, block_size);
-	sync();			/* flush write, so if error next read fails */
+	if (fsync(fd) < 0) err(1, "mkfs: media-test flush");
 	mkfs_seek((uint64_t)(blocks - 1) * block_size, SEEK_SET);
 	testb[0] = 0;
 	testb[1] = 0;
@@ -426,6 +426,12 @@ main(int argc, char *argv[])
 		fprintf(stderr, "%d inodes used.     %u zones used.\n",
 		    (int)next_inode-1, next_zone);
   }
+
+  /* Do not report a completed filesystem (or inserted byte count) while
+   * metadata is still unwritten or the final device flush failed. */
+  if (fsync(fd) < 0) err(1, "mkfs: final flush");
+  if (close(fd) < 0) err(1, "mkfs: close");
+  if (proto && fclose(proto) == EOF) err(1, "mkfs: close prototype");
 
   if(insertmode) printf("%"PRIu64"\n", written_fs_size);
 
@@ -548,16 +554,12 @@ sizeup(char * device)
 #endif
 
 
-  if ((fd = open(device, O_RDONLY)) == -1) {
-	if (errno != ENOENT)
-		perror("sizeup open");
-	return 0;
-  }
-
 #if defined(__minix)
+  /* The native size helper opens and closes its own descriptor. Only
+   * a nonexistent image may be created without a known existing size. */
   if(minix_sizeup(device, &bytes) < 0) {
-       perror("sizeup");
-       return 0;
+       if (errno == ENOENT) return 0;
+       err(1, "sizeup %s", device);
   }
 
   d = (uint32_t)(bytes / block_size);
@@ -571,7 +573,12 @@ sizeup(char * device)
 		progname, (unsigned long)d);
   }
 #else
+  if ((fd = open(device, O_RDONLY)) == -1) {
+	if (errno == ENOENT) return 0;
+	err(1, "sizeup %s", device);
+  }
   size = mkfs_seek(0, SEEK_END);
+  if (close(fd) < 0) err(1, "sizeup close %s", device);
   /* Assume block_t is unsigned */
   if (size / block_size > (block_t)(-1ul)) {
 	d = (block_t)(-1ul);
@@ -1113,7 +1120,7 @@ alloc_inode(int mode, int usrid, int grpid)
 
   num = next_inode++;
   if (num > nrinodes) {
-  	pexit("File system does not have enough inodes (only %llu)", nrinodes);
+    pexit("File system does not have enough inodes (only %ju)", (uintmax_t)nrinodes);
   }
   b = ((num - 1) / inodes_per_block) + inode_offset;
   off = (num - 1) % inodes_per_block;
@@ -1124,8 +1131,8 @@ alloc_inode(int mode, int usrid, int grpid)
 
   get_block(b, inodes);
   if (inodes[off].i_mode) {
-	pexit("allocation new inode %llu with non-zero mode - this cannot happen",
-		num);
+	pexit("allocation new inode %ju with non-zero mode - this cannot happen",
+		(uintmax_t)num);
   }
   inodes[off].i_mode = mode;
   inodes[off].i_uid = usrid;
@@ -1185,7 +1192,8 @@ insert_bit(block_t map, bit_t bit)
   get_block(map_block, buf);
   w = boff / FS_BITCHUNK_BITS;
   s = boff % FS_BITCHUNK_BITS;
-  buf[w] |= (1 << s);
+  /* The highest bit of a bitmap chunk is an ordinary allocation. */
+  buf[w] |= ((bitchunk_t)1 << s);
   put_block(map_block, buf);
 
   free(buf);

@@ -90,7 +90,26 @@ while getopts 'E:U:G:' opt; do
 done
 shift $((OPTIND - 1))
 
-uefi_payload=/i386/binary/uefi-esp.img
+# hw.machine is supplied by the native MIB; do not guess from media
+# contents, a host CPU alias, or an environment override.
+setup_media_arch()
+(
+    machine=$(uname -m) || exit 1
+    case "$machine" in
+        i386|amd64) printf '%s\n' "$machine" ;;
+        *) echo "Unsupported MINIX installation architecture: $machine" >&2; exit 1 ;;
+    esac
+)
+
+setup_arch=$(setup_media_arch) || exit 1
+# Temporary qualification gate: AMD64 can boot through BIOS, but the
+# native BIOS loader/installed-disk path is not yet qualified. Never fall
+# through to the i386 BIOS installer until that path has been verified.
+if [ "$setup_arch" = amd64 ] && [ -z "$uefi_mode" ]; then
+    echo "AMD64 BIOS installation is not yet qualified; select an explicit UEFI mode (-E, -G or -U)." >&2
+    exit 1
+fi
+uefi_payload=/$setup_arch/binary/uefi-esp.img
 uefi_esp_sectors=131072
 uefi_esp_blocks=1024    # 64 MiB in 64 KiB blocks
 
@@ -806,7 +825,7 @@ extract_sets()
     [ -d dev ] && [ -d etc ] && [ -x bin/sh ] && [ -s boot/minix/.temp/kernel ]
 )
 
-sets=/i386/binary/sets
+sets=/$setup_arch/binary/sets
 uefi_preflight_target || exit 1
 echo "Checking installation archives in $sets..."
 USRKB=$(check_sets "$sets") || {
@@ -1423,7 +1442,9 @@ if [ -z "$uefi_disk" ] && [ "$follow_root" != yes ]; then
     installboot_nbsd -f /dev/$primary /usr/mdec/bootxx_minixfs3 >/dev/null || exit
 fi
 # give the install the boot loader
-cp /usr/mdec/boot_monitor /mnt/ || exit 1
+if [ "$setup_arch" = i386 ]; then
+    cp /usr/mdec/boot_monitor /mnt/ || exit 1
+fi
 minixdir=/mnt/boot/minix_default
 if [ ! -f $minixdir/kernel ]
 then	rm -rf $minixdir

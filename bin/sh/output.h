@@ -64,6 +64,7 @@ void out2shstr(const char *);
 void outshstr(const char *, struct output *);
 void emptyoutbuf(struct output *);
 void flushall(void);
+int finish_builtin_output(int);
 void flushout(struct output *);
 void freestdout(void);
 void outfmt(struct output *, const char *, ...) __printflike(2, 3);

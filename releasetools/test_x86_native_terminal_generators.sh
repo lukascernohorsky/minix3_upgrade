@@ -87,11 +87,23 @@ for program in yacc lex; do
 done
 test -s "$work/lex/skel.c"
 echo 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation'
+case "${X86_INIT_HOST_MEDIA_TOOLS:-no}" in
+    no) ;;
+    yes)
+        mkdir "$work/pax" "$work/makefs"
+        run_host pax INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" all install
+        run_host makefs INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" TOOL_SED="$hostsed" TOOL_PAX="$tooldir/bin/nbpax" beforedepend all install
+        test -x "$tooldir/bin/nbmakefs"
+        echo "PASS: actual checked-out NetBSD host nbpax and nbmakefs";;
+    *) exit 2;;
+esac
 # Booting actual init/getty needs these exact checked-out host generators,
 # not host substitutes. Export a fresh directory only on request.
 if [ -n "${X86_INIT_HOST_TOOLS_EXPORT_DIR:-}" ]; then
     mkdir "$X86_INIT_HOST_TOOLS_EXPORT_DIR"
-    for tool in nbyacc nblex nbperf nbtic nbm4; do
+    extra_tools=
+    [ "${X86_INIT_HOST_MEDIA_TOOLS:-no}" = no ] || extra_tools="nbpax nbmakefs"
+    for tool in nbyacc nblex nbperf nbtic nbm4 $extra_tools; do
         cp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/"
         cmp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/$tool"
     done

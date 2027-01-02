@@ -23,7 +23,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev
+          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev zlib1g-dev xorriso
           for command in cc ld m4 qemu-system-x86_64; do command -v "$command"; done
           test -r /usr/share/OVMF/OVMF_CODE_4M.fd
           test -r /usr/share/OVMF/OVMF_VARS_4M.fd
@@ -34,6 +34,8 @@ jobs:
         shell: sh
         env:
           PAYLOAD: ${{ matrix.payload }}
+          AMD64_DEV_MEDIA_CHECK: "yes"
+          MFS_FILE_SANITIZE: "yes"
         run: |
           set -eu
           case "$PAYLOAD" in 56|120) ;; *) exit 2;; esac
@@ -42,7 +44,27 @@ jobs:
           cc -std=c17 -Wall -Wextra -Werror releasetools/test_amd64_runcom_wait.c -o "$RUNNER_TEMP/runcom-wait"
           "$RUNNER_TEMP/runcom-wait"
           sh releasetools/test_amd64_serial_diagnostics.sh
+          sh releasetools/test_amd64_login_reexec_probe.sh --socket
+          MINIX_GETCWD_SANITIZE=1 sh releasetools/test_minix_getcwd.sh
+          MINIX_PRINTF_SANITIZE=2 sh releasetools/test_minix_printf_builtin.sh
+          VFS_PATH_SANITIZE=2 sh releasetools/test_vfs_last_dir_path.sh
+          VFS_OPEN_SANITIZE=2 sh releasetools/test_vfs_open_truncation.sh
+          MINIX_SH_OUTPUT_SANITIZE=2 sh releasetools/test_minix_sh_output.sh
+          MINIX_CAT_SANITIZE=2 sh releasetools/test_minix_cat_write.sh
+          MINIX_GZIP_SANITIZE=2 sh releasetools/test_minix_gzip_compress.sh
+          sh releasetools/test_amd64_gzip_heap_budget.sh
+          sh releasetools/test_amd64_archive_gzip_diag.sh
+          MINIX_PAX_RESTORE_SANITIZE=2 sh releasetools/test_minix_pax_restore.sh
+          sh releasetools/test_amd64_archive_pax_diag.sh
+          MINIX_RANDOM_STAGE_SANITIZE=2 sh releasetools/test_amd64_random_stage.sh
+          MINIX_AES_ALIGN_SANITIZE=2 sh releasetools/test_random_aes_alignment.sh
+          VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
+          python3 releasetools/test_random_bins.py
+          sh releasetools/test_random_state.sh
+          sh releasetools/test_amd64_archive_append_diag.sh
           case "$GITHUB_REF_NAME" in
+            tests/amd64-runcom-completion-vm-boot-supervisor-20261230)
+              export AMD64_RUNCOM_PHASE=auth X86_ARCHIVE_GUEST_CHECK=yes X86_VM_FILE_MMAP_TRIAL=yes;;
             tests/amd64-runcom-completion-*) export AMD64_RUNCOM_PHASE=completion;;
             *) export AMD64_RUNCOM_PHASE=files;;
           esac

@@ -32,6 +32,7 @@
  *   0x1800 - 0x18FF	Management Information Base (MIB) requests
  *   0x1900 - 0x19FF	Socket device requests and responses
  *   0x1A00 - 0x1AFF	Network device requests and responses
+ *   0x1B00 - 0x1BFF	Random service entropy ingress
  *
  * Zero and negative values are widely used for OK and error responses.
  */
@@ -454,13 +455,35 @@
  * Only the trusted VM may publish or retire owned pages in this arena. */
 #define VMCTL_AMD64_MAP_USER_ANON 44
 #define VMCTL_AMD64_UNMAP_USER_ANON 45
+/* VM only: check (value 0) or acknowledge (value 1) a retired dynamic
+ * endpoint and its exact previous kernel root. No memory access granted. */
+#define VMCTL_AMD64_EXIT_RECEIPT 46
+/* Native root MFS cache pin: exact existing MFS mapping, VM only.
+ * Unpin does not remove a live mapping; remap is only for a cache-only
+ * frame returned to root MFS's bounded anonymous arena. */
+#define VMCTL_AMD64_PIN_MFS_CACHE 47
+#define VMCTL_AMD64_UNPIN_MFS_CACHE 48
+#define VMCTL_AMD64_MAP_MFS_CACHE 49
+/* VM only: read-only NX alias of an already pinned MFS cache page. */
+#define VMCTL_AMD64_MAP_USER_CACHE 50
+/* VM only: prove an existing exact read-only cache alias, without mutation. */
+#define VMCTL_AMD64_VERIFY_USER_CACHE 51
+/* VM only: restore the single root-MFS writer of an already pinned
+ * cache frame with existing read-only/NX readers. Distinct from the
+ * cache-only remap; no new user mapping is admitted. */
+#define VMCTL_AMD64_REATTACH_MFS_CACHE 52
+/* VM only: exact delivered user write fault, replace its existing RO/NX
+ * cache leaf with an independently owned private RW/NX page. */
+#define VMCTL_AMD64_COW_USER_CACHE 53
+/* VM only: check/acknowledge a completed ordinary exec predecessor. */
+#define VMCTL_AMD64_EXEC_RECEIPT 54
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL
 #define MINIX_AMD64_BOOT_ANON_END  0x51000000ULL
 #define MINIX_AMD64_BOOT_HEAP_GROWTH (8ULL*1024*1024)
 #define MINIX_AMD64_BOOT_ALLOC_SERVICE(ep) \
-    ((ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MIB_PROC_NR || \
+    ((ep)==RS_PROC_NR || (ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MIB_PROC_NR || \
      (ep)==MFS_PROC_NR || (ep)==PFS_PROC_NR)
 #endif
 
@@ -585,6 +608,7 @@
 #define VFS_PM_UNPAUSE	(VFS_PM_RQ_BASE + 9)	/* Interrupt process call */
 #define VFS_PM_REBOOT	(VFS_PM_RQ_BASE + 10)	/* System reboot */
 #define VFS_PM_SETGROUPS	(VFS_PM_RQ_BASE + 11)	/* Set groups */
+#define VFS_PM_REBOOT_PREPARE (VFS_PM_RQ_BASE + 12) /* Sync before shutdown */
 
 /* Replies from VFS to PM */
 #define VFS_PM_SETUID_REPLY	(VFS_PM_RS_BASE + 1)
@@ -598,8 +622,10 @@
 #define VFS_PM_UNPAUSE_REPLY	(VFS_PM_RS_BASE + 9)
 #define VFS_PM_REBOOT_REPLY	(VFS_PM_RS_BASE + 10)
 #define VFS_PM_SETGROUPS_REPLY	(VFS_PM_RS_BASE + 11)
+#define VFS_PM_REBOOT_PREPARE_REPLY (VFS_PM_RS_BASE + 12)
 
-/* Standard parameters for all requests and replies, except PM_REBOOT */
+/* Standard parameters for all requests and replies; reboot uses the
+ * requesting endpoint to identify its two-phase transaction. */
 #  define VFS_PM_ENDPT		m7_i1	/* process endpoint */
 
 /* Additional parameters for PM_INIT */
@@ -623,6 +649,7 @@
 #  define VFS_PM_FRAME_LEN	m7_i3	/* size of frame */
 #  define VFS_PM_PS_STR		m7_i5	/* ps_strings pointer */
 
+/* Status also applies to both reboot replies. */
 /* Additional parameters for PM_EXEC_REPLY and PM_CORE_REPLY */
 #  define VFS_PM_STATUS		m7_i2	/* OK or failure */
 #  define VFS_PM_PC		m7_p1	/* program counter */
@@ -788,6 +815,8 @@
 #define VMIW_STATS			1
 #define VMIW_USAGE			2
 #define VMIW_REGION			3
+/* Native VM aggregate stats use five fixed-width words in the reply. */
+#define VMIW_STATS_INLINE		4
 
 #define VM_RS_UPDATE		(VM_RQ_BASE+41)
 
@@ -818,8 +847,17 @@
 #define VMPPARAM_NATIVE_EXEC_STAGE 3
 #define VMPPARAM_NATIVE_EXEC_COMMIT 4
 #define VMPPARAM_NATIVE_EXEC_ABORT 5
+/* Detached RS image construction; no endpoint or privilege admission.
+ * ENOTSUP reply: M1/FLAGS zero, LEN is released page count (zero if
+ * preparation refused before complete release). No address is returned. */
+#define VMPPARAM_NATIVE_RS_IMAGE 6
+/* PM-mediated RS image validation; FLAGS carries observed dynamic slot.
+ * Same release-only receipt: no endpoint, activation or retained image. */
+#define VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK 7
+#define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
 #define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
 #define MINIX_NATIVE_EXEC_STACK_MAX (64UL*1024UL)
+#define MINIX_NATIVE_EXEC_RUNTIME_STACK (128UL*1024UL)
 /* Grant data, not an IPC payload or a user pointer. */
 struct minix_native_exec_stage {
     int file_grant, frame_grant;
@@ -839,7 +877,13 @@ struct minix_native_exec_stage {
 
 /* not handled as a normal VM call, thus at the end of the reserved rage */
 #define VM_PAGEFAULT		(VM_RQ_BASE+0xff)
-#	define VPF_ADDR		m1_i1
+/* Keep the existing i386 wire offset. Native VM faults must not
+ * truncate CR2 to the legacy signed 32-bit integer field. */
+#if defined(__x86_64__) && defined(__LP64__)
+# define VPF_ADDR       m1_ull1
+#else
+# define VPF_ADDR       m1_i1
+#endif
 #	define VPF_FLAGS	m1_i2
 
 /* Basic vm calls allowed to every process. */
@@ -1217,5 +1261,11 @@ struct minix_native_exec_stage {
  *===========================================================================*/
 
 #define SUSPEND 	 -998 	/* status to suspend caller, reply later */
+
+/* Random service entropy ingress. */
+/* RNG service -> random: m1_i1 = read grant, m1_i2 = byte count.
+ * Reply m_type is OK or an error. No entropy estimate is passed. */
+#define RANDOM_VIRTIO_MIX 0x1B00
+#define RANDOM_VIRTIO_MAX 256
 
 #endif /* !_MINIX_COM_H */

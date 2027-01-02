@@ -116,6 +116,10 @@
 #include <sys/ioc_disk.h>
 #include <sys/mman.h>
 #include <assert.h>
+#include <ctype.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <stdlib.h>
 
 #include "ahci.h"
 #include "ahci_bounds.h"
@@ -133,6 +137,7 @@ static struct {
 	int devind;		/* reserved PCI device */
 	int irq;		/* IRQ number */
 	int hook_id;		/* IRQ hook ID */
+	int irq_registered;	/* existing policy successfully installed */
 } hba_state;
 
 #define hba_read(r)		(hba_state.base[r])
@@ -167,6 +172,7 @@ static struct port_state {
 	u32_t sector_size;	/* medium sector size in bytes */
 
 	int open_count;		/* number of times this port is opened */
+	int final_flush_pending; /* failed final-close flush needs retry */
 
 	int device;		/* associated device number, or NO_DEVICE */
 	struct device part[DEV_PER_DRIVE];	/* partition bases and sizes */
@@ -239,6 +245,7 @@ static void port_timeout(int arg);
 static void port_disconnect(struct port_state *ps);
 
 static char *ahci_portname(struct port_state *ps);
+static int ahci_set_mapping(u32_t mask);
 static int ahci_open(devminor_t minor, int access);
 static int ahci_close(devminor_t minor);
 static ssize_t ahci_transfer(devminor_t minor, int do_write, u64_t position,
@@ -396,9 +403,9 @@ static int atapi_read_capacity(struct port_state *ps, int cmd)
 	}
 
 	dprintf(V_INFO,
-		("%s: medium detected (%u byte sectors, %llu MB size)\n",
+		("%s: medium detected (%u byte sectors, %" PRIu64 " MB size)\n",
 		ahci_portname(ps), ps->sector_size,
-		ps->lba_count * ps->sector_size / (1024*1024)));
+		((uint64_t)ps->lba_count * ps->sector_size / (1024*1024))));
 
 	return OK;
 }
@@ -1011,8 +1018,8 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
 	ps->pad_size = size;
 	ps->pad_base = alloc_contig(ps->pad_size, 0, &ps->pad_phys);
 
-	if (ps->pad_base != NULL && !ahci_dma_range(ps->pad_phys,
-	    ps->pad_size, 2U * MAX_TRANSFER)) {
+	if (ps->pad_base != NULL && !ahci_dma_aligned(ps->pad_phys,
+	    ps->pad_size, 2U * MAX_TRANSFER, AHCI_TMP_ALIGN)) {
 		free_contig(ps->pad_base, ps->pad_size);
 		ps->pad_base = NULL;
 		return EINVAL;
@@ -1035,7 +1042,7 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
  *				sum_iovec				     *
  *===========================================================================*/
 static int sum_iovec(struct port_state *ps, endpoint_t endpt,
-	iovec_s_t *iovec, int nr_req, vir_bytes *total)
+	iovec_t *iovec, int nr_req, vir_bytes *total)
 {
 	/* Retrieve the total size of the given I/O vector. Check for alignment
 	 * requirements along the way. Return OK (and the total request size)
@@ -1071,7 +1078,7 @@ static int sum_iovec(struct port_state *ps, endpoint_t endpt,
  *				setup_prdt				     *
  *===========================================================================*/
 static int setup_prdt(struct port_state *ps, endpoint_t endpt,
-	iovec_s_t *iovec, int nr_req, vir_bytes size, vir_bytes lead,
+	iovec_t *iovec, int nr_req, vir_bytes size, vir_bytes lead,
 	int write, prd_t *prdt)
 {
 	/* Convert (the first part of) an I/O vector to a Physical Region
@@ -1082,14 +1089,15 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 	 * or a negative error code.
 	 */
 	struct vumap_vir vvec[NR_PRDS];
-	size_t bytes, trail;
-	int i, r, pcount, nr_prds = 0;
+	size_t bytes, trail, remaining;
+	int i, r, pcount, capacity, nr_prds = 0;
 
 	/* Both ends may need padding, including a sector-aligned short
 	 * read with no leading pad. A read spanning two sectors can have
 	 * lead + trail greater than one sector. Allocate a uniform two
 	 * sector buffer so concurrent requests never need to resize it.
 	 */
+	remaining = size;
 	trail = ahci_trailing(ps->sector_size, lead, size);
 	if (lead || trail) {
 		if ((r = port_get_padbuf(ps, 2U * ps->sector_size)) != OK)
@@ -1105,17 +1113,28 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 	for (i = 0; i < nr_req && size > 0; i++) {
 		bytes = MIN(iovec[i].iov_size, size);
 
+		/* The blockdriver callback supplies iovec_t for both paths:
+		 * SELF holds a native virtual address, not a 32-bit grant.
+		 * A remote grant must fit its signed wire type exactly. */
+		vvec[i].vv_addr = 0;
 		if (endpt == SELF)
-			vvec[i].vv_addr = (vir_bytes) iovec[i].iov_grant;
-		else
-			vvec[i].vv_grant = iovec[i].iov_grant;
+			vvec[i].vv_addr = iovec[i].iov_addr;
+		else {
+			if (iovec[i].iov_addr > INT32_MAX)
+				return EINVAL;
+			vvec[i].vv_grant = (cp_grant_id_t)iovec[i].iov_addr;
+		}
 
 		vvec[i].vv_size = bytes;
 
 		size -= bytes;
 	}
 
-	pcount = i;
+	/* Reserve the actual descriptor capacity, including both pads. */
+	capacity = NR_PRDS - nr_prds - (trail != 0);
+	if (size != 0 || i == 0 || capacity <= 0)
+		return EINVAL;
+	pcount = capacity;
 
 	if ((r = sys_vumap(endpt, vvec, i, 0, write ? VUA_READ : VUA_WRITE,
 			&prdt[nr_prds], &pcount)) != OK) {
@@ -1124,32 +1143,25 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 		return r;
 	}
 
-	/* SYS_VUMAP may return a successful partial mapping when its
-	 * physical-vector capacity is exhausted. Never issue a command
-	 * using only a prefix of the requested buffers.
-	 */
-	if (pcount <= 0 || pcount != i ||
-	    pcount > NR_PRDS - nr_prds - (trail != 0))
+	/* A virtual vector may map to multiple physical spans. Accept only
+	 * a complete word-aligned mapping, within the original DMA aperture. */
+	if (pcount <= 0 || pcount > capacity)
 		return EINVAL;
 
-	/* Make sure all buffers are physically contiguous and word-aligned. */
 	for (i = 0; i < pcount; i++) {
-		if (vvec[i].vv_size != prdt[nr_prds].vp_size) {
-			dprintf(V_ERR, ("%s: non-contiguous memory from %d\n",
+		bytes = prdt[nr_prds].vp_size;
+		if ((prdt[nr_prds].vp_addr & 1) || (bytes & 1) ||
+		    bytes > remaining ||
+		    !ahci_dma_range(prdt[nr_prds].vp_addr, bytes, MAX_PRD_BYTES)) {
+			dprintf(V_ERR, ("%s: invalid physical span from %d\n",
 				ahci_portname(ps), endpt));
 			return EINVAL;
 		}
-
-		if ((prdt[nr_prds].vp_addr & 1) ||
-		    !ahci_dma_range(prdt[nr_prds].vp_addr,
-		    prdt[nr_prds].vp_size, MAX_PRD_BYTES)) {
-			dprintf(V_ERR, ("%s: bad physical address from %d\n",
-				ahci_portname(ps), endpt));
-			return EINVAL;
-		}
-
+		remaining -= bytes;
 		nr_prds++;
 	}
+	if (remaining != 0)
+		return EINVAL;
 
 	if (trail > 0) {
 		assert(nr_prds < NR_PRDS);
@@ -1165,7 +1177,7 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
  *				port_transfer				     *
  *===========================================================================*/
 static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
-	endpoint_t endpt, iovec_s_t *iovec, int nr_req, int write, int flags)
+	endpoint_t endpt, iovec_t *iovec, int nr_req, int write, int flags)
 {
 	/* Perform an I/O transfer on a port.
 	 */
@@ -1173,14 +1185,14 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 	vir_bytes size, lead;
 	unsigned int count, nr_prds;
 	u64_t start_lba;
-	int r, cmd;
+	int r, cmd, need_flush;
 
 	/* Get the total request size from the I/O vector. */
 	if ((r = sum_iovec(ps, endpt, iovec, nr_req, &size)) != OK)
 		return r;
 
-	dprintf(V_REQ, ("%s: %s for %lu bytes at pos %llx\n",
-		ahci_portname(ps), write ? "write" : "read", size, pos));
+	dprintf(V_REQ, ("%s: %s for %zu bytes at pos %" PRIx64 "\n",
+		ahci_portname(ps), write ? "write" : "read", (size_t)size, (uint64_t)pos));
 
 	assert(ps->state == STATE_GOOD_DEV);
 	assert(ps->flags & FLAG_HAS_MEDIUM);
@@ -1227,6 +1239,15 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 		return EINVAL;
 	}
 
+	/* ATA identification requires cache-flush support even when the
+	 * device has no write-cache capability. If that invariant is absent,
+	 * refuse a non-FUA forced write before issuing any command.
+	 */
+	need_flush = write && (flags & BDEV_FORCEWRITE) &&
+	    !(ps->flags & (FLAG_ATAPI | FLAG_HAS_FUA));
+	if (need_flush && !(ps->flags & FLAG_HAS_FLUSH))
+		return EINVAL;
+
 	/* Create a vector of physical addresses and sizes for the transfer. */
 	nr_prds = r = setup_prdt(ps, endpt, iovec, nr_req, size, lead, write,
 		prdt);
@@ -1244,6 +1265,20 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 			!!(flags & BDEV_FORCEWRITE), prdt, nr_prds);
 
 	if (r != OK) return r;
+
+	/* A forced ATA write is not complete until it reaches the medium.
+	 * Native FUA commands already provide this guarantee. Otherwise
+	 * issue the mandatory ATA cache flush after a successful transfer.
+	 * libblockdriver_mt holds its exclusive barrier for forced writes,
+	 * including this follow-up command, so no NCQ tags remain pending.
+	 */
+	if (need_flush) {
+		if (ps->state != STATE_GOOD_DEV || (ps->flags & FLAG_BARRIER))
+			return EIO;
+		assert(ps->pend_mask == 0);
+		if ((r = gen_flush_wcache(ps)) != OK)
+			return r;
+	}
 
 	return size;
 }
@@ -1485,9 +1520,9 @@ static void port_id_check(struct port_state *ps, int success)
 		}
 
 		if (ps->flags & FLAG_HAS_MEDIUM)
-			printf(", %u byte sectors, %llu MB size",
+			printf(", %u byte sectors, %" PRIu64 " MB size",
 				ps->sector_size,
-				ps->lba_count * ps->sector_size / (1024*1024));
+				((uint64_t)ps->lba_count * ps->sector_size / (1024*1024)));
 
 		printf("\n");
 	}
@@ -1993,26 +2028,30 @@ static void port_alloc(struct port_state *ps)
 	ps->mem_base = alloc_contig(ps->mem_size, AC_ALIGN4K, &ps->mem_phys);
 	if (ps->mem_base == NULL)
 		panic("unable to allocate port memory");
-	if (!ahci_dma_range(ps->mem_phys, ps->mem_size, UINT32_MAX))
-		panic("port memory outside 32-bit DMA aperture");
+	if (!ahci_dma_aligned(ps->mem_phys, ps->mem_size, UINT32_MAX, 4096))
+		panic("invalid port memory range or alignment");
 	memset(ps->mem_base, 0, ps->mem_size);
 
 	ps->cl_base = (u32_t *) ps->mem_base;
 	ps->cl_phys = ps->mem_phys;
-	assert(ps->cl_phys % AHCI_CL_SIZE == 0);
+	if (ps->cl_phys % AHCI_CL_SIZE != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	ps->fis_base = (u32_t *) (ps->mem_base + fis_off);
 	ps->fis_phys = ps->mem_phys + fis_off;
-	assert(ps->fis_phys % AHCI_FIS_SIZE == 0);
+	if (ps->fis_phys % AHCI_FIS_SIZE != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	ps->tmp_base = (u8_t *) (ps->mem_base + tmp_off);
 	ps->tmp_phys = ps->mem_phys + tmp_off;
-	assert(ps->tmp_phys % AHCI_TMP_ALIGN == 0);
+	if (ps->tmp_phys % AHCI_TMP_ALIGN != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	for (i = 0; i < NR_CMDS; i++) {
 		ps->ct_base[i] = ps->mem_base + ct_offs[i];
 		ps->ct_phys[i] = ps->mem_phys + ct_offs[i];
-		assert(ps->ct_phys[i] % AHCI_CT_ALIGN == 0);
+		if (ps->ct_phys[i] % AHCI_CT_ALIGN != 0)
+			panic("invalid AHCI DMA buffer alignment");
 	}
 
 	/* No BAR/ring publication is allowed while either engine is active.
@@ -2092,6 +2131,7 @@ static void port_prepare(struct port_state *ps)
 	ps->flags = FLAG_BUSY;
 	ps->sector_size = 0;
 	ps->open_count = 0;
+	ps->final_flush_pending = 0;
 	ps->pend_mask = 0;
 	for (i = 0; i < NR_CMDS; i++)
 		init_timer(&ps->cmd_info[i].timer);
@@ -2159,7 +2199,11 @@ static int ahci_probe(int skip)
 			return -1;
 	}
 
+	/* The PCI service still owns admission and reservation. Independently
+	 * confirm this is the configured AHCI class before touching any BAR. */
 	pci_reserve(devind);
+	if (!ahci_pci_class_valid(pci_attr_r32(devind, PCI_REV)))
+		return -1;
 
 	return devind;
 }
@@ -2222,7 +2266,7 @@ static void ahci_init(int devind)
 	if ((r = pci_get_bar(devind, PCI_BAR_6, &base, &size, &ioflag)) != OK)
 		panic("unable to retrieve BAR: %d", r);
 
-	if (ioflag || !ahci_dma_range(base, size, UINT32_MAX))
+	if (ioflag || !ahci_dma_aligned(base, size, UINT32_MAX, sizeof(u32_t)))
 		panic("invalid AHCI memory BAR");
 
 	/* There must be at least one port, and at most NR_PORTS ports. Limit
@@ -2242,20 +2286,10 @@ static void ahci_init(int devind)
 		panic("unable to disable AHCI bus mastering before setup");
 
 	/* Map the register area into local memory. */
-	hba_state.base = (u32_t *) vm_map_phys(SELF, (void *) base, size);
+	hba_state.base = (u32_t *) vm_map_phys(SELF, (void *)(uintptr_t)base, size);
 	hba_state.size = size;
 	if (hba_state.base == MAP_FAILED)
 		panic("unable to map HBA memory");
-
-	/* Retrieve, allocate and enable the controller's IRQ. */
-	hba_state.irq = pci_attr_r8(devind, PCI_ILR);
-	hba_state.hook_id = 0;
-
-	if ((r = sys_irqsetpolicy(hba_state.irq, 0, &hba_state.hook_id)) != OK)
-		panic("unable to register IRQ: %d", r);
-
-	if ((r = sys_irqenable(&hba_state.hook_id)) != OK)
-		panic("unable to enable IRQ: %d", r);
 
 	/* Reset the HBA. */
 	if (ahci_reset() != OK)
@@ -2270,6 +2304,14 @@ static void ahci_init(int devind)
 	if (ghc == UINT32_MAX || !(ghc & AHCI_HBA_GHC_AE) ||
 	    (ghc & (AHCI_HBA_GHC_IE | AHCI_HBA_GHC_HR)))
 		panic("AHCI setup control readback failed");
+
+	/* Validate the existing route before allocation. The actual kernel
+	 * policy is registered later: registration itself may unmask the IRQ. */
+	hba_state.irq = pci_attr_r8(devind, PCI_ILR);
+	if (hba_state.irq == 0xff)
+		panic("AHCI has no routed PCI interrupt");
+	hba_state.hook_id = 0;
+	hba_state.irq_registered = 0;
 
 	/* Limit the maximum number of commands to the controller's value. */
 	/* Note that we currently use only one command anyway. */
@@ -2300,6 +2342,11 @@ static void ahci_init(int devind)
 	if (!ahci_port_mask_valid(mask, hba_state.nr_ports))
 		panic("AHCI implemented ports exceed mapped register window");
 
+	/* Resolve a unique device-to-port map before allocating or exposing
+	 * DMA buffers. Never substitute a different disk for bad settings. */
+	if ((r = ahci_set_mapping(mask)) != OK)
+		panic("AHCI invalid port mapping: %d", r);
+
 	/* Preflight all implemented command/FIS engines before publishing
 	 * any DMA addresses; HR readback alone is not proof of halt.
 	 */
@@ -2316,7 +2363,6 @@ static void ahci_init(int devind)
 	}
 
 	for (port = 0; port < hba_state.nr_ports; port++) {
-		port_state[port].device = NO_DEVICE;
 		port_state[port].state = STATE_NO_PORT;
 
 		if (mask & (ahci_bit(port)))
@@ -2331,6 +2377,15 @@ static void ahci_init(int devind)
 	for (port = 0; port < hba_state.nr_ports; port++)
 		if ((mask & ahci_bit(port)) && port_activate(&port_state[port]) != OK)
 			goto failed;
+
+	/* IRQ_SETPOLICY installs and may unmask the hardware line. Register
+	 * only now, with resources prepared and HBA interrupts still masked.
+	 * On failure retain backing and use the same containment path. */
+	if ((r = sys_irqsetpolicy(hba_state.irq, 0, &hba_state.hook_id)) != OK)
+		goto failed;
+	hba_state.irq_registered = 1;
+	if ((r = sys_irqenable(&hba_state.hook_id)) != OK)
+		goto failed;
 
 	/* Connection events can now be delivered, including ones latched
 	 * during link reset. Do not clear the pending status here.
@@ -2387,6 +2442,15 @@ static int ahci_stop(void)
 		printf("AHCI: shutdown halt unconfirmed; keep DMA allocations\n");
 		return EIO;
 	}
+	/* Withdraw delivery before freeing buffers or unmapping registers.
+	 * If withdrawal is not confirmed, retain the resources. */
+	if (hba_state.irq_registered) {
+		if ((r = sys_irqrmpolicy(&hba_state.hook_id)) != OK) {
+			printf("AHCI: IRQ withdrawal unconfirmed (%d); keep allocations\n", r);
+			return EIO;
+		}
+		hba_state.irq_registered = 0;
+	}
 	for (port = 0; port < hba_state.nr_ports; port++) {
 		ps = &port_state[port];
 		if (ps->state != STATE_NO_PORT)
@@ -2397,8 +2461,6 @@ static int ahci_stop(void)
 			hba_state.size)) != OK)
 		panic("unable to unmap HBA memory: %d", r);
 
-	if ((r = sys_irqrmpolicy(&hba_state.hook_id)) != OK)
-		panic("unable to deregister IRQ: %d", r);
 	return OK;
 }
 
@@ -2424,6 +2486,10 @@ static void ahci_intr(unsigned int UNUSED(mask))
 	struct port_state *ps;
 	u32_t mask;
 	int r, port;
+
+	/* An already queued notification after policy withdrawal is inert. */
+	if (!hba_state.irq_registered)
+		return;
 
 	/* Handle an interrupt for each port that has the interrupt bit set. */
 	mask = hba_read(AHCI_HBA_IS);
@@ -2490,54 +2556,71 @@ static void ahci_get_params(void)
 /*===========================================================================*
  *				ahci_set_mapping			     *
  *===========================================================================*/
-static void ahci_set_mapping(void)
+static int ahci_set_mapping(u32_t mask)
 {
-	/* Construct a mapping from device nodes to port numbers.
-	 */
-	char key[16], val[32], *p;
-	unsigned int port;
-	int i, j;
+	/* A worker/device number must identify exactly one implemented port,
+	 * and each mapped port must have exactly one reverse device number.
+	 * Stage the full map before updating either direction. */
+	char key[16], val[128], *p, *end;
+	int map[MAX_DRIVES];
+	u32_t used = 0;
+	unsigned long port;
+	int i, j, r;
 
-	/* Start off with a mapping that includes implemented ports only, in
-	 * order. We choose this mapping over an identity mapping to maximize
-	 * the chance that the user will be able to access the first MAX_DRIVES
-	 * devices. Note that we can only do this after initializing the HBA.
-	 */
-	for (i = j = 0; i < NR_PORTS && j < MAX_DRIVES; i++)
-		if (port_state[i].state != STATE_NO_PORT)
-			ahci_map[j++] = i;
+	r = snprintf(key, sizeof(key), "ahci%d_map", ahci_instance);
+	if (r < 0 || (size_t)r >= sizeof(key))
+		return EINVAL;
+	r = env_get_param(key, val, sizeof(val));
+	for (i = 0; i < MAX_DRIVES; i++)
+		map[i] = NO_PORT;
 
-	for ( ; j < MAX_DRIVES; j++)
-		ahci_map[j] = NO_PORT;
-
-	/* See if the user specified a custom mapping. Unlike all other
-	 * configuration options, this is a per-instance setting.
-	 */
-	strlcpy(key, "ahci0_map", sizeof(key));
-	key[4] += ahci_instance;
-
-	if (env_get_param(key, val, sizeof(val)) == OK) {
-		/* Parse the mapping, which is assumed to be a comma-separated
-		 * list of zero-based port numbers.
-		 */
+	if (r == ESRCH) {
+		/* No override: include implemented ports in ascending order. */
+		for (i = j = 0; i < NR_PORTS && j < MAX_DRIVES; i++)
+			if (mask & ahci_bit(i))
+				map[j++] = i;
+	} else if (r == OK) {
 		p = val;
-
-		for (i = 0; i < MAX_DRIVES; i++) {
-			if (*p) {
-				port = (unsigned int) strtoul(p, &p, 0);
-
-				if (*p) p++;
-
-				ahci_map[i] = port % NR_PORTS;
-			}
-			else ahci_map[i] = NO_PORT;
+		/* An explicit empty list leaves every device unassigned. */
+		while (isspace((unsigned char)*p))
+			p++;
+		for (i = 0; *p; i++) {
+			if (i >= MAX_DRIVES || !isdigit((unsigned char)*p))
+				return EINVAL;
+			errno = 0;
+			port = strtoul(p, &end, 0);
+			if (errno || end == p || port >= NR_PORTS ||
+			    !(mask & ahci_bit((unsigned)port)) ||
+			    (used & ahci_bit((unsigned)port)))
+				return EINVAL;
+			map[i] = (int)port;
+			used |= ahci_bit((unsigned)port);
+			p = end;
+			while (isspace((unsigned char)*p))
+				p++;
+			if (!*p)
+				break;
+			if (*p++ != ',')
+				return EINVAL;
+			while (isspace((unsigned char)*p))
+				p++;
+			if (!*p)
+				return EINVAL;
 		}
+	} else {
+		/* Missing and unreadable/truncated settings are not equivalent. */
+		return r;
 	}
 
-	/* Create a reverse mapping. */
-	for (i = 0; i < MAX_DRIVES; i++)
-		if ((j = ahci_map[i]) != NO_PORT)
-			port_state[j].device = i;
+	for (i = 0; i < NR_PORTS; i++)
+		port_state[i].device = NO_DEVICE;
+	for (i = 0; i < MAX_DRIVES; i++) {
+		ahci_map[i] = map[i];
+		if (map[i] != NO_PORT)
+			port_state[map[i]].device = i;
+	}
+
+	return OK;
 }
 
 /*===========================================================================*
@@ -2560,9 +2643,6 @@ static int sef_cb_init_fresh(int type, sef_init_info_t *UNUSED(info))
 
 	/* Initialize the device we found. */
 	ahci_init(devind);
-
-	/* Create a mapping from device nodes to port numbers. */
-	ahci_set_mapping();
 
 	/* Announce that we are up. */
 	blockdriver_announce(type);
@@ -2703,9 +2783,14 @@ static int ahci_open(devminor_t minor, int access)
 	/* Open a device.
 	 */
 	struct port_state *ps;
+	struct device *dv;
 	int r;
 
+	if (ahci_exiting || ahci_shutdown_started)
+		return ENXIO;
 	ps = ahci_get_port(minor);
+	if (ps->final_flush_pending)
+		return EIO;
 
 	/* Only one open request can be processed at a time, due to the fact
 	 * that it is an exclusive operation. The thread that handles this call
@@ -2756,8 +2841,6 @@ static int ahci_open(devminor_t minor, int access)
 
 		partition(&ahci_dtab, ps->device * DEV_PER_DRIVE, P_PRIMARY,
 			!!(ps->flags & FLAG_ATAPI));
-
-		blockdriver_mt_set_workers(ps->device, ps->queue_depth);
 	}
 	else {
 		/* If the barrier flag is set, deny new open requests until the
@@ -2767,6 +2850,17 @@ static int ahci_open(devminor_t minor, int access)
 			return ENXIO;
 	}
 
+	/* The first open has populated partition geometry. Absent partitions
+	 * and out-of-device extents are not openable, even on a good disk. */
+	dv = ahci_part(minor);
+	if (dv == NULL || dv->dv_size == 0 ||
+	    !ahci_capacity_valid(ps->lba_count, ps->sector_size, 2, MAX_TRANSFER) ||
+	    !ahci_partition_valid(ps->lba_count * ps->sector_size,
+	        dv->dv_base, dv->dv_size))
+		return ENXIO;
+
+	if (ps->open_count == 0)
+		blockdriver_mt_set_workers(ps->device, ps->queue_depth);
 	ps->open_count++;
 
 	return OK;
@@ -2780,11 +2874,12 @@ static int ahci_close(devminor_t minor)
 	/* Close a device.
 	 */
 	struct port_state *ps;
-	int port;
+	int port, r;
 
 	ps = ahci_get_port(minor);
 
-	/* Decrease the open count. */
+	/* Do not consume the final open while a fallible flush is pending.
+	 * libbdev removes its open registration only after an OK reply. */
 	if (ps->open_count <= 0) {
 		dprintf(V_ERR, ("%s: closing already-closed port\n",
 			ahci_portname(ps)));
@@ -2792,39 +2887,46 @@ static int ahci_close(devminor_t minor)
 		return EINVAL;
 	}
 
-	ps->open_count--;
-
-	if (ps->open_count > 0)
+	if (ps->open_count > 1) {
+		ps->open_count--;
 		return OK;
+	}
 
-	/* The device is now fully closed. That also means that the threads for
-	 * this device are not needed anymore, so we reduce the count to one.
-	 */
-	blockdriver_mt_set_workers(ps->device, 1);
-
-	if (ps->state == STATE_GOOD_DEV && !(ps->flags & FLAG_BARRIER)) {
+	if (ps->state == STATE_GOOD_DEV && !(ps->flags & FLAG_BARRIER) &&
+	    (ps->flags & FLAG_HAS_FLUSH)) {
 		dprintf(V_INFO, ("%s: flushing write cache\n",
 			ahci_portname(ps)));
 
-		(void) gen_flush_wcache(ps);
+		ps->final_flush_pending = 1;
+		if ((r = gen_flush_wcache(ps)) != OK)
+			return r;
+		ps->final_flush_pending = 0;
+	} else if (ps->final_flush_pending) {
+		/* A removed/failed device is not confirmation of a previously
+		 * failed flush, and a new medium must not satisfy the retry. */
+		return EIO;
 	}
 
-	/* If the entire driver has been told to terminate, check whether all
-	 * devices are now closed. If so, tell libblockdriver to quit after
-	 * replying to the close request.
-	 */
+	/* On termination, verify controller quiescence before acknowledging
+	 * the last close. A failed stop retains DMA ownership and the open
+	 * reference, so a retry can finish shutdown without a false success. */
 	if (ahci_exiting) {
 		for (port = 0; port < hba_state.nr_ports; port++)
-			if (port_state[port].open_count > 0)
+			if (&port_state[port] != ps && port_state[port].open_count > 0)
 				break;
 
 		if (port == hba_state.nr_ports) {
 			if (ahci_stop() != OK)
 				return EIO;
+			ps->open_count--;
+			blockdriver_mt_set_workers(ps->device, 1);
 			blockdriver_mt_terminate();
+			return OK;
 		}
 	}
 
+	ps->open_count--;
+	blockdriver_mt_set_workers(ps->device, 1);
 	return OK;
 }
 
@@ -2867,7 +2969,7 @@ static ssize_t ahci_transfer(devminor_t minor, int do_write, u64_t position,
 	pos = dv->dv_base + position;
 	eof = dv->dv_base + dv->dv_size;
 
-	return port_transfer(ps, pos, eof, endpt, (iovec_s_t *) iovec, count,
+	return port_transfer(ps, pos, eof, endpt, iovec, count,
 		do_write, flags);
 }
 
@@ -2967,6 +3069,8 @@ static struct port_state *ahci_get_port(devminor_t minor)
 /*===========================================================================*
  *				main					     *
  *===========================================================================*/
+int main(int argc, char **argv);
+
 int main(int argc, char **argv)
 {
 	/* Driver task.

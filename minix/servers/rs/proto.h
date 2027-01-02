@@ -6,6 +6,22 @@ struct rprocupd;
 struct rs_edit_input;
 
 /* exec.c */
+#if defined(__x86_64__) && defined(__LP64__)
+/* Private RS allocation, owned by a single service creation attempt. */
+struct rs_exec_frame {
+    char *bytes;
+    size_t len;
+    vir_bytes ps_str;
+};
+int rs_native_prepare_exec(char *exec, size_t exec_len, char **argv,
+    char **envp, struct rs_exec_frame *frame);
+void rs_native_release_frame(struct rs_exec_frame *frame);
+int rs_native_preflight_service(uid_t uid, gid_t gid);
+int rs_native_stage_service(char *exec, size_t exec_len,
+    const struct rs_exec_frame *frame, uid_t uid, gid_t gid);
+int rs_native_exec_prepared(int proc_e, char *exec, size_t exec_len,
+    char *progname, const struct rs_exec_frame *frame);
+#endif
 int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 	char *argv[], char **env);
 
@@ -59,7 +75,7 @@ void cleanup_service_debug(char *file, int line,
 	detach_service_debug(__FILE__, __LINE__, rp)
 void detach_service_debug(char *file, int line,
 	struct rproc *rp);
-int create_service(struct rproc *rp);
+int create_service(struct rproc *rp, int publish_pending);
 int clone_service(struct rproc *rp, int instance_flag, int init_flags);
 int publish_service(struct rproc *rp);
 int unpublish_service(struct rproc *rp);

@@ -91,6 +91,8 @@ static int is_first_time(void)
 /*===========================================================================*
  *				main					     *
  *===========================================================================*/
+int main(void);
+
 int main(void)
 {
   message msg;
@@ -123,14 +125,26 @@ int main(void)
   	if ((r=sef_receive_status(ANY, &msg, &rcv_sts)) != OK)
 		panic("sef_receive_status() error: %d", r);
 
+#if defined(__x86_64__) && defined(__LP64__)
+	/* A subsequent VM event is a safe time to reap finalized exec
+	 * predecessors; the exact active-root check confirms completion. */
+	pt_reap_native_exec();
+#endif
+
 	if (is_ipc_notify(rcv_sts)) {
 		/* Unexpected ipc_notify(). */
 		printf("VM: ignoring ipc_notify() from %d\n", msg.m_source);
 		continue;
 	}
 	who_e = msg.m_source;
-	if(vm_isokendpt(who_e, &caller_slot) != OK)
+	if(vm_isokendpt(who_e, &caller_slot) != OK) {
+		/* A delivered kernel fault may outlive its original endpoint.
+		 * Never interpret the recycled slot as a new requester. */
+		if (msg.m_type==VM_PAGEFAULT &&
+		    IPC_STATUS_FLAGS_TEST(rcv_sts, IPC_FLG_MSG_FROM_KERNEL))
+			continue;
 		panic("invalid caller %d", who_e);
+	}
 
 	/* We depend on this being false for the initialized value. */
 	assert(!IS_VFS_FS_TRANSID(transid));
@@ -155,6 +169,7 @@ int main(void)
 		if (!IPC_STATUS_FLAGS_TEST(rcv_sts, IPC_FLG_MSG_FROM_KERNEL)) {
 			printf("VM: process %d faked VM_PAGEFAULT "
 					"message!\n", msg.m_source);
+			continue; /* only the kernel may publish a fault */
 		}
 		do_pagefaults(&msg);
 		/*
@@ -304,20 +319,21 @@ static int vm_start_boot_service(struct vmproc *vmp)
 	r = pt_prepare_service(vmp, pages, PT64_SERVICE_BIND_PAGES, &service);
 	if (r != OK) return r;
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_record_boot_regions(vmp))!=OK)
+	int track_regions = vmp->vm_slot==INIT_PROC_NR || vmp->vm_slot==RS_PROC_NR;
+	if (track_regions && (r=pt_record_boot_regions(vmp))!=OK)
 		return r;
 #endif
 	r = pt_bind_boot(vmp, pages, &service);
 	if (r != OK) {
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-		if (vmp->vm_slot==INIT_PROC_NR) map_boot_regions_clear(vmp);
+		if (track_regions) map_boot_regions_clear(vmp);
 #endif
 		return r;
 	}
 	r = sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
 	if (r != OK) return r;
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_verify_boot_regions(vmp))!=OK)
+	if (track_regions && (r=pt_verify_boot_regions(vmp))!=OK)
 		return r;
 #endif
 	/* Validate the real kernel root before the initial service can be

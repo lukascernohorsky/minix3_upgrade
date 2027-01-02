@@ -1,6 +1,7 @@
 #include "native_efi_finish.h"
+#include "native_efi_acpi.h"
 #ifdef MINIX_LOADER_DIAGNOSTICS
-#include "serial.h"
+#include "native_boot_serial.h"
 #define CHECK_STAGE(s) serial_write("NATIVE: " s "\r\n")
 #else
 #define CHECK_STAGE(s) ((void)0)
@@ -62,6 +63,27 @@ EFI_STATUS amd64_native_efi_finish(EFI_HANDLE image,EFI_BOOT_SERVICES *bs,
             if (attempt) stop();
             return EFI_LOAD_ERROR;
         }
+        if (handoff->inventory.acpi_region_count)
+            CHECK_STAGE("ACPI MEMORY INVENTORY PRESENT");
+        else
+            CHECK_STAGE("ACPI MEMORY INVENTORY EMPTY");
+        int root_verified;
+        unsigned catalog;
+        int catalog_verified = efi_acpi_catalog_valid(&handoff->inventory,
+            in->acpi_rsdp_candidate,in->acpi_generation,&root_verified,&catalog);
+        if (root_verified)
+            CHECK_STAGE("ACPI ROOT TABLE VERIFIED");
+        else
+            CHECK_STAGE("ACPI ROOT TABLE UNAVAILABLE");
+        if (catalog_verified) {
+            CHECK_STAGE("ACPI CHILD CATALOG VERIFIED");
+            CHECK_STAGE("ACPI RESOURCE TABLE LAYOUT VERIFIED");
+            if (catalog & EFI_ACPI_CATALOG_MCFG)
+                CHECK_STAGE("ACPI MCFG PRESENT");
+            else
+                CHECK_STAGE("ACPI MCFG ABSENT");
+        } else
+            CHECK_STAGE("ACPI CHILD CATALOG UNAVAILABLE");
         CHECK_STAGE("ROOT READY");
         status=bs->ExitBootServices(image,key);
         if (status==EFI_SUCCESS) {

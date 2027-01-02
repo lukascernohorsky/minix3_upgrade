@@ -19,7 +19,7 @@ int fs_rename(ino_t old_dir_nr, char *old_name, ino_t new_dir_nr,
 int fs_unlink(ino_t dir_nr, char *name, int call);
 
 /* misc.c */
-void fs_sync(void);
+int fs_sync(void);
 
 /* mount.c */
 int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,

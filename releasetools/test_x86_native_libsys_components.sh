@@ -35,7 +35,7 @@ for bits in 32 64; do
     x86_archive_model
     case "$bits" in
       32) machine=i386; arch=i386; expected=135; expected_positive=135; machdesc='Intel 80386';;
-      64) machine=amd64; arch=x86_64; expected=122; expected_positive=122; machdesc='Advanced Micro Devices X86-64';;
+      64) machine=amd64; arch=x86_64; expected=123; expected_positive=123; machdesc='Advanced Micro Devices X86-64';;
     esac
     inc="$headers/ELF$bits"
     MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$dir" \

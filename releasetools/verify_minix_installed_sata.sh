@@ -2,10 +2,14 @@
 # Independent host evidence for the clean 4 GiB setup -E CI installation.
 # No mounting, host device access or inference of successful guest boot.
 set -eu
+arch=i386
 case $# in
 2) image=$1; source=$2; mode=esp;;
 3) [ "$1" = --iso ] || exit 2; image=$2; source=$3; mode=iso;;
-*) echo "usage: $0 [--iso] INSTALLED_SATA_IMAGE EXPECTED_ESP_OR_RELEASE_ISO" >&2; exit 2;;
+5) [ "$1" = --iso ] && [ "$2" = --arch ] || exit 2
+   case "$3" in i386|amd64) arch=$3;; *) exit 2;; esac
+   image=$4; source=$5; mode=iso;;
+*) echo "usage: $0 [--iso [--arch i386|amd64]] INSTALLED_SATA_IMAGE EXPECTED_ESP_OR_RELEASE_ISO" >&2; exit 2;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 regular() { [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ]; }
@@ -124,7 +128,7 @@ expected=$source
 if [ "$mode" = iso ]; then
     # Same exact Rock Ridge path as build_minix_uefi_iso.sh and setup -E.
     "${XORRISO:-xorriso}" -abort_on FAILURE -osirrox on -indev "$source" \
-        -extract /usr/i386/binary/uefi-esp.img "$work/expected.img" >/dev/null ||
+        -extract "/usr/$arch/binary/uefi-esp.img" "$work/expected.img" >/dev/null ||
         fail 'Cannot extract installed ESP payload from current release ISO'
     expected=$work/expected.img
 fi

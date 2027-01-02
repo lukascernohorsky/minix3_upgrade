@@ -5,11 +5,12 @@
 #include <minix/boot_params.h>
 
 #define AMD64_NATIVE_HANDOFF_MAGIC UINT64_C(0x4d494e4958363448)
-#define AMD64_NATIVE_HANDOFF_VERSION 1u
+#define AMD64_NATIVE_HANDOFF_VERSION 2u
 #define AMD64_NATIVE_STATE_WINDOW (4u*1024u*1024u)
-/* Bounded 20 MiB pool for the twelve images, including the installed
- * RS binaries in MEMORY. Keep the aggregate and per-image preflights. */
-#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 5120u
+/* Bounded 21 MiB pool for the twelve images, including installed RS
+ * binaries in MEMORY and the bounded VM exec retirement journal.
+ * CI148 IPC120 measured 5152 pages; keep aggregate and per-image checks. */
+#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 5376u
 #define AMD64_NATIVE_SERVICE_TABLE_PAGES 32u
 #define AMD64_NATIVE_SERVICE_BASE UINT64_C(0xffff920000000000)
 /* Private native loader-to-kernel ABI, not firmware or Multiboot wire data.

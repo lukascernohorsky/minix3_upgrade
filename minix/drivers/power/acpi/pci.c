@@ -271,7 +271,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 	    &entry) == PCI_PRT_ENTRY) {
 		ACPI_HANDLE src_handle;
 		char *source = (char *)routes.Pointer + entry.source_offset;
-		struct irq_resource ires = { 0 };
+		struct irq_resource ires = { .wanted = 0 };
 		bool recorded = false;
 
 		if (!pci_prt_device(entry.address, &dev) ||

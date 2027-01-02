@@ -61,8 +61,9 @@ typedef uint32_t u32_t;
 typedef long clock_t;
 struct k_randomness_bin { int r_size; };
 struct k_randomness { struct k_randomness_bin bin[RANDOM_SOURCES]; };
-static int seeded, batches, bins, updates, alarm_period, timing;
+static int seeded, batches, bins, updates, alarm_period, timing, hardware;
 static int random_isseeded(void) { return seeded; }
+static void random_refresh_entropy(void) { ++hardware; }
 static int sys_getrandomness(struct k_randomness *batch) {
     ++batches; batch->bin[0].r_size=3; return OK;
 }
@@ -83,9 +84,9 @@ static int sys_setalarm(int period,int abs) {
 periodic_tests=r'''
 int main(void) {
     r_random(0);
-    assert(batches==1 && bins==0 && updates==3 && timing==1 && alarm_period==1);
+    assert(batches==1 && bins==0 && updates==3 && timing==1 && hardware==1 && alarm_period==1);
     seeded=1; r_random(0);
-    assert(batches==1 && bins==1 && updates==67 && timing==2 && alarm_period==500);
+    assert(batches==1 && bins==1 && updates==67 && timing==2 && hardware==2 && alarm_period==500);
     puts("Random: fast unseeded partial collection, seeded periodic collection: OK");
 }
 '''

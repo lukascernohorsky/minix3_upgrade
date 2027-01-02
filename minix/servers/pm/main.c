@@ -299,16 +299,10 @@ handle_vfs_reply(void)
   endpoint_t proc_e;
   int r, proc_n, new_parent;
 
-  /* VFS_PM_REBOOT is the only request not associated with a process.
-   * Handle its reply first.
-   */
-  if (call_nr == VFS_PM_REBOOT_REPLY) {
-	/* Ask the kernel to abort. All system services, including
-	 * the PM, will get a HARD_STOP notification. Await the
-	 * notification in the main loop.
-	 */
-	sys_abort(abort_flag);
-
+  /* Reboot replies belong to a two-phase shutdown transaction. */
+  if (call_nr == VFS_PM_REBOOT_PREPARE_REPLY ||
+      call_nr == VFS_PM_REBOOT_REPLY) {
+	pm_reboot_reply(call_nr, m_in.VFS_PM_ENDPT, m_in.VFS_PM_STATUS);
 	return;
   }
 
@@ -348,6 +342,9 @@ handle_vfs_reply(void)
 	break;
 
   case VFS_PM_EXEC_REPLY:
+#if defined(__x86_64__) && defined(__LP64__)
+	pm_native_exec_result(rmp,m_in.VFS_PM_STATUS);
+#endif
 	exec_restart(rmp, m_in.VFS_PM_STATUS, (vir_bytes)m_in.VFS_PM_PC,
 		(vir_bytes)m_in.VFS_PM_NEWSP,
 		(vir_bytes)m_in.VFS_PM_NEWPS_STR);

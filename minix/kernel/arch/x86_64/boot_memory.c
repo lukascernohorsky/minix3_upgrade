@@ -70,6 +70,27 @@ amd64_boot_memory_plan(const struct amd64_bootstrap_inventory *inventory,
         (physical_limit & (PAGE - 1)) || !inventory->region_count ||
         inventory->region_count > AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS)
         return -1;
+    if (inventory->acpi_region_count > AMD64_BOOTSTRAP_MAX_ACPI_REGIONS)
+        return -1;
+    for (size_t i = 0; i < inventory->acpi_region_count; ++i) {
+        const struct amd64_bootstrap_acpi_region *a = &inventory->acpi_regions[i];
+        if (a->base >= a->end || a->end > physical_limit ||
+            ((a->base | a->end) & (PAGE - 1)) ||
+            (a->type != AMD64_EFI_ACPI_RECLAIM_MEMORY &&
+             a->type != AMD64_EFI_ACPI_MEMORY_NVS) ||
+            (i && inventory->acpi_regions[i - 1].end > a->base))
+            return -1;
+        for (size_t j = 0; j < inventory->region_count; ++j)
+            if (a->base < inventory->regions[j].end &&
+                inventory->regions[j].base < a->end)
+                return -1;
+        for (size_t j = 0; j < reserved_count; ++j)
+            if (a->base < reserved[j].end && reserved[j].base < a->end)
+                return -1;
+        for (size_t j = 0; j < module_count; ++j)
+            if (a->base < modules[j].mod_end && modules[j].mod_start < a->end)
+                return -1;
+    }
     if (insert_reservation(blocked, &n, 0, PAGE, physical_limit))
         return -1;
     for (size_t i = 0; i < reserved_count; ++i)

@@ -15,11 +15,17 @@ static struct kbdout {
 	int offset;
 	int avail;
 	int expect_ack;
+	unsigned char inflight;
+	unsigned int retries;
+	int resend_pending;
+	int leds_disabled;
 } kbdout;
 
 static int kbd_watchdog_set = 0;
 static int kbd_alive = 1;
 static minix_timer_t tmr_kbd_wd;
+static minix_timer_t tmr_input;
+static int input_timer_set;
 
 static int irq_hook_id = -1;
 static int aux_irq_hook_id = -1;
@@ -39,6 +45,7 @@ static void pckbd_intr(unsigned int);
 static void pckbd_alarm(clock_t);
 static void kbd_send(void);
 static void kbd_watchdog(int);
+static void pckbd_drain_timer(int);
 
 static struct inputdriver pckbd_tab = {
 	.idr_leds	= pckbd_leds,
@@ -60,8 +67,8 @@ kbd_watchdog_arm(void)
 }
 
 /*
- * Retry queued writes on a quiet controller, but never resend an in-flight
- * byte without an ACK. Recovery/reset of an unresponsive device is not
+ * Retry queued writes on a quiet controller, but never blindly resend an
+ * in-flight byte without an explicit RESEND. Device recovery/reset is not
  * implemented; retain the transaction and report a stalled keyboard.
  */
 static void
@@ -75,7 +82,7 @@ kbd_watchdog(int arg __unused)
 		printf("PCKBD: watchdog should reset keyboard\n");
 	kbd_alive = 0;
 
-	if (!kbdout.expect_ack)
+	if (!kbdout.expect_ack || kbdout.resend_pending)
 		kbd_send();
 	kbd_watchdog_arm();
 }
@@ -87,12 +94,13 @@ static void
 kbd_send(void)
 {
 	u32_t sb;
+	unsigned char byte;
 	int r;
 
-	if (!kbdout.avail && !kbdout.expect_ack)
+	if (kbdout.leds_disabled || (!kbdout.avail && !kbdout.expect_ack))
 		return;
 	kbd_watchdog_arm();
-	if (kbdout.expect_ack)
+	if (kbdout.expect_ack && !kbdout.resend_pending)
 		return;
 
 	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
@@ -115,12 +123,20 @@ kbd_send(void)
 	}
 
 	/* Okay, buffer is really empty */
-	if ((r = sys_outb(KEYBD, kbdout.buf[kbdout.offset])) != OK) {
+	byte = kbdout.resend_pending ? kbdout.inflight : kbdout.buf[kbdout.offset];
+	if ((r = sys_outb(KEYBD, byte)) != OK) {
 		printf("PCKBD: send sys_outb() failed: %d\n", r);
 		return;
 	}
-	kbdout.offset++;
-	kbdout.avail--;
+	if (kbdout.resend_pending) {
+		kbdout.retries++;
+		kbdout.resend_pending = 0;
+	} else {
+		kbdout.inflight = byte;
+		kbdout.retries = 0;
+		kbdout.offset++;
+		kbdout.avail--;
+	}
 	kbdout.expect_ack = 1;
 
 	kbd_alive = 1;
@@ -131,7 +147,11 @@ kbd_send(void)
 /*
  * Try to obtain input from the keyboard.
  */
-static int
+enum kbd_scan_result {
+	KBD_SCAN_EMPTY, KBD_SCAN_ERROR, KBD_SCAN_CONSUMED, KBD_SCAN_EVENT
+};
+
+static enum kbd_scan_result
 scan_keyboard(unsigned char *bp, int *isauxp)
 {
 	u32_t b, sb;
@@ -142,46 +162,52 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 		printf("PCKBD: scan sys_inb() failed (1): %d\n", r);
 		ps2_mouse_discard_partial(&aux_mouse);
 		kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_ERROR;
 	}
-	if (!(sb & KB_OUT_FULL)) {
-		if (kbdout.avail && !kbdout.expect_ack)
-			kbd_send();
-		return FALSE;
-	}
+	if (!(sb & KB_OUT_FULL))
+		return KBD_SCAN_EMPTY;
 	if ((r = sys_inb(KEYBD, &b)) != OK) {
 		printf("PCKBD: scan sys_inb() failed (2): %d\n", r);
 		if (sb & KB_AUX_BYTE)
 			ps2_mouse_discard_partial(&aux_mouse);
 		else
 			kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_ERROR;
 	}
 	kind = pckbd_classify_byte(sb, b, kbdout.expect_ack != 0);
 	if (kind == PCKBD_BYTE_BAD_AUX) {
 		ps2_mouse_discard_partial(&aux_mouse);
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (kind == PCKBD_BYTE_BAD_KEYBOARD) {
 		kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
 		kbdout.expect_ack = 0;
+		kbdout.resend_pending = 0;
+		kbdout.retries = 0;
 		kbd_alive = 1;
-		micro_delay(KBC_IN_DELAY);
-		kbd_send();
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
+	}
+	if (kind == PCKBD_BYTE_KEYBOARD_RESEND) {
+		if (kbdout.retries >= KBD_RESEND_MAX) {
+			/* Device command state is unknown; do not send another LED
+			 * transaction. Ordinary input routing continues. */
+			kbdout.leds_disabled = 1;
+			kbdout.avail = kbdout.offset = 0;
+			kbdout.expect_ack = kbdout.resend_pending = 0;
+			printf("PCKBD: LED resend limit reached; disabling LED writes\n");
+		} else {
+			kbdout.resend_pending = 1;
+		}
+		return KBD_SCAN_CONSUMED;
 	}
 	if (bp)
 		*bp = b;
 	if (isauxp)
 		*isauxp = (kind == PCKBD_BYTE_AUX);
-	if (kbdout.avail && !kbdout.expect_ack) {
-		micro_delay(KBC_IN_DELAY);
-		kbd_send();
-	}
-	return TRUE;
+	return KBD_SCAN_EVENT;
 }
 
 /*
@@ -217,16 +243,21 @@ kb_wait(void)
 static void
 set_leds(unsigned char ledmask)
 {
-	if (kbdout.avail == 0)
+	if (kbdout.leds_disabled)
+		return;
+	/* LED requests are complete desired masks, not independent events.
+	 * Keep the newest unsent mask. If LED_CODE was sent, its pending
+	 * parameter is still safe to update; a transmitted byte remains
+	 * immutable in inflight until its ACK or explicit RESEND. */
+	if (kbdout.avail != 0) {
+		kbdout.buf[kbdout.offset + kbdout.avail - 1] = ledmask;
+	} else {
 		kbdout.offset = 0;
-	/* If full, drop only the new request. An in-flight byte still owns
-	 * its ACK. */
-	if (kbdout.offset + kbdout.avail + 2 <= KBD_OUT_BUFSZ) {
-		kbdout.buf[kbdout.offset+kbdout.avail] = LED_CODE;
-		kbdout.buf[kbdout.offset+kbdout.avail+1] = ledmask;
-		kbdout.avail += 2;
+		kbdout.buf[0] = LED_CODE;
+		kbdout.buf[1] = ledmask;
+		kbdout.avail = 2;
 	}
-	if (!kbdout.expect_ack)
+	if (!kbdout.expect_ack || kbdout.resend_pending)
 		kbd_send();
 }
 
@@ -268,7 +299,7 @@ kbc_cmd1(int cmd, int data)
  * Wait at most one second for a controller reply, or return -1.
  */
 static int
-kbc_read(void)
+kbc_read_reply(int aux)
 {
 	u32_t byte, status;
 	spin_t spin;
@@ -285,14 +316,55 @@ kbc_read(void)
 				printf("PCKBD: read sys_inb() failed (2): %d\n", r);
 				return -1;
 			}
-			if (status & (KB_TIMEOUT | KB_PARITY | KB_AUX_BYTE))
-				continue; /* not a valid controller reply */
+			if ((status & (KB_TIMEOUT | KB_PARITY)) ||
+			    !!(status & KB_AUX_BYTE) != !!aux)
+				continue; /* not a valid reply from the requested source */
 			return byte;
 		}
 	}
 
 	printf("PCKBD: read timeout\n");
 	return -1;
+}
+
+static int
+kbc_read(void)
+{
+	return kbc_read_reply(FALSE);
+}
+
+/*
+ * Probe the second port while interrupts are disabled and before normal
+ * input routing starts. The first-port disable bit is not evidence of
+ * AUX capability. A controller must actually toggle its second clock
+ * and pass the auxiliary interface test, then acknowledge both commands.
+ * A missing mouse or unresponsive optional interface leaves keyboard
+ * initialization available. Runtime packets are never consumed here.
+ */
+static int
+kb_probe_aux(int ccb)
+{
+	int enabled;
+
+	if (!(ccb & KBC_CCB_AUX_DI))
+		return FALSE;
+	if (!kbc_cmd0(KBC_EN_AUX) || !kbc_cmd0(KBC_RD_RAM_CCB))
+		goto unavailable;
+	enabled = kbc_read();
+	if (enabled < 0 || (enabled & KBC_CCB_AUX_DI))
+		goto unavailable;
+	if (!kbc_cmd0(KBC_TEST_AUX) || kbc_read() != 0)
+		goto unavailable;
+	if (!kbc_cmd1(KBC_WRITE_AUX, KBC_AUX_DEFAULTS) ||
+	    kbc_read_reply(TRUE) != KB_ACK ||
+	    !kbc_cmd1(KBC_WRITE_AUX, KBC_AUX_REPORT) ||
+	    kbc_read_reply(TRUE) != KB_ACK)
+		goto unavailable;
+	return TRUE;
+
+unavailable:
+	(void) kbc_cmd0(KBC_DI_AUX);
+	return FALSE;
 }
 
 /*
@@ -317,8 +389,7 @@ kb_init(void)
 	if (ccb < 0)
 		return EGENERIC;
 
-	/* If bit 5 is clear, it is a single channel controler for sure.. */
-	aux_available = (ccb & 0x10);
+	aux_available = FALSE;
 
 	/* Execute Controller Self Test. */
 	if (!kbc_cmd0(0xAA))
@@ -329,6 +400,18 @@ kb_init(void)
 		return EGENERIC;
 	}
 
+	/* Self-test may reset configuration. Restore the saved settings with
+	 * IRQs off, then verify the actual second-port state after disabling. */
+	ccb &= ~(KBC_CCB_KBD_IRQ | KBC_CCB_AUX_IRQ);
+	if (!kbc_cmd0(KBC_DI_KBD) || !kbc_cmd0(KBC_DI_AUX) ||
+	    !kbc_cmd1(KBC_WR_RAM_CCB, ccb) ||
+	    !kbc_cmd0(KBC_RD_RAM_CCB))
+		return EGENERIC;
+	ccb = kbc_read();
+	if (ccb < 0)
+		return EGENERIC;
+	aux_available = kb_probe_aux(ccb);
+
 	/* Set interrupt handler and enable keyboard IRQ. */
 	irq_hook_id = KEYBOARD_IRQ;	/* id to be returned on interrupt */
 	r = sys_irqsetpolicy(KEYBOARD_IRQ, IRQ_REENABLE, &irq_hook_id);
@@ -338,7 +421,8 @@ kb_init(void)
 		panic("Couldn't enable keyboard IRQs: %d", r);
 
 	/* Activate IRQ bit for the keyboard. */
-	ccb |= 0x1;
+	ccb |= KBC_CCB_KBD_IRQ;
+	ccb &= ~KBC_CCB_AUX_IRQ;
 
 	if (aux_available != 0) {
 		/* Set AUX interrupt handler and enable AUX IRQ. */
@@ -350,7 +434,8 @@ kb_init(void)
 			panic("Couldn't enable AUX IRQs: %d", r);
 
 		/* Activate IRQ for AUX. */
-		ccb |= 0x2;
+		ccb |= KBC_CCB_AUX_IRQ;
+		ccb &= ~KBC_CCB_AUX_DI;
 	}
 
 	/* Enable interrupt(s). */
@@ -360,13 +445,6 @@ kb_init(void)
 	/* Re-enable the keyboard device. */
 	if (!kbc_cmd0(KBC_EN_KBD))
 		return EGENERIC;
-
-	if (aux_available != 0) {
-		/* Enable the AUX device. */
-		if (!kbc_cmd0(KBC_EN_AUX) || !kbc_cmd1(0xD4, 0xF6) ||
-		    !kbc_cmd1(0xD4, 0xF4))
-			return EGENERIC;
-	}
 
 	/* Set the initial LED state. */
 	if (!kb_wait())
@@ -482,25 +560,65 @@ pckbd_leds(unsigned int leds)
 }
 
 /*
- * Process a keyboard interrupt.
+ * Drain controller input, with at most one retry without progress.
  */
+static void
+pckbd_drain_input(int allow_error_retry)
+{
+	unsigned int n;
+	unsigned char scode;
+	int isaux;
+	enum kbd_scan_result result;
+
+	/* Process coalesced bytes from either controller source. ACKs and
+	 * invalid consumed bytes must not conceal later input. */
+	for (n = 0; n < KBD_INPUT_BUDGET; n++) {
+		result = scan_keyboard(&scode, &isaux);
+		if (result == KBD_SCAN_ERROR) {
+			/* Retry once after a read failure without waiting for
+			 * a fresh IRQ. A persistent failure cannot free-run. */
+			if (allow_error_retry && !input_timer_set) {
+				set_timer(&tmr_input, 1, pckbd_drain_timer, 1);
+				input_timer_set = 1;
+			}
+			return;
+		}
+		if (result == KBD_SCAN_EMPTY) {
+			if ((kbdout.avail && !kbdout.expect_ack) ||
+			    kbdout.resend_pending)
+				kbd_send();
+			return;
+		}
+		/* A consumed byte establishes progress; a subsequent read
+		 * failure may receive its own bounded retry. */
+		allow_error_retry = 1;
+		if (result == KBD_SCAN_EVENT) {
+			if (isaux)
+				kbdaux_process(scode);
+			else
+				kbd_process(scode);
+		}
+	}
+	/* Avoid monopolizing the input service. Ensure bytes already
+	 * pending at the budget boundary get another chance, even if
+	 * the controller never delivers another edge. */
+	if (!input_timer_set) {
+		set_timer(&tmr_input, 1, pckbd_drain_timer, 0);
+		input_timer_set = 1;
+	}
+}
+
 static void
 pckbd_intr(unsigned int UNUSED(mask))
 {
-	unsigned char scode;
-	int isaux;
+	pckbd_drain_input(1);
+}
 
-	/* Fetch a character from the keyboard hardware and acknowledge it. */
-	if (!scan_keyboard(&scode, &isaux))
-		return;
-
-	if (!isaux) {
-		/* A keyboard key press or release. */
-		kbd_process(scode);
-	} else {
-		/* A mouse event. */
-		kbdaux_process(scode);
-	}
+static void
+pckbd_drain_timer(int error_retry)
+{
+	input_timer_set = 0;
+	pckbd_drain_input(!error_retry);
 }
 
 /*
@@ -519,8 +637,9 @@ static int
 pckbd_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
 	int flags = INPUT_DEV_KBD;
-	/* Initialize the watchdog timer. */
+	/* Initialize the watchdog and deferred input timers. */
 	init_timer(&tmr_kbd_wd);
+	init_timer(&tmr_input);
 
 	/* Initialize the keyboard. */
 	int r;

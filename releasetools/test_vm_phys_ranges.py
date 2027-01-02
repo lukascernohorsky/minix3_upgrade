@@ -47,6 +47,10 @@ static struct vmproc vmproc[1];
 static struct vir_region region = {0x400000, 8192};
 static int mem_type_directphys;
 static unsigned permissions, maps, unmaps;
+static uint64_t protected_base, protected_bytes;
+static int vm_phys_device_overlap(uint64_t base, uint64_t bytes)
+{ return protected_bytes && base < protected_base + protected_bytes &&
+    protected_base < base + bytes; }
 static phys_bytes permission_addr, physical;
 static vir_bytes permission_len, mapped_len, unmapped_addr, unmapped_len;
 static int vm_isokendpt(endpoint_t ep, int *n)
@@ -111,6 +115,16 @@ int main(void)
     m.m_lsys_vm_map_phys.len = 0;
     assert(do_map_phys(&m) == EINVAL);
     assert(permissions == 2 && maps == 2);
+
+    /* The ownership check sees the entire rounded mapping, even
+     * where the caller's original byte span was permitted. */
+    protected_base = 0x2000;
+    protected_bytes = 4096;
+    m.m_lsys_vm_map_phys.phaddr = 0x1fff;
+    m.m_lsys_vm_map_phys.len = 2;
+    assert(do_map_phys(&m) == EPERM && permissions == 3 && maps == 2);
+    m.m_lsys_vm_map_phys.len = 1;
+    assert(do_map_phys(&m) == OK && permissions == 4 && maps == 3);
 
     m.m_type = VM_UNMAP_PHYS;
     m.m_lsys_vm_unmap_phys.ep = SELF;

@@ -6,5 +6,8 @@ SUBDIR+=	gpio
 
 SUBDIR+=	log
 SUBDIR+=	random
+.if ${MACHINE_ARCH} == "i386"
+SUBDIR+=	virtio_rng
+.endif
 
 .include <bsd.subdir.mk>

@@ -212,6 +212,8 @@ got_proc_event(message * m)
 /*
  * The System V IPC server.
  */
+int main(int argc, char **argv);
+
 int
 main(int argc, char ** argv)
 {

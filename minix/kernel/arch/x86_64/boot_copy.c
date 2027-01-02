@@ -1,5 +1,5 @@
 /* Serialized native boot-service dispatcher. Root and leaf ownership are pinned from
- * admission until the bootstrap dispatcher is retired. No demand paging. */
+ * admission until the bootstrap dispatcher is retired. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_directory_io.h"
@@ -7,8 +7,10 @@
 #include "native_pm_runctl.h"
 #include "native_rs_restrict.h"
 #include "native_tty_ioctl.h"
+#include "native_startup_io.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
+#include "native_pagefault.h"
 #include "kernel/clock.h"
 #include "kernel/vm.h"
 #include "hw_intr.h"
@@ -108,6 +110,17 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
     return OK;
 }
 
+/* Internal one-page transfer for the already checked native COW fault.
+ * It is not a kernel call and grants no general physical-copy authority. */
+int
+amd64_boot_cache_cow_transfer(struct proc *p,uint64_t va,void *page,int write)
+{
+    if (!page || get_cpulocal_var(proc_ptr)!=proc_addr(VM_PROC_NR) ||
+        (write!=0 && write!=1) || !amd64_boot_fault_allows_cache_cow(p,va))
+        return EPERM;
+    return copy_vm(p,va,page,AMD64_BOOTSTRAP_PAGE_SIZE,write);
+}
+
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 int
 amd64_test_script_matches(struct proc *p, vir_bytes address,
@@ -202,6 +215,53 @@ copy_msg_to_user(message *src, message *dst)
     return copy_vm(get_cpulocal_var(proc_ptr),(vir_bytes)dst,src,sizeof(*src),1);
 }
 
+/* The initial VM manages its own signals while RS starts. Transfer to
+ * the fixed boot supervisor after the real VM init response and RS startup
+ * have completed, before normal rc service edits. No request chooses the
+ * new manager and the ordinary privilege-update gate is unchanged. */
+_Static_assert(SRV_SM==RS_PROC_NR, "boot supervisor is the static RS");
+static int boot_vm_init_received, boot_vm_supervisor_done;
+
+static int
+boot_static_vm_rs_ready(struct proc *rs)
+{
+    struct proc *vm=proc_addr(VM_PROC_NR);
+    return rs==proc_addr(RS_PROC_NR) && rs->p_endpoint==RS_PROC_NR &&
+        vm->p_endpoint==VM_PROC_NR && priv(rs) && priv(vm) &&
+        priv(rs)->s_proc_nr==RS_PROC_NR &&
+        priv(vm)->s_proc_nr==VM_PROC_NR &&
+        priv(rs)->s_id==static_priv_id(RS_PROC_NR) &&
+        priv(vm)->s_id==static_priv_id(VM_PROC_NR) &&
+        (priv(rs)->s_flags&(ROOT_SYS_PROC|SYS_PROC))==(ROOT_SYS_PROC|SYS_PROC) &&
+        (priv(vm)->s_flags&(VM_SYS_PROC|SYS_PROC))==(VM_SYS_PROC|SYS_PROC) &&
+        !RTS_ISSET(rs,RTS_NO_PRIV) && !RTS_ISSET(vm,RTS_NO_PRIV) &&
+        amd64_boot_copy_ready(rs) && amd64_boot_copy_ready(vm);
+}
+
+static void
+boot_vm_note_init(struct proc *rs, const message *msg)
+{
+    if (rs==proc_addr(RS_PROC_NR) && msg->m_source==VM_PROC_NR &&
+        msg->m_type==RS_INIT && msg->m_rs_init.result==OK &&
+        boot_static_vm_rs_ready(rs))
+        boot_vm_init_received=1;
+}
+
+static void
+boot_vm_finish_supervisor(struct proc *rs)
+{
+    struct proc *vm=proc_addr(VM_PROC_NR);
+    if (!boot_vm_init_received || boot_vm_supervisor_done ||
+        !boot_static_vm_rs_ready(rs) || priv(vm)->s_sig_mgr!=SELF)
+        return;
+    priv(vm)->s_sig_mgr=SRV_SM;
+    boot_vm_supervisor_done=1;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    extern void amd64_test_rs_edit_stage(const char *);
+    amd64_test_rs_edit_stage("VM boot supervisor established");
+#endif
+}
+
 static vir_bytes boot_rs_priv_input;
 static struct priv boot_rs_update_snapshot;
 static int boot_rs_update_pending, boot_rs_update_consumed;
@@ -217,6 +277,10 @@ static struct {
 } boot_rs_start;
 
 static int boot_rs_edit_refused(const char *);
+static int boot_rs_file_io(struct proc *, int);
+static void boot_rs_sched_delivery(struct proc *, const message *);
+static void boot_rs_sched_result(struct proc *, const message *, vir_bytes);
+
 
 static int
 rs_label_matches(const struct rss_label *label, vir_bytes src, size_t n)
@@ -271,6 +335,7 @@ static struct amd64_param_scope boot_pm_param;
 /* Ordinary native PM signal stops are recorded by full endpoint.
  * Only these exact stops may be resumed by the startup dispatcher. */
 static struct amd64_pm_signal_stop boot_pm_signal_stop[NR_PROCS];
+static struct amd64_native_fault_record boot_pagefault[NR_PROCS];
 
 
 /* One bounded process-name read in the admitted ordinary PM SYS_EXEC. */
@@ -332,10 +397,11 @@ static struct {
     vir_bytes start;
     size_t length;
     int op, tty_op;
-    vir_bytes path;
-    size_t path_len;
+    vir_bytes path, second_path;
+    size_t path_len, second_len;
     cp_grant_id_t tty_grant;
     unsigned long tty_request;
+    int flock_cmd, flock_read;
 } boot_user_io[NR_PROCS];
 static struct {
     int op;
@@ -348,7 +414,7 @@ static struct {
     endpoint_t driver, cache_vm;
     cp_grant_id_t id;
     size_t length;
-} boot_mfs_read;
+} boot_mfs_io;
 static struct proc *grant_io_target;
 static vir_bytes grant_io_source, grant_io_destination;
 static cp_grant_id_t grant_io_id;
@@ -641,6 +707,14 @@ boot_init_mib_begin(const message *m)
         boot_init_mib.output=req->oldp;
         boot_init_mib.output_len=req->oldp ? req->oldlen : 0;
         boot_init_mib.create_root=req->namelen==2;
+    } else if (amd64_init_mib_query(req,AMD64_BOOTSTRAP_PAGE_SIZE)) {
+        /* Permit the actual read-only name query's version descriptor
+         * and caller-designated result. No auxiliary pointer is followed;
+         * the existing MIB authorization and version checks still apply. */
+        boot_init_mib.input=req->newp;
+        boot_init_mib.input_len=req->newlen;
+        boot_init_mib.output=req->oldp;
+        boot_init_mib.output_len=req->oldlen;
     } else if (req->namelen>0 && req->namelen<=CTL_INLINE_NAME &&
         !req->newp && !req->newlen && req->oldp && req->oldlen &&
         req->oldlen<=AMD64_BOOTSTRAP_PAGE_SIZE) {
@@ -653,6 +727,95 @@ boot_init_mib_begin(const message *m)
     MIB_TRACE(2,!!boot_init_mib.input,!!boot_init_mib.output,boot_init_mib.create_root);
 }
 
+/* VFS fetches both rename names independently, even for short names.
+ * Record only complete input ranges from the delivered request. Neither
+ * range is a destination for a grant or a write-back. */
+static void
+boot_vfs_metadata_paths(struct proc *user, const message *m)
+{
+    vir_bytes first, second=0;
+    size_t len, len2=0;
+    int slot=user->p_nr;
+    if (slot<0 || slot>=NR_PROCS || user->p_endpoint!=m->m_source ||
+        (priv(user)->s_flags&SYS_PROC) || !RTS_ISSET(user,RTS_RECEIVING) ||
+        user->p_getfrom_e!=proc_addr(VFS_PROC_NR)->p_endpoint) return;
+    switch (m->m_type) {
+    case VFS_RENAME:
+        first=m->m_lc_vfs_link.name1;
+        len=m->m_lc_vfs_link.len1;
+        second=m->m_lc_vfs_link.name2;
+        len2=m->m_lc_vfs_link.len2;
+        if (!second || !len2 || len2>PATH_MAX || second>=kinfo.user_end ||
+            len2>kinfo.user_end-second) return;
+        break;
+    case VFS_UTIMENS:
+        first=(vir_bytes)m->m_vfs_utimens.name;
+        len=m->m_vfs_utimens.len;
+        break;
+    case VFS_CHMOD:
+        first=m->m_lc_vfs_path.name;
+        len=m->m_lc_vfs_path.len;
+        if (minix_ipc_path_is_inline(len)) return;
+        break;
+    default:
+        return;
+    }
+    if (!first || !len || len>PATH_MAX || first>=kinfo.user_end ||
+        len>kinfo.user_end-first) return;
+    boot_user_io[slot].endpoint=user->p_endpoint;
+    boot_user_io[slot].op=m->m_type;
+    boot_user_io[slot].path=first;
+    boot_user_io[slot].path_len=len;
+    boot_user_io[slot].second_path=second;
+    boot_user_io[slot].second_len=len2;
+}
+
+/* MFS may recycle a buffer between two chunks of one genuine
+ * filesystem request. These are nested calls by MFS itself, not
+ * permission to access another process or to use an arbitrary grant.
+ * VM independently validates the actual cache or unmap operation. */
+static int
+boot_mfs_nested_vm_request(const message *m)
+{
+    switch (m->m_type) {
+    case VM_MAPCACHEPAGE:
+    case VM_SETCACHEPAGE:
+    case VM_FORGETCACHEPAGE:
+        return 1;
+    case VM_MMAP:
+        return !m->m_mmap.addr && m->m_mmap.fd==-1 &&
+            !m->m_mmap.offset &&
+            m->m_mmap.flags==(MAP_PREALLOC|MAP_ANON) &&
+            m->m_mmap.prot==(PROT_READ|PROT_WRITE);
+    case VM_MUNMAP: {
+        vir_bytes va=(vir_bytes)m->VMUM_ADDR;
+        vir_bytes bytes=m->VMUM_LEN;
+        return va>=MINIX_AMD64_BOOT_ANON_BASE &&
+            va<MINIX_AMD64_BOOT_ANON_END && bytes &&
+            !(va%AMD64_BOOTSTRAP_PAGE_SIZE) &&
+            !(bytes%AMD64_BOOTSTRAP_PAGE_SIZE) &&
+            bytes<=MINIX_AMD64_BOOT_ANON_END-va;
+    }
+    default:
+        return 0;
+    }
+}
+
+/* A cache miss or allocation failure can lead to normal MFS buffer
+ * recycling and retry. Complete only an already tracked VM transaction
+ * with the expected sender (checked by the caller). Do not carry a
+ * pending scope through an unrecognized message. */
+static int
+boot_mfs_nested_vm_reply(int op, int result)
+{
+    if (result==OK) return 1;
+    if (op==VM_MAPCACHEPAGE)
+        return result==ENOENT || result==ENOMEM || result==ENOSYS;
+    if (op==VM_SETCACHEPAGE || op==VM_MMAP)
+        return result==ENOMEM || result==ENOSYS;
+    return 0;
+}
+
 static int
 deliver_boot_message(struct proc *p)
 {
@@ -660,6 +823,8 @@ deliver_boot_message(struct proc *p)
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
     const message *msg=&p->p_delivermsg;
+    boot_vm_note_init(p,msg);
+    boot_rs_sched_delivery(p,msg);
     if (p==proc_addr(RS_PROC_NR) &&
         (msg->m_type==RS_UP || msg->m_type==RS_EDIT)) {
         memset(&boot_rs_start,0,sizeof(boot_rs_start));
@@ -692,13 +857,18 @@ deliver_boot_message(struct proc *p)
     if (p==proc_addr(VFS_PROC_NR)) {
         struct proc *user=endpoint_lookup(p->p_delivermsg.m_source);
         if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
-            amd64_boot_copy_ready(user) && !(priv(user)->s_flags&SYS_PROC)) {
+            amd64_boot_copy_ready(user) &&
+            (!(priv(user)->s_flags&SYS_PROC) ||
+             boot_rs_file_io(user,p->p_delivermsg.m_type))) {
             const mess_lc_vfs_readwrite *req=&p->p_delivermsg.m_lc_vfs_readwrite;
             memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
             const message *m=&p->p_delivermsg;
             vir_bytes path=0, result=0;
             size_t len=0, capacity=0;
             switch (m->m_type) {
+            case VFS_RENAME: case VFS_UTIMENS: case VFS_CHMOD:
+                boot_vfs_metadata_paths(user,m);
+                break;
             case VFS_CREAT:
                 path=m->m_lc_vfs_creat.name;
                 len=m->m_lc_vfs_creat.len;
@@ -731,6 +901,13 @@ deliver_boot_message(struct proc *p)
                 }
                 break;
             }
+            case VFS_FCNTL:
+                if (amd64_flock_command(m->m_lc_vfs_fcntl.cmd)) {
+                    result=m->m_lc_vfs_fcntl.arg_ptr;
+                    capacity=sizeof(struct flock);
+                    boot_user_io[user->p_nr].flock_cmd=m->m_lc_vfs_fcntl.cmd;
+                }
+                break;
             }
             if (RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
                 (len || capacity)) {
@@ -821,76 +998,73 @@ deliver_boot_message(struct proc *p)
             boot_pipe_io.bytes=sizeof(struct stat);
         }
     }
-    /* A cold MFS read may consult VM, fetch a RAM disk block and
+    /* A cold MFS read or write may consult VM, fetch a RAM disk block and
      * publish cache pages before safecopy. Track each nested synchronous
      * IPC by its actual delivery. ENOENT is a normal VM cache miss. */
-    if (p==proc_addr(VM_PROC_NR) && boot_mfs_read.active &&
+    if (p==proc_addr(VM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
-        (p->p_delivermsg.m_type==VM_MAPCACHEPAGE ||
-         p->p_delivermsg.m_type==VM_SETCACHEPAGE ||
-         (p->p_delivermsg.m_type==VM_MMAP &&
-          !p->p_delivermsg.m_mmap.addr &&
-          p->p_delivermsg.m_mmap.fd==-1 &&
-          !p->p_delivermsg.m_mmap.offset &&
-          p->p_delivermsg.m_mmap.flags==(MAP_PREALLOC|MAP_ANON) &&
-          p->p_delivermsg.m_mmap.prot==(PROT_READ|PROT_WRITE))) &&
+        !boot_mfs_io.awaiting_block && !boot_mfs_io.cache_op &&
+        boot_mfs_nested_vm_request(&p->p_delivermsg) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
-        boot_mfs_read.cache_op=p->p_delivermsg.m_type;
-        boot_mfs_read.cache_vm=p->p_endpoint;
+        boot_mfs_io.cache_op=p->p_delivermsg.m_type;
+        boot_mfs_io.cache_vm=p->p_endpoint;
     }
-    if (p==proc_addr(MEM_PROC_NR) && boot_mfs_read.active &&
+    if (p==proc_addr(MEM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
+        !boot_mfs_io.awaiting_block && !boot_mfs_io.cache_op &&
         (p->p_delivermsg.m_type==BDEV_READ ||
-         p->p_delivermsg.m_type==BDEV_GATHER) &&
+         p->p_delivermsg.m_type==BDEV_GATHER ||
+         p->p_delivermsg.m_type==BDEV_WRITE ||
+         p->p_delivermsg.m_type==BDEV_SCATTER) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
-        boot_mfs_read.awaiting_block=1;
-        boot_mfs_read.driver=p->p_endpoint;
-        boot_mfs_read.block_id=p->p_delivermsg.m_lbdev_lblockdriver_msg.id;
+        boot_mfs_io.awaiting_block=1;
+        boot_mfs_io.driver=p->p_endpoint;
+        boot_mfs_io.block_id=p->p_delivermsg.m_lbdev_lblockdriver_msg.id;
     }
     if (p==proc_addr(MFS_PROC_NR)) {
         const message *m=&p->p_delivermsg;
-        if (boot_mfs_read.cache_op && m->m_source==boot_mfs_read.cache_vm &&
+        if (boot_mfs_io.cache_op && m->m_source==boot_mfs_io.cache_vm &&
             m->m_source==proc_addr(VM_PROC_NR)->p_endpoint &&
-            (m->m_type==OK || (boot_mfs_read.cache_op==VM_MAPCACHEPAGE &&
-                m->m_type==ENOENT)))
-            boot_mfs_read.cache_op=0;
-        else if (boot_mfs_read.awaiting_block && m->m_type==BDEV_REPLY &&
-            m->m_source==boot_mfs_read.driver &&
+            boot_mfs_nested_vm_reply(boot_mfs_io.cache_op,m->m_type))
+            boot_mfs_io.cache_op=0;
+        else if (boot_mfs_io.awaiting_block && m->m_type==BDEV_REPLY &&
+            m->m_source==boot_mfs_io.driver &&
             m->m_source==proc_addr(MEM_PROC_NR)->p_endpoint &&
-            m->m_lblockdriver_lbdev_reply.id==boot_mfs_read.block_id &&
+            m->m_lblockdriver_lbdev_reply.id==boot_mfs_io.block_id &&
             m->m_lblockdriver_lbdev_reply.status>=0)
-            boot_mfs_read.awaiting_block=0;
+            boot_mfs_io.awaiting_block=0;
         else
-            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+            memset(&boot_mfs_io,0,sizeof(boot_mfs_io));
         if (m->m_source==proc_addr(VFS_PROC_NR)->p_endpoint &&
             IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type)) &&
-            TRNS_DEL_ID(m->m_type)==REQ_READ &&
+            (TRNS_DEL_ID(m->m_type)==REQ_READ ||
+             TRNS_DEL_ID(m->m_type)==REQ_WRITE) &&
             GRANT_VALID(m->m_vfs_fs_readwrite.grant)) {
-            boot_mfs_read.active=1;
-            boot_mfs_read.op=REQ_READ;
-            boot_mfs_read.id=m->m_vfs_fs_readwrite.grant;
-            boot_mfs_read.length=m->m_vfs_fs_readwrite.nbytes;
+            boot_mfs_io.active=1;
+            boot_mfs_io.op=TRNS_DEL_ID(m->m_type);
+            boot_mfs_io.id=m->m_vfs_fs_readwrite.grant;
+            boot_mfs_io.length=m->m_vfs_fs_readwrite.nbytes;
         } else if (m->m_source==VFS_PROC_NR && IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type))) {
             int op=TRNS_DEL_ID(m->m_type);
             if (op==REQ_STAT || op==REQ_RDLINK) {
-                boot_mfs_read.id=op==REQ_STAT ? m->m_vfs_fs_stat.grant :
+                boot_mfs_io.id=op==REQ_STAT ? m->m_vfs_fs_stat.grant :
                     m->m_vfs_fs_rdlink.grant;
-                boot_mfs_read.length=op==REQ_STAT ? sizeof(struct stat) :
+                boot_mfs_io.length=op==REQ_STAT ? sizeof(struct stat) :
                     m->m_vfs_fs_rdlink.mem_size;
-                boot_mfs_read.op=op;
-                boot_mfs_read.active=GRANT_VALID(boot_mfs_read.id);
+                boot_mfs_io.op=op;
+                boot_mfs_io.active=GRANT_VALID(boot_mfs_io.id);
             } else if (op==REQ_GETDENTS &&
                 GRANT_VALID(m->m_vfs_fs_getdents.grant) &&
                 m->m_vfs_fs_getdents.mem_size>0) {
                 /* A normal directory listing uses its own delivered MFS
                  * request and the corresponding blocked VFS caller.
                  * The common grant verifier remains authoritative. */
-                boot_mfs_read.op=REQ_GETDENTS;
-                boot_mfs_read.id=m->m_vfs_fs_getdents.grant;
-                boot_mfs_read.length=m->m_vfs_fs_getdents.mem_size;
-                boot_mfs_read.active=1;
+                boot_mfs_io.op=REQ_GETDENTS;
+                boot_mfs_io.id=m->m_vfs_fs_getdents.grant;
+                boot_mfs_io.length=m->m_vfs_fs_getdents.mem_size;
+                boot_mfs_io.active=1;
             }
         }
     }
@@ -1169,6 +1343,146 @@ capture_user(struct stackframe_s *f)
     return p;
 }
 
+/* Keep the fault attached to the exact admitted process and its root.
+ * The VM must prove successful installation through the existing root
+ * walk before a blocked instruction can be resumed. Failed ordinary
+ * reads use the existing PM signal path, not an unrestricted kill call. */
+static int
+boot_pagefault_user(struct proc *p)
+{
+    return p && p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS &&
+        amd64_boot_copy_ready(p) && priv(p)==priv_addr(USER_PRIV_ID) &&
+        !(priv(p)->s_flags&SYS_PROC) && priv(p)->s_sig_mgr==PM_PROC_NR;
+}
+
+/* Authorize only the page of a delivered, still waiting ordinary absent
+ * data fault. The caller must additionally validate the VM identity,
+ * live root and free physical frame through the existing map operation.
+ * A protection fault is not permission to replace a shared or RO leaf. */
+int
+amd64_boot_fault_allows_private_map(struct proc *p, uint64_t va, int pages)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        pages!=1 || (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
+        va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END)
+        return 0;
+    const struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    return amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+        AMD64_NATIVE_FAULT_WAIT) && r->address>=va &&
+        r->address-va<AMD64_BOOTSTRAP_PAGE_SIZE && r->address<kinfo.user_end &&
+        (r->error&AMD64_NATIVE_PF_USER) &&
+        !(r->error&AMD64_NATIVE_PF_PRESENT) &&
+        !(r->error&~AMD64_NATIVE_PF_DATA_MASK);
+}
+
+/* An absent write fault requires private/COW backing, not a read-only
+ * alias that would immediately fault again. */
+int
+amd64_boot_fault_allows_cache_map(struct proc *p,uint64_t va)
+{
+    return amd64_boot_fault_allows_private_map(p,va,1) &&
+        !(boot_pagefault[p->p_nr].error&AMD64_NATIVE_PF_WRITE);
+}
+
+/* Only the exact saved ordinary write-protection fault can request
+ * COW of its already admitted read-only file leaf. The kernel's map
+ * operation separately checks predecessor identity and frame ownership. */
+int
+amd64_boot_fault_allows_cache_cow(struct proc *p,uint64_t va)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
+        va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END)
+        return 0;
+    const struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    return amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+        AMD64_NATIVE_FAULT_WAIT) && r->address>=va &&
+        r->address-va<AMD64_BOOTSTRAP_PAGE_SIZE && r->address<kinfo.user_end &&
+        r->error==(AMD64_NATIVE_PF_USER|AMD64_NATIVE_PF_WRITE|
+            AMD64_NATIVE_PF_PRESENT);
+}
+
+static int
+boot_pagefault_signal_pending(struct proc *p)
+{
+    return boot_pagefault_user(p) && RTS_ISSET(p,RTS_SIG_PENDING) &&
+        amd64_native_fault_matches(&boot_pagefault[p->p_nr],p->p_endpoint,
+            p->p_seg.p_cr3,AMD64_NATIVE_FAULT_SIGNAL);
+}
+
+void
+amd64_boot_forget_pagefault(struct proc *p)
+{
+    if (p && p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS)
+        amd64_native_fault_forget(&boot_pagefault[p->p_nr],p->p_endpoint);
+}
+
+int
+amd64_boot_complete_pagefault(struct proc *p, int result)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        (result!=OK && result!=EFAULT)) return EINVAL;
+    struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    if (!amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+            AMD64_NATIVE_FAULT_WAIT)) return EINVAL;
+    if (result==OK) {
+        phys_bytes pa;
+        uint64_t leaf;
+        if (r->address>=kinfo.user_end || vm_lookup(p,r->address,&pa,&leaf)!=OK ||
+            ((r->error&AMD64_NATIVE_PF_WRITE) && !(leaf&AMD64_BOOTSTRAP_PTE_WRITE)))
+            return EFAULT; /* Still blocked, VM must report failure. */
+        amd64_native_fault_forget(r,p->p_endpoint);
+    } else {
+        r->phase=AMD64_NATIVE_FAULT_SIGNAL;
+        cause_sig(p->p_nr,SIGSEGV); /* SIG_PENDING blocks before fault clear. */
+    }
+    RTS_UNSET(p,RTS_PAGEFAULT);
+    return OK;
+}
+
+static void
+boot_publish_pagefault(struct proc *p, uint64_t address, uint64_t error)
+{
+    struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    if (r->phase!=AMD64_NATIVE_FAULT_NONE && r->endpoint==p->p_endpoint)
+        panic("duplicate native page fault");
+    *r=(struct amd64_native_fault_record){p->p_endpoint,p->p_seg.p_cr3,
+        address,error,AMD64_NATIVE_FAULT_WAIT};
+    RTS_SET(p,RTS_PAGEFAULT);
+    if (address>=kinfo.user_end) {
+        if (amd64_boot_complete_pagefault(p,EFAULT)!=OK)
+            panic("native user fault completion");
+    } else {
+        message m;
+        memset(&m,0,sizeof(m));
+        m.m_source=p->p_endpoint;
+        m.m_type=VM_PAGEFAULT;
+        m.VPF_ADDR=address;
+        m.VPF_FLAGS=(u32_t)error;
+        if (mini_send(p,VM_PROC_NR,&m,FROM_KERNEL)!=OK)
+            panic("native VM page fault delivery");
+    }
+}
+
+struct stackframe_s *
+amd64_boot_dispatch_pagefault(const struct amd64_native_fault_frame *fault)
+{
+    uint64_t address;
+    __asm__ volatile("mov %%cr2,%0":"=r"(address)::"memory");
+    struct stackframe_s frame;
+    struct proc *p=get_cpulocal_var(proc_ptr), *vm=proc_addr(VM_PROC_NR);
+    if (!amd64_native_fault_normalize(fault,AMD64_NATIVE_UCODE,
+            AMD64_NATIVE_UDATA,&frame) || !boot_vm_supervisor_done ||
+        !boot_pagefault_user(p) || !amd64_boot_copy_ready(vm))
+        panic("unqualified native user page fault");
+    p=capture_user(&frame);
+    boot_publish_pagefault(p,address,fault->error);
+    return amd64_boot_resume();
+}
+
 struct stackframe_s *
 amd64_boot_dispatch_irq(struct stackframe_s *f, int irq)
 {
@@ -1214,17 +1528,38 @@ boot_rs_target(struct proc *caller, endpoint_t endpoint)
     return target;
 }
 
-/* A native edit is restricted to the actual synchronous requester and
- * the existing service whose privilege snapshot RS just read. */
+/* An ordinary service operation is restricted to the authenticated
+ * static RS acting on the actual blocked synchronous requester. */
 static int
-boot_rs_edit_active(struct proc *rs)
+boot_rs_start_active(struct proc *rs)
 {
     struct proc *owner=endpoint_lookup(boot_rs_start.owner);
     return rs==proc_addr(RS_PROC_NR) && priv(rs) &&
         (priv(rs)->s_flags&ROOT_SYS_PROC) && (priv(rs)->s_flags&SYS_PROC) &&
-        boot_rs_start.request_type==RS_EDIT && boot_rs_start.captured &&
-        owner && owner->p_nr>=NR_BOOT_MODULES && amd64_boot_copy_ready(owner) &&
+        (boot_rs_start.request_type==RS_EDIT || boot_rs_start.request_type==RS_UP) &&
+        boot_rs_start.captured && owner && owner->p_nr>=NR_BOOT_MODULES && amd64_boot_copy_ready(owner) &&
         RTS_ISSET(owner,RTS_RECEIVING) && owner->p_getfrom_e==rs->p_endpoint;
+}
+
+/* A native privilege edit is additionally tied to its exact RS_EDIT. */
+static int
+boot_rs_edit_active(struct proc *rs)
+{
+    return boot_rs_start.request_type==RS_EDIT && boot_rs_start_active(rs);
+}
+
+/* read_exec() in RS is an ordinary open/fstat/read of a service image.
+ * Capture only this direction of a real RS operation, never write, TTY,
+ * arbitrary peer access, or a separately supplied VFS buffer. The
+ * ordinary VFS/MFS request and grant checks still apply in full. */
+static int
+boot_rs_file_io(struct proc *rs, int op)
+{
+    return (op==VFS_OPEN || op==VFS_FSTAT || op==VFS_READ) &&
+        rs==proc_addr(RS_PROC_NR) && rs->p_endpoint==RS_PROC_NR &&
+        amd64_boot_copy_ready(rs) &&
+        priv(rs)->s_id==static_priv_id(RS_PROC_NR) &&
+        priv(rs)->s_proc_nr==RS_PROC_NR && boot_rs_start_active(rs);
 }
 
 static int
@@ -1257,6 +1592,24 @@ boot_rs_edit_refused(const char *reason)
     return EPERM;
 }
 
+/* INIT is the designated root of the common user privilege record,
+ * not a dynamic process chosen by RS. Editing it must only restrict
+ * this existing record (including the reciprocal IPC checks below).
+ * It must never acquire SYS_PROC or a service scheduling handoff. */
+static int
+boot_rs_edit_identity(struct proc *target)
+{
+    return target && target->p_endpoint==boot_rs_start.priv_target &&
+        priv(target) && priv(target)->s_id==boot_rs_start.priv_id &&
+        priv(target)->s_id==static_priv_id(target->p_nr) &&
+        priv(target)->s_proc_nr==target->p_nr && amd64_boot_copy_ready(target) &&
+        ((priv(target)->s_flags&SYS_PROC) ||
+         (target==proc_addr(INIT_PROC_NR) && target->p_endpoint==INIT_PROC_NR &&
+          priv(target)==priv_addr(USER_PRIV_ID) &&
+          priv(target)->s_sig_mgr==PM_PROC_NR &&
+          target->p_scheduler==proc_addr(SCHED_PROC_NR)));
+}
+
 static int
 boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
 {
@@ -1269,12 +1622,8 @@ boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
     /* Consume the successful privilege read even on a refused update.
      * Retrying a different edit requires a new ordinary read. */
     boot_rs_start.priv_read=0;
-    if (!target || target->p_endpoint!=boot_rs_start.priv_target || !priv(target) ||
-        priv(target)->s_id!=boot_rs_start.priv_id ||
-        priv(target)->s_id!=static_priv_id(target->p_nr) ||
-        priv(target)->s_proc_nr!=target->p_nr ||
-        !(priv(target)->s_flags&SYS_PROC) || RTS_ISSET(target,RTS_NO_PRIV))
-        return boot_rs_edit_refused("existing service identity not verified");
+    if (!boot_rs_edit_identity(target))
+        return boot_rs_edit_refused("existing service or root user identity not verified");
     if (!address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
         return boot_rs_edit_refused("checked input unavailable");
     /* Keep an equivalent SELF/explicit primary manager in its actual
@@ -1370,6 +1719,119 @@ boot_rs_edit_schedule(struct proc *rs, struct proc *target, const message *m)
     amd64_test_rs_edit_stage("bounded edit scheduling accepted");
 #endif
     return OK;
+}
+
+/* A scheduler change for a running boot service must originate in the
+ * actual delivered RS SCHEDULING_START after its restrictive privilege edit.
+ * The endpoint and static privilege identity are checked again at each
+ * stage. Once assigned, ordinary scheduling remains scoped by p_scheduler.
+ * No PM-originated request or unrelated SCHEDCTL can acquire a service. */
+enum { RS_SCHED_PROVED=1, RS_SCHED_DELIVERED, RS_SCHED_CLAIMED };
+
+static int
+boot_static_sched_service(struct proc *target)
+{
+    return target && target->p_nr>=0 && target->p_nr<NR_BOOT_MODULES &&
+        target!=proc_addr(RS_PROC_NR) && target!=proc_addr(VM_PROC_NR) &&
+        target!=proc_addr(SCHED_PROC_NR) && target!=proc_addr(INIT_PROC_NR) &&
+        amd64_boot_copy_ready(target) &&
+        priv(target)->s_id==static_priv_id(target->p_nr) &&
+        priv(target)->s_proc_nr==target->p_nr &&
+        (priv(target)->s_flags&SYS_PROC) && target->p_cpu==0;
+}
+
+static int
+boot_rs_sched_context(struct proc *sched, struct proc *target)
+{
+    struct proc *rs=proc_addr(RS_PROC_NR);
+    return sched==proc_addr(SCHED_PROC_NR) &&
+        amd64_boot_copy_ready(sched) &&
+        priv(sched)->s_id==static_priv_id(SCHED_PROC_NR) &&
+        (priv(sched)->s_flags&SYS_PROC) &&
+        boot_rs_edit_active(rs) && RTS_ISSET(rs,RTS_RECEIVING) &&
+        rs->p_getfrom_e==sched->p_endpoint &&
+        boot_static_sched_service(target) &&
+        target->p_endpoint==boot_rs_start.priv_target &&
+        priv(target)->s_id==boot_rs_start.priv_id &&
+        boot_rs_start.start.rss_scheduler==sched->p_endpoint &&
+        (!target->p_scheduler || target->p_scheduler==sched);
+}
+
+static void
+boot_rs_sched_delivery(struct proc *p, const message *m)
+{
+    if (p!=proc_addr(SCHED_PROC_NR) || m->m_source!=RS_PROC_NR ||
+        m->m_type!=SCHEDULING_START ||
+        boot_rs_start.schedule_pending!=RS_SCHED_PROVED)
+        return;
+    /* Consume the proof on this attempt, including mismatches. */
+    boot_rs_start.schedule_pending=0;
+    const mess_lsys_sched_scheduling_start *req=&m->m_lsys_sched_scheduling_start;
+    struct proc *target=endpoint_lookup(req->endpoint);
+    if (!boot_rs_sched_context(p,target) || req->parent!=RS_PROC_NR ||
+        !amd64_rs_edit_schedule_matches(
+            boot_rs_start.start.rss_priority,boot_rs_start.start.rss_quantum,
+            boot_rs_start.start.rss_cpu,req->maxprio,req->quantum,
+            boot_rs_start.start.rss_cpu,target->p_cpu,TASK_Q,NR_SCHED_QUEUES))
+        return;
+    boot_rs_start.schedule_pending=RS_SCHED_DELIVERED;
+}
+
+static int
+boot_rs_sched_claim(struct proc *p, struct proc *target, const message *m)
+{
+    if (boot_rs_start.schedule_pending!=RS_SCHED_DELIVERED ||
+        m->m_lsys_krn_schedctl.flags!=0 || !boot_rs_sched_context(p,target))
+        return EPERM;
+    return OK;
+}
+
+static int
+boot_rs_sched_initial(struct proc *p, struct proc *target, const message *m)
+{
+    return boot_rs_start.schedule_pending==RS_SCHED_CLAIMED &&
+        boot_rs_sched_context(p,target) && target->p_scheduler==p &&
+        m->m_lsys_krn_schedule.priority==boot_rs_start.start.rss_priority &&
+        boot_rs_start.start.rss_quantum>0 &&
+        m->m_lsys_krn_schedule.quantum==boot_rs_start.start.rss_quantum &&
+        m->m_lsys_krn_schedule.cpu>=0 &&
+        (unsigned)m->m_lsys_krn_schedule.cpu==target->p_cpu &&
+        !!m->m_lsys_krn_schedule.niced==
+            (boot_rs_start.start.rss_priority>USER_Q);
+}
+
+static void
+boot_rs_sched_result(struct proc *p, const message *request, vir_bytes reply_addr)
+{
+    if (p!=proc_addr(SCHED_PROC_NR)) return;
+    if (request->m_type==SYS_SCHEDCTL &&
+        boot_rs_start.schedule_pending==RS_SCHED_DELIVERED) {
+        struct proc *target=endpoint_lookup(request->m_lsys_krn_schedctl.endpoint);
+        message reply;
+        if (!boot_rs_sched_context(p,target)) return;
+        boot_rs_start.schedule_pending=0;
+        if (copy_msg_from_user((message *)reply_addr,&reply)==OK &&
+            reply.m_source==SYSTEM && reply.m_type==OK && target->p_scheduler==p)
+            boot_rs_start.schedule_pending=RS_SCHED_CLAIMED;
+    } else if (request->m_type==SYS_SCHEDULE &&
+        boot_rs_start.schedule_pending==RS_SCHED_CLAIMED) {
+        struct proc *target=endpoint_lookup(request->m_lsys_krn_schedule.endpoint);
+        message reply;
+        if (!boot_rs_sched_initial(p,target,request)) return;
+        if (copy_msg_from_user((message *)reply_addr,&reply)==OK &&
+            reply.m_source==SYSTEM && reply.m_type==OK &&
+            !RTS_ISSET(target,RTS_NO_QUANTUM) && target->p_cpu_time_left &&
+            target->p_priority==boot_rs_start.start.rss_priority &&
+            target->p_quantum_size_ms==(unsigned)boot_rs_start.start.rss_quantum &&
+            !!(target->p_misc_flags&MF_NICED)==
+                (boot_rs_start.start.rss_priority>USER_Q)) {
+            boot_rs_start.schedule_pending=0;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+            extern void amd64_test_rs_edit_stage(const char *);
+            amd64_test_rs_edit_stage("userspace service scheduling verified");
+#endif
+        }
+    }
 }
 
 /* Only the ordinary fresh-start operations already needed by production
@@ -1506,8 +1968,26 @@ boot_rs_request_allowed(struct proc *p, const message *m)
     }
 }
 
+/* A delivered MFS request may read or write ordinary file data. A
+ * write's source must be a regular user blocked on its exact VFS_WRITE;
+ * other MFS operations may only return data to the original caller. */
+static int
+boot_mfs_grant_direction(int op, int user_op, int write, int system)
+{
+    if (write)
+        return !system && op==REQ_WRITE && user_op==VFS_WRITE;
+    switch (op) {
+    case REQ_READ: return user_op==VFS_READ;
+    case REQ_STAT: return user_op==VFS_STAT || user_op==VFS_LSTAT ||
+        user_op==VFS_FSTAT;
+    case REQ_RDLINK: return user_op==VFS_READLINK;
+    case REQ_GETDENTS: return user_op==VFS_GETDENTS;
+    default: return 0;
+    }
+}
+
 /* Scope a common safecopy call to one registered direct grant or the
- * exact ordinary VFS -> root MFS read transaction. The common verifier
+ * exact ordinary VFS -> root MFS I/O transaction. The common verifier
  * remains authoritative for every admitted call. No indirect grant or
  * unrelated cross-process copy is enabled by this boot path. */
 static int
@@ -1545,14 +2025,17 @@ preflight_grant(struct proc *p, const message *m)
                 (boot_pipe_io.op==REQ_STAT ? write :
                  boot_pipe_io.op!=(write ? REQ_WRITE : REQ_READ)))
                 return ENOTSUP;
-        } else if (p!=proc_addr(MFS_PROC_NR) || write ||
-            !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
-            boot_mfs_read.cache_op || boot_mfs_read.id!=id ||
-            entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
+        } else if (p!=proc_addr(MFS_PROC_NR) ||
+            !boot_mfs_io.active || boot_mfs_io.awaiting_block ||
+            boot_mfs_io.cache_op || boot_mfs_io.id!=id ||
+            entry.cp_u.cp_magic.cp_len!=boot_mfs_io.length)
             return ENOTSUP;
         struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);
         if (!target || target->p_nr<0 || target->p_nr>=NR_PROCS ||
-            !amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
+            !amd64_boot_copy_ready(target) ||
+            ((priv(target)->s_flags&SYS_PROC) &&
+             (p!=proc_addr(MFS_PROC_NR) || write ||
+              !boot_rs_file_io(target,boot_user_io[target->p_nr].op))) ||
             !RTS_ISSET(target,RTS_RECEIVING) ||
             target->p_getfrom_e!=owner->p_endpoint ||
             boot_user_io[target->p_nr].endpoint!=target->p_endpoint)
@@ -1563,6 +2046,10 @@ preflight_grant(struct proc *p, const message *m)
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
         int op=boot_user_io[target->p_nr].op;
+        if (p==proc_addr(MFS_PROC_NR) &&
+            !boot_mfs_grant_direction(boot_mfs_io.op,op,write,
+                !!(priv(target)->s_flags&SYS_PROC)))
+            return EPERM;
         if (tty && boot_user_io[target->p_nr].tty_op==CDEV_IOCTL) {
             /* The actual original ordinary TTY ioctl, matching CDEV ioctl
              * and exact common VFS-magic grant; no generic device access. */
@@ -1576,17 +2063,16 @@ preflight_grant(struct proc *p, const message *m)
             if (op!=VFS_FSTAT || start!=base || len!=length ||
                 length!=sizeof(struct stat) || offset!=0 || bytes!=length)
                 return EPERM;
-        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op==REQ_GETDENTS) {
+        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_io.op==REQ_GETDENTS) {
             /* Directory data may be returned in several consecutive
              * records, but the grant must describe precisely the
              * original directory syscall's buffer and length. */
             if (op!=VFS_GETDENTS ||
                 !amd64_directory_io_range(base,length,start,len,offset,bytes))
                 return EPERM;
-        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op!=REQ_READ) {
-            if (start!=base || (boot_mfs_read.op==REQ_STAT ?
-                (op!=VFS_STAT && op!=VFS_LSTAT && op!=VFS_FSTAT) :
-                (boot_mfs_read.op!=REQ_RDLINK || op!=VFS_READLINK))) return EPERM;
+        } else if (p==proc_addr(MFS_PROC_NR) &&
+            boot_mfs_io.op!=REQ_READ && boot_mfs_io.op!=REQ_WRITE) {
+            if (start!=base) return EPERM;
         } else if (op!=(write ? VFS_WRITE : VFS_READ) ||
             (tty && (boot_user_io[target->p_nr].tty_op!=(write ? CDEV_WRITE : CDEV_READ) ||
                 boot_user_io[target->p_nr].tty_grant!=id || start!=base || len!=length)))
@@ -1786,13 +2272,47 @@ vfs_path_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
     struct proc *u=endpoint_lookup(source);
     if (vfs!=proc_addr(VFS_PROC_NR) || vfs!=get_cpulocal_var(proc_ptr) ||
         !u || u->p_nr<0 || u->p_nr>=NR_PROCS || !amd64_boot_copy_ready(u) ||
-        (priv(u)->s_flags&SYS_PROC) || !RTS_ISSET(u,RTS_RECEIVING) ||
-        u->p_getfrom_e!=vfs->p_endpoint ||
+        ((priv(u)->s_flags&SYS_PROC) &&
+         !boot_rs_file_io(u,boot_user_io[u->p_nr].op)) ||
+        !RTS_ISSET(u,RTS_RECEIVING) || u->p_getfrom_e!=vfs->p_endpoint ||
         (destination!=SELF && destination!=vfs->p_endpoint) ||
         boot_user_io[u->p_nr].endpoint!=source || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE ||
-        src!=boot_user_io[u->p_nr].path || n!=boot_user_io[u->p_nr].path_len)
+        !((src==boot_user_io[u->p_nr].path && n==boot_user_io[u->p_nr].path_len) ||
+          (boot_user_io[u->p_nr].op==VFS_RENAME &&
+           src==boot_user_io[u->p_nr].second_path && n==boot_user_io[u->p_nr].second_len)))
         return EPERM;
     return check_range(u,src,n,0)==OK && check_range(vfs,dst,n,1)==OK ? OK : EFAULT;
+}
+
+/* Admit only the original blocked caller's exact struct flock. The
+ * common VFS lock handler checks the file descriptor, sharing mode,
+ * ownership and lock conflicts. F_GETLK alone has a write-back, after
+ * the input was successfully read. F_SETLKW may be retried on revival. */
+static int
+vfs_try_copy_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    if (vfs!=proc_addr(VFS_PROC_NR) || vfs!=get_cpulocal_var(proc_ptr))
+        return EPERM;
+    if (source==SELF) source=vfs->p_endpoint;
+    if (destination==SELF) destination=vfs->p_endpoint;
+    int input=destination==vfs->p_endpoint && source!=vfs->p_endpoint;
+    if (!input && (source!=vfs->p_endpoint || destination==vfs->p_endpoint))
+        return EPERM;
+    struct proc *u=endpoint_lookup(input ? source : destination);
+    if (!u || u->p_nr<0 || u->p_nr>=NR_PROCS ||
+        boot_user_io[u->p_nr].op!=VFS_FCNTL)
+        return vfs_path_allowed(vfs,source,src,destination,dst,n);
+    if (!amd64_boot_copy_ready(u) || (priv(u)->s_flags&SYS_PROC) ||
+        !RTS_ISSET(u,RTS_RECEIVING) || RTS_ISSET(u,RTS_SENDING) ||
+        (u->p_misc_flags&MF_DELIVERMSG) || u->p_getfrom_e!=vfs->p_endpoint ||
+        boot_user_io[u->p_nr].endpoint!=u->p_endpoint ||
+        !amd64_flock_transfer(boot_user_io[u->p_nr].flock_cmd,input,
+            boot_user_io[u->p_nr].flock_read,boot_user_io[u->p_nr].start,
+            boot_user_io[u->p_nr].length,input ? src : dst,n))
+        return EPERM;
+    return check_range(input ? u : vfs,src,n,0)==OK &&
+        check_range(input ? vfs : u,dst,n,1)==OK ? OK : EFAULT;
 }
 
 /* Copy only the original path/frame named by the actual PM_EXEC and
@@ -1846,6 +2366,15 @@ static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_GETKSIG:
+        /* Existing signal-manager handler also checks each target's manager. */
+        return p==proc_addr(PM_PROC_NR) && p->p_endpoint==PM_PROC_NR ? OK : EPERM;
+    case SYS_ENDKSIG: {
+        struct proc *target=endpoint_lookup(m->m_sigcalls.endpt);
+        return p==proc_addr(PM_PROC_NR) && p->p_endpoint==PM_PROC_NR &&
+            target && priv(target) && priv(target)->s_sig_mgr==PM_PROC_NR &&
+            RTS_ISSET(target,RTS_SIG_PENDING) ? OK : EPERM;
+    }
     case SYS_CLEAR: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_sys_clear.endpt);
         if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||
@@ -1857,22 +2386,29 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_RUNCTL: {
         struct proc *target=endpoint_lookup(m->RC_ENDPT);
         if (p!=proc_addr(PM_PROC_NR) || p!=get_cpulocal_var(proc_ptr) ||
-            !target || target->p_nr<NR_BOOT_MODULES || target->p_nr>=NR_PROCS ||
-            !amd64_boot_copy_ready(target) || priv(target)!=priv_addr(USER_PRIV_ID) ||
-            (priv(target)->s_flags&SYS_PROC))
+            !target || !amd64_boot_copy_ready(target) ||
+            priv(target)!=priv_addr(USER_PRIV_ID) || (priv(target)->s_flags&SYS_PROC) ||
+            !amd64_pm_runctl_slot(target->p_nr,target->p_endpoint,
+                NR_BOOT_MODULES,NR_PROCS,INIT_PROC_NR,
+                priv(target)->s_sig_mgr==PM_PROC_NR))
             return EPERM;
         int receiving=RTS_ISSET(target,RTS_RECEIVING);
         int from_pm=target->p_getfrom_e==p->p_endpoint;
         int stopped=RTS_ISSET(target,RTS_PROC_STOP);
+        /* Exit/exec stop remains a dynamic-user operation; INIT only
+         * participates in the ordinary caught-signal stop/resume pair. */
         if (m->RC_ACTION==RC_STOP && !m->RC_FLAGS)
-            return receiving && from_pm ? OK : EPERM;
+            return target->p_nr>=NR_BOOT_MODULES && ((receiving && from_pm) ||
+                boot_pagefault_signal_pending(target)) ? OK : EPERM;
         /* A normal PM signal stop may interrupt a pending PM or VFS
          * call. Do not admit unrelated running/sending processes here.
          * The common do_runctl handler sets the actual stop/delay flags. */
         if (m->RC_ACTION==RC_STOP && m->RC_FLAGS==RC_DELAY)
-            return amd64_pm_delay_waiting(receiving,from_pm ||
+            return (amd64_pm_delay_waiting(receiving,from_pm ||
                 target->p_getfrom_e==proc_addr(VFS_PROC_NR)->p_endpoint,
-                RTS_ISSET(target,RTS_SENDING),stopped) ? OK : EPERM;
+                RTS_ISSET(target,RTS_SENDING),stopped) ||
+                (boot_pagefault_signal_pending(target) &&
+                 !RTS_ISSET(target,RTS_SENDING) && !stopped)) ? OK : EPERM;
         if (m->RC_ACTION==RC_RESUME && !m->RC_FLAGS)
             return amd64_pm_signal_resume_matches(
                 &boot_pm_signal_stop[target->p_nr],target->p_endpoint,stopped) ? OK : EPERM;
@@ -1923,6 +2459,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
         return p==proc_addr(PM_PROC_NR) ? OK : EPERM;
     case SYS_SCHEDCTL: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedctl.endpoint);
+        if (boot_static_sched_service(target))
+            return boot_rs_sched_claim(p,target,m);
         /* PM requests scheduling through SCHED, which claims INIT first. */
         if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
             !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
@@ -1934,10 +2472,16 @@ boot_service_request_allowed(struct proc *p, const message *m)
     }
     case SYS_SCHEDULE: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedule.endpoint);
-        if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
-            !boot_ipc_target_ready(target) || target->p_scheduler!=p ||
-            (priv(target)->s_flags&SYS_PROC) ||
+        int system=boot_static_sched_service(target);
+        if (p!=proc_addr(SCHED_PROC_NR) || !target || target->p_scheduler!=p ||
+            (!system && ((target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES) ||
+             !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC))) ||
+            (system && boot_rs_start.schedule_pending==RS_SCHED_CLAIMED &&
+             target->p_endpoint==boot_rs_start.priv_target &&
+             !boot_rs_sched_initial(p,target,m)) ||
             m->m_lsys_krn_schedule.priority < -1 ||
+            (system && m->m_lsys_krn_schedule.priority==TASK_Q) ||
+            (system && m->m_lsys_krn_schedule.quantum>500) ||
             m->m_lsys_krn_schedule.priority >= NR_SCHED_QUEUES ||
             (m->m_lsys_krn_schedule.quantum<=0 &&
              m->m_lsys_krn_schedule.quantum!=-1) ||
@@ -1987,7 +2531,7 @@ boot_service_request_allowed(struct proc *p, const message *m)
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(VFS_PROC_NR) && m->m_lsys_krn_sys_copy.flags==CP_FLAG_TRY)
-            return vfs_path_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+            return vfs_try_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
@@ -2071,7 +2615,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         if (p==proc_addr(MFS_PROC_NR) &&
             (op==SEND || op==SENDNB || op==SENDREC) &&
             (endpoint_t)f->di==proc_addr(VFS_PROC_NR)->p_endpoint)
-            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+            memset(&boot_mfs_io,0,sizeof(boot_mfs_io));
         if (op==SENDA) {
             admission=preflight_senda(p,f->si,f->di);
             if (admission==OK) {
@@ -2173,6 +2717,27 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_ENDKSIG) {
+                struct proc *target=endpoint_lookup(request.m_sigcalls.endpt);
+                message reply;
+                if (boot_pagefault_user(target) &&
+                    amd64_native_fault_matches(&boot_pagefault[target->p_nr],
+                        target->p_endpoint,target->p_seg.p_cr3,AMD64_NATIVE_FAULT_SIGNAL) &&
+                    copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK &&
+                    !RTS_ISSET(target,RTS_SIG_PENDING))
+                    amd64_boot_forget_pagefault(target);
+            }
+            boot_rs_sched_result(p,&request,f->di);
+            /* RS main requests machine info after its boot-init loop.
+             * Use only the successful ordinary reply as readiness evidence. */
+            if (p==rs && request.m_type==SYS_GETINFO &&
+                request.m_lsys_krn_sys_getinfo.request==GET_MACHINE) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK)
+                    boot_vm_finish_supervisor(p);
+            }
             if (p==rs && boot_rs_edit_active(p) &&
                 request.m_type==SYS_PRIVCTL &&
                 request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS) {
@@ -2184,8 +2749,9 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                     boot_rs_update_consumed &&
                     copy_msg_from_user((message *)f->di,&reply)==OK &&
                     reply.m_source==SYSTEM && reply.m_type==OK &&
-                    boot_rs_update_applied(target,&boot_rs_update_snapshot))
-                    boot_rs_start.schedule_pending=1;
+                    boot_rs_update_applied(target,&boot_rs_update_snapshot) &&
+                    (priv(target)->s_flags&SYS_PROC))
+                    boot_rs_start.schedule_pending=RS_SCHED_PROVED;
             }
             if (p==rs && boot_rs_edit_active(p) && request.m_type==SYS_GETINFO &&
                 request.m_lsys_krn_sys_getinfo.request==GET_PRIV) {
@@ -2205,7 +2771,9 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                     boot_rs_start.priv_read=1;
                 }
             }
-            if (run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) {
+            if ((run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) ||
+                (run_slot==INIT_PROC_NR && run_endpoint==INIT_PROC_NR &&
+                 request.m_type==SYS_RUNCTL)) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                     panic("native PM runctl result copy");
@@ -2464,11 +3032,22 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
     if (!vmcheck) {
         struct proc *vfs=proc_addr(VFS_PROC_NR);
         if (!caller && !grant_owner && src && dst && get_cpulocal_var(proc_ptr)==vfs) {
-            int r=vfs_path_allowed(vfs,src->proc_nr_e,src->offset,
+            int r=vfs_try_copy_allowed(vfs,src->proc_nr_e,src->offset,
                 dst->proc_nr_e,dst->offset,n);
             if (r!=OK) return r;
-            r=copy_vm(endpoint_lookup(src->proc_nr_e),src->offset,page,n,0);
-            return r==OK ? copy_vm(vfs,dst->offset,page,n,1) : r;
+            struct proc *from=endpoint_lookup(src->proc_nr_e);
+            struct proc *to=endpoint_lookup(dst->proc_nr_e);
+            r=copy_vm(from,src->offset,page,n,0);
+            if (r!=OK) return r;
+            r=copy_vm(to,dst->offset,page,n,1);
+            if (r!=OK) return r;
+            struct proc *user=from==vfs ? to : from;
+            if (boot_user_io[user->p_nr].op==VFS_FCNTL) {
+                if (from==vfs) /* one successful F_GETLK writeback */
+                    memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
+                else boot_user_io[user->p_nr].flock_read=1;
+            }
+            return OK;
         }
         /* Only the ordinary CPF_TRY operation admitted above may use
          * the existing non-VM-check safecopy entry. */
@@ -2485,11 +3064,18 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         if (grant_io_target) {
             /* The common verifier resolved the magic grant. Confirm
              * the exact peer, direction, mode and addresses again. */
-            if ((caller!=proc_addr(TTY_PROC_NR) && caller!=proc_addr(PFS_PROC_NR) &&
-                (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE)) ||
+            if (!amd64_boot_copy_ready(grant_io_target) ||
+                (caller!=proc_addr(TTY_PROC_NR) && caller!=proc_addr(PFS_PROC_NR) &&
+                (caller!=proc_addr(MFS_PROC_NR) ||
+                 !boot_mfs_io.active || boot_mfs_io.awaiting_block ||
+                 boot_mfs_io.cache_op || boot_mfs_io.id!=grant_io_id ||
+                 grant_io_target->p_nr<0 || grant_io_target->p_nr>=NR_PROCS ||
+                 !boot_mfs_grant_direction(boot_mfs_io.op,
+                    boot_user_io[grant_io_target->p_nr].op,
+                    grant_access==CPF_READ,
+                    !!(priv(grant_io_target)->s_flags&SYS_PROC)))) ||
                 !!vmcheck==grant_io_try || src->offset!=grant_io_source ||
                 dst->offset!=grant_io_destination ||
-                !amd64_boot_copy_ready(grant_io_target) ||
                 !RTS_ISSET(grant_io_target,RTS_RECEIVING) ||
                 grant_io_target->p_getfrom_e!=grant_owner->p_endpoint)
                 return EPERM;

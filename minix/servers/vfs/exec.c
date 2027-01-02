@@ -190,11 +190,26 @@ native_exec_name(endpoint_t ep, vir_bytes path, size_t len, char *dest)
     return memchr(dest,0,len)==dest+len-1 ? OK : EINVAL;
 }
 
+/* Static native exec does not support a credential transition. Permit
+ * a marked executable only when the file IDs match both existing real
+ * and effective IDs; PM independently checks saved IDs and tracing. */
 static int
-native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
+native_exec_identity_unchanged(const struct exec_info *args,const struct fproc *caller)
+{
+    if (!args || !caller) return 0;
+    if (!args->allow_setuid) return 1;
+    return args->allow_setuid==1 && args->new_uid==caller->fp_effuid &&
+        args->new_gid==caller->fp_effgid && caller->fp_realuid==caller->fp_effuid &&
+        caller->fp_realgid==caller->fp_effgid;
+}
+
+static int native_exec_finish(endpoint_t, int);
+
+static int
+native_exec_stage(struct vfs_exec_info *execi, const struct fproc *caller, endpoint_t ep,
     const char *frame, size_t frame_len, vir_bytes ps, vir_bytes *pc, vir_bytes *sp)
 {
-    if (execi->args.allow_setuid || !execi->vp || execi->vp->v_size<=0 ||
+    if (!native_exec_identity_unchanged(&execi->args,caller) || !execi->vp || execi->vp->v_size<=0 ||
         (uint64_t)execi->vp->v_size>MINIX_NATIVE_EXEC_FILE_MAX ||
         !frame_len || frame_len>MINIX_NATIVE_EXEC_STACK_MAX ||
         elf_has_interpreter(execi->args.hdr,execi->args.hdr_len,NULL,0)!=0)
@@ -224,7 +239,8 @@ native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
     }
     descriptor=cpf_grant_direct(VM_PROC_NR,(vir_bytes)&request,sizeof(request),CPF_READ);
     if (!GRANT_VALID(descriptor)) { r=ENOMEM; goto grants; }
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.VMPCTL_WHO=ep;
     m.VMPCTL_PARAM=VMPPARAM_NATIVE_EXEC_STAGE;
     m.VMPCTL_M1=descriptor;
@@ -233,7 +249,11 @@ native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
     if (r==OK) {
         *pc=(vir_bytes)m.VMPCTL_M1;
         *sp=(vir_bytes)m.VMPCTL_LEN;
-        if (!*pc || !*sp) r=EFAULT;
+        if (!*pc || !*sp) {
+            if (native_exec_finish(ep,VMPPARAM_NATIVE_EXEC_ABORT)!=OK)
+                panic("native exec malformed stage rollback");
+            r=EFAULT;
+        }
     }
 grants:
     if (GRANT_VALID(descriptor)) cpf_revoke(descriptor);
@@ -246,7 +266,8 @@ out:
 static int
 native_exec_finish(endpoint_t ep, int command)
 {
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.VMPCTL_WHO=ep;
     m.VMPCTL_PARAM=command;
     return _taskcall(VM_PROC_NR,VM_PROCCTL,&m);
@@ -345,7 +366,7 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
 #if defined(__x86_64__) && defined(__LP64__)
   if (native_child) {
     if (is_script(&execi) || !ps_str) FAILCHECK(ENOTSUP);
-    r=native_exec_stage(&execi,fp->fp_endpoint,mbuf,frame_len,*ps_str,pc,newsp);
+    r=native_exec_stage(&execi,fp,fp->fp_endpoint,mbuf,frame_len,*ps_str,pc,newsp);
     if (r!=OK) goto pm_execfinal;
     execi.args.proc_e=fp->fp_endpoint;
     execi.args.frame_len=frame_len;
@@ -354,7 +375,8 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
     if (r==OK)
         r=native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_COMMIT);
     if (r!=OK) {
-        (void)native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_ABORT);
+        if (native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_ABORT)!=OK)
+            panic("native exec rollback not confirmed");
         goto pm_execfinal;
     }
     clo_exec(fp);

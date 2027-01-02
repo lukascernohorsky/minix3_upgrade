@@ -101,7 +101,7 @@ main(int argc, char *argv[])
 	}
 	else if ((fd1 = open(file1, O_RDONLY, 0)) < 0) {
 		if (!sflag)
-			warn("%s", file1);
+			warn("open %s", file1);
 		exit(ERR_EXIT);
 	}
 	if (strcmp(file2 = argv[1], "-") == 0) {
@@ -114,7 +114,7 @@ main(int argc, char *argv[])
 	}
 	else if ((fd2 = open(file2, O_RDONLY, 0)) < 0) {
 		if (!sflag)
-			warn("%s", file2);
+			warn("open %s", file2);
 		exit(ERR_EXIT);
 	}
 
@@ -135,12 +135,12 @@ main(int argc, char *argv[])
 
 	if (!special) {
 		if (fstat(fd1, &sb1))
-			err(ERR_EXIT, "%s", file1);
+			err(ERR_EXIT, "fstat %s", file1);
 		if (!S_ISREG(sb1.st_mode))
 			special = 1;
 		else {
 			if (fstat(fd2, &sb2))
-				err(ERR_EXIT, "%s", file2);
+				err(ERR_EXIT, "fstat %s", file2);
 			if (!S_ISREG(sb2.st_mode))
 				special = 1;
 		}

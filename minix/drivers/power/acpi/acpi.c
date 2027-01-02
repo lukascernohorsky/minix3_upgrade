@@ -11,12 +11,18 @@ struct machine machine;
 /* don't know where ACPI tables are, we may need to access any memory */
 static int init_mem_priv(void)
 {
+#if defined(__x86_64__)
+	/* The native port does not yet have a qualified, firmware-derived
+	 * resource inventory. Never request the legacy blanket grant here. */
+	return ENOTSUP;
+#else
 	struct minix_mem_range mr;
 
 	mr.mr_base = 0;
 	mr.mr_limit = 0xffffffff;
 
 	return sys_privctl(SELF, SYS_PRIV_ADD_MEM, &mr);
+#endif
 }
 
 static void set_machine_mode(void)
@@ -135,6 +141,8 @@ static void sef_local_startup()
   /* Let SEF perform startup. */
   sef_startup();
 }
+
+int main(void);
 
 int main(void)
 {

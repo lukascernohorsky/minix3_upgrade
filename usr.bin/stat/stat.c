@@ -562,8 +562,20 @@ output(const struct stat *st, const char *file,
 }
 
 /*
- * Arranges output according to a single parsed format substring.
+ * Copy the unencoded prefix without stepping past an empty path.
  */
+static size_t
+stat_vis_prefix(char *dst, const char *src, size_t prefixlen)
+{
+	size_t len = strlen(src);
+
+	if (prefixlen > len)
+		prefixlen = len;
+	memcpy(dst, src, prefixlen);
+	return prefixlen;
+}
+
+/* Arranges output according to a single parsed format substring. */
 static int
 format1(const struct stat *st,
     const char *file,
@@ -575,7 +587,8 @@ format1(const struct stat *st,
 	u_int64_t data;
 	char *stmp, lfmt[24], tmp[20];
 	const char *sdata;
-	char smode[12], sid[12], path[PATH_MAX + 4], visbuf[PATH_MAX * 4 + 4];
+	char smode[12], sid[3 + sizeof(long) * CHAR_BIT];
+	char path[PATH_MAX + 4], visbuf[PATH_MAX * 4 + 4];
 	struct passwd *pw;
 	struct group *gr;
 	struct tm *tm;
@@ -732,8 +745,8 @@ format1(const struct stat *st,
 			nsecs = st->st_ctimensec;
 #endif
 		}
-		/* FALLTHROUGH */
 #if HAVE_STRUCT_STAT_ST_BIRTHTIME
+		/* FALLTHROUGH */
 	case SHOW_st_btime:
 		if (!gottime) {
 			gottime = 1;
@@ -1002,7 +1015,7 @@ format1(const struct stat *st,
 	 */
 	if ((flags & FLAG_POUND) != 0 && ofmt == FMTF_STRING) {
 		flags &= !FLAG_POUND;
-		strncpy(visbuf, sdata, prefixlen);
+		prefixlen = stat_vis_prefix(visbuf, sdata, prefixlen);
 		strnvis(visbuf + prefixlen, sizeof(visbuf) - prefixlen,
 		    sdata + prefixlen, VIS_WHITE | VIS_OCTAL | VIS_CSTYLE);
 		sdata = visbuf;

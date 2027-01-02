@@ -437,6 +437,8 @@ static struct fsdriver pfs_table = {
 /*
  * The main routine of this service.
  */
+int main(void);
+
 int
 main(void)
 {

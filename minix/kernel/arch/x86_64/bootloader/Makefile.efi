@@ -1,0 +1,30 @@
+# Native AMD64 PE32+ UEFI loader. Use the same freestanding loader and
+# NetBSD memory providers as the BIOS transport, without guest probes.
+# Build in a dedicated external object directory.
+ARCH=${SRCTOP}/minix/kernel/arch/x86_64
+LOADER=${ARCH}/bootloader
+COMMON=${SRCTOP}/common/lib/libc/string
+SOURCES=${LOADER}/native_efi_main.c ${LOADER}/native_efi_finish.c \
+    ${LOADER}/native_efi_identity.c \
+    ${LOADER}/native_loader.c ${LOADER}/native_transfer.S \
+    ${ARCH}/boot_memory.c ${ARCH}/experimental/bootstrap_memory.c \
+    ${COMMON}/memcpy.c ${COMMON}/memset.c ${COMMON}/memcmp.c \
+    ${COMMON}/memchr.c ${COMMON}/strlen.c
+OBJECTS=${SOURCES:T:R:S/$/.o/}
+
+all: BOOTX64.EFI
+
+BOOTX64.EFI: ${OBJECTS}
+	${LD} -m elf_x86_64 -r --fatal-warnings ${OBJECTS} -o loader.elf
+	${NM} -u loader.elf > imports
+	test ! -s imports
+	${READELF} -rW ${OBJECTS} > relocations
+	! grep -E 'GOTPCREL|GOTPC32|GOT64' relocations
+	${LD} -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section \
+	    --no-insert-timestamp -nostdlib --fatal-warnings ${OBJECTS} -o ${.TARGET}
+
+.for source in ${SOURCES}
+${source:T:R}.o: ${source}
+	${CC} ${CPPFLAGS} ${CFLAGS} -MMD -MP -MF ${.TARGET:R}.d -c ${source} -o ${.TARGET}
+.sinclude "${source:T:R}.d"
+.endfor

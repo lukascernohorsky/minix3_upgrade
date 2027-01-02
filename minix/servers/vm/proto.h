@@ -19,6 +19,7 @@ struct phys_region;
 /* acl.c */
 void acl_init(void);
 int acl_check(struct vmproc *vmp, int call);
+int acl_is_system(const struct vmproc *vmp);
 void acl_set(struct vmproc *vmp, bitchunk_t *mask, int sys_proc);
 void acl_fork(struct vmproc *vmp);
 void acl_clear(struct vmproc *vmp);
@@ -34,6 +35,8 @@ phys_clicks alloc_vm_self(int pages);
 int vm_native_heap_brk(vir_bytes addr);
 int vm_native_service_heap_brk(struct vmproc *, vir_bytes);
 int vm_native_exec_anon_owner(struct vmproc *);
+int vm_native_user_anon_owner(struct vmproc *);
+int vm_native_rs_image(struct vmproc *);
 #endif
 phys_clicks alloc_mem(phys_clicks clicks, u32_t flags);
 void memstats(int *nodes, int *pages, int *largest);
@@ -46,6 +49,16 @@ void mem_add_total_pages(int pages);
 #define usedpages_add(a, l) usedpages_add_f(a, l, __FILE__, __LINE__)
 
 void mem_init(struct memory *chunks);
+
+/* Internal physical-page ownership registry and allocator backend. */
+#include "phys_owner.h"
+int vm_phys_device_overlap(uint64_t, uint64_t);
+int vm_phys_balloon_hold(phys_clicks, unsigned);
+int vm_phys_balloon_release(uint64_t, uint64_t);
+int vm_phys_external_hold(uint64_t, uint64_t, int);
+int vm_phys_external_online(uint64_t, uint64_t);
+int vm_phys_external_offline(uint64_t, uint64_t, int);
+int vm_phys_direct_alias(uint64_t, uint64_t);
 
 /* Internal DMA lease allocator: no public VM IPC ABI. */
 #include "dma_lease.h"
@@ -182,21 +195,42 @@ int map_free_proc(struct vmproc *vmp);
 #if defined(__x86_64__) && defined(__LP64__)
 struct vm_pt64_user_page;
 int map_boot_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+int map_fork_regions_add(struct vmproc *, struct vmproc *,
+    const struct vm_pt64_user_page *, size_t);
+int map_fork_regions_transfer(struct vmproc *, const struct pt64_vm_boot_page *,
+    size_t, struct pt64_vm_boot_page *, size_t *);
+void map_fork_regions_discard(struct vmproc *);
 int map_exec_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_exec_regions_reparent(struct vmproc *);
 int map_exec_fork_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t);
+int map_retired_exec_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t, int);
+struct vm_native_borrowed_file_ref;
+int map_native_borrowed_file_inventory(const struct vmproc *,
+    struct vm_native_borrowed_file_ref *, size_t *, size_t);
+struct vm_native_predecessor_page;
+int map_native_predecessor_inventory(const struct vmproc *,
+    const struct vm_pt64_user_page *, size_t,
+    struct vm_native_predecessor_page *, size_t *, size_t);
 int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);
 int pt_verify_boot_regions(struct vmproc *);
+int pt_verify_rs_memory(struct vmproc *);
 int pt_clone_boot_root(struct vmproc *, pt_t *, struct pt64_vm_boot_page *, size_t, size_t *);
 void pt_discard_boot_clone(pt_t *, struct pt64_vm_boot_page *, size_t);
 int pt_release_user_root(struct vmproc *);
 int pt_commit_boot_fork(struct vmproc *, struct vmproc *);
 int pt_stage_native_exec(struct vmproc *, cp_grant_id_t, vir_bytes *, vir_bytes *);
+int pt_stage_native_rs_image(struct vmproc *, cp_grant_id_t, int, size_t *);
 int pt_commit_native_exec(struct vmproc *);
 int pt_abort_native_exec(struct vmproc *);
+void pt_reap_native_exec(void);
+int pt_verify_native_borrowed_inventory(struct vmproc *);
+const struct vmproc *pt_native_retired_metadata_at(size_t slot);
 #endif
+/* Metadata-only census; not a live endpoint or page-table lookup. */
+size_t vm_metadata_image_count(void);
+const struct vmproc *vm_metadata_image_at(size_t index);
 int map_proc_copy(struct vmproc *dst, struct vmproc *src);
 int map_proc_copy_range(struct vmproc *dst, struct vmproc *src, struct
 	vir_region *start_src_vr, struct vir_region *end_src_vr);
@@ -215,6 +249,8 @@ void printregionstats(struct vmproc *vmp);
 void map_setparent(struct vmproc *vmp);
 u32_t vrallocflags(u32_t flags);
 int map_free(struct vir_region *region);
+void map_discard_unbacked_file_region(struct vir_region *region);
+void map_discard_file_placeholder(struct vir_region *, vir_bytes);
 struct phys_region *physblock_get(struct vir_region *region, vir_bytes offset);
 void physblock_set(struct vir_region *region, vir_bytes offset,
 	struct phys_region *newphysr);
@@ -251,7 +287,8 @@ void pb_unreferenced(struct vir_region *region, struct phys_region *pr, int rm);
 void pb_link(struct phys_region *newphysr, struct phys_block *newpb,
         vir_bytes offset, struct vir_region *parent);
 int mem_cow(struct vir_region *region,
-        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page);
+        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page,
+        unsigned clearend);
 
 /* mem_directphys.c */
 void phys_setphys(struct vir_region *vr, phys_bytes startaddr);
@@ -269,8 +306,14 @@ int do_clearcache(message *m);
 struct cached_page *find_cached_page_bydev(dev_t dev, u64_t dev_off,
 	ino_t ino, u64_t ino_off, int touchlru);
 struct cached_page *find_cached_page_byino(dev_t dev, ino_t ino, u64_t ino_off, int touchlru);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+void vm_native_mfs_cache_unpin(struct phys_block *);
+#endif
 int addcache(dev_t dev, u64_t def_off, ino_t ino, u64_t ino_off, int flags,
 	struct phys_block *pb);
+int cache_has_file_refs(const struct cached_page *);
+int replacecache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
+    struct phys_block *pb);
 void cache_sanitycheck_internal(void);
 int cache_freepages(int pages);
 void get_stats_info(struct vm_stats_info *vsi);
@@ -279,20 +322,29 @@ void rmcache(struct cached_page *cp);
 void clear_cache_bydev(dev_t dev);
 
 /* vfs.c */
+/* FDLOOKUP reserves cbarg for an internal int success/adoption flag:
+ * its callback sets the flag only if the duplicated fd is adopted. */
 int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset,
 	u32_t len, vfs_callback_t reply_callback, void *cbarg, void *state,
 	int statelen);
 int do_vfs_reply(message *m);
+int vfs_image_busy(endpoint_t);
+int vfs_image_transition_begin(endpoint_t);
+int vfs_image_transition_held(endpoint_t);
+int vfs_image_transition_end(endpoint_t);
+struct vfs_request_node;
+struct vfs_request_node *vfs_close_reserve(void);
+void vfs_close_reserved(struct vfs_request_node *, int fd, endpoint_t who);
 
 /* mem_file.c */
-int mappedfile_setfile(struct vmproc *owner, struct vir_region *region,
+int mappedfile_setfile(struct vir_region *region,
 	int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclose);
+	dev_t dev, ino_t ino, u16_t clearend, int shared, int prefill,
+	int mayclose, int *adopted);
 
 /* fdref.c */
-struct fdref *fdref_new(struct vmproc *owner, ino_t ino, dev_t dev, int fd);
-struct fdref *fdref_dedup_or_new(struct vmproc *owner, ino_t ino, dev_t dev,
-	int fd, int mayclose);
+struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
+	int mayclose, int *adopted);
 void fdref_ref(struct fdref *ref, struct vir_region *region);
 void fdref_deref(struct vir_region *region);
 void fdref_sanitycheck(void);

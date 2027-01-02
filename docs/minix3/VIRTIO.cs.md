@@ -54,29 +54,42 @@ Skript nevytváří TAP ani bridge a nemění síť hostitele.
 Verze bhyve určuje nabízený transport; moderní režim v bhyve zatím nebyl
 ověřen skutečným během.
 
-## Příprava zařízení VirtIO RNG (nezapnuté)
+## Služba VirtIO RNG (volitelná, guest test dosud neproveden)
 
-CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
-přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
-bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
-Každý logický požadavek dostává nenulové rostoucí číslo pouze v rámci
-instance; přijímá se pouze odpovídající dokončení. Neodpovídající
-logické dokončení zastaví pomocnou část bez vydání dat. Číslo není
-oprávněním ani důkazem vlastnictví/dokončení transportu.
-Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
-entropii, není napojena na systémový random pool a neobsahuje službu,
-uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
-musí samostatně prokázat dokončení a zastavení zařízení; stav pomocné
-části není důkaz zastavení hardwaru.
+Sestavení i386 instaluje samostatnou uživatelskou službu
+`/service/virtio_rng`, využívající existující legacy/modern PCI transport
+se split frontou a INTx (1af4:1005 a 1af4:1044). Ovladač zařazuje jeden
+zarovnaný zapisovatelný DMA buffer 256 B, ověřuje vlastnictví dokončení a
+počet skutečně předaných bajtů a předává je službě `random` grantem pouze
+pro čtení. Příjemce kontroluje identitu odesílatele podle RS/DS, délku i
+grant. Přimíchává bajty do SHA-256 poolu nula s **nulovým** přiznáním
+entropie. Nemění se požadovaný práh seedování ani stávající zdroje
+náhody jádra; samotné RNG tedy neodblokuje dosud neseedovaný systém.
+
+Ovladač záložně kontroluje frontu jednou za sekundu a omezuje nové
+požadavky na jeden za alarm. Prázdné dokončení nic nepřidává, krátké
+přidá pouze vrácené bajty. Při timeoutu, chybném dokončení či ukončení
+nejprve provede reset transportu a až poté uvolní DMA paměť. Nepotvrzený
+reset není důkaz zastavení DMA. Nemění se rozložení IPC zprávy; služba se
+při běžném bootu automaticky nespouští.
 
 ```sh
+sh releasetools/test_virtio_rng_service.sh
+VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
 sh releasetools/test_virtio_rng_core.sh
 ```
 
-Test ověřuje běžné čtení, zastavení a produkční objekt ELF32; nejde
-o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
+Hostitelský test používá skutečný ovladač, příjemce, SHA-256 pool a
+staging s testovací frontou a granty. Produkční objekty se sestaví
+pro i386 UP/SMP i AMD64 IPC 56/120. Není to link celé služby ani
+důkaz provozu v hostovaném systému. Guest test se spustí s nově
+sestaveným HDD obrazem a odpovídajícím OVMF podle [EN postupu](VIRTIO.md#virtio-rng-service-opt-in-guest-qualification-pending)
+(profil `--virtio-rng`, resp. `--virtio-rng --virtio-modern`). Vyžaduje
+dva starty a ukončení služby, skutečné doručení do random poolu a
+čtení 32 B z `/dev/urandom` po každém startu. QEMU a bhyve zůstávají
+neověřené.
 
-## Příprava konzole VirtIO (nezapnutá)
+## Staging část konzole VirtIO (historická příprava)
 
 Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
 ve dvou bufferech po 256 bajtech. Příjem rezervuje nejvýše volnou
@@ -538,3 +551,398 @@ Inverzní diagnostická funkce absolutní osy vrací uzavřený interval
 celočíselných souřadnic odpovídajících zadanému logickému indexu.
 Některé indexy nemusí mít žádnou odpovídající souřadnici. Jde pouze
 o aritmetiku, nikoli kalibraci, pohyb ukazatele nebo vstupní událost.
+
+### Ověření otevření zařízení VirtIO Block na i386
+
+Otevření neexistujícího či prázdného oddílu po běžném načtení tabulky oddílů
+nově vrátí `ENXIO`, aniž zvýší počet otevření nebo rozšíří fond vláken.
+Platná otevření celého disku, primárního oddílu a pododdílu zůstávají
+zachována, stejně jako odmítnutí zápisu na zařízení pouze pro čtení.
+Test skutečných funkcí s inertní geometrií ověřuje první i opakované otevření,
+změnu tabulky oddílů, neplatná čísla zařízení a evidenci vláken a otevření.
+Samostatně se sestavují skutečné objekty ELF32 a testuje přenos do paměti;
+nejde o ověření fyzického hardwaru ani trvalého zápisu na disk.
+
+### Stav zápisu při posledním zavření
+
+Pokud zařízení vyjednalo podporu FLUSH, VirtIO Block nyní předá chybu
+vyprázdnění vyrovnávací paměti při posledním zavření v odpovědi ovladače.
+Selhání neudržuje otevřenou referenci, nebrání zmenšení počtu workerů
+ani požadovanému ukončení ovladače. Zařízení bez FLUSH se zavírají jako
+dříve; výslovný požadavek FLUSH stále vrací `EOPNOTSUPP`.
+Regrese skutečného ovladače nad paměťovým diskem pokrývá ne-poslední
+a poslední zavření, úspěšný FLUSH, chybu I/O, chybu zařazení do fronty,
+nepodporovaný FLUSH, opakované zavření a čekající ukončení. Samostatně
+se ověřují skutečné objekty a linkování ELF32 UP/SMP. Nejde o ověření
+trvalého zápisu na fyzickém disku ani o živý test zařízení v QEMU.
+
+### Evidence fyzických úseků při čtení a zápisu
+
+Existující rozhraní `sys_vumap` může jeden virtuální vektor rozdělit na
+více fyzických úseků a při naplnění pole deskriptorů vrátit jen počáteční
+část. VirtIO Block nyní před zařazením ověřuje přesný požadovaný počet
+bajtů přes všechny vrácené úseky a zachovává zarovnání, kapacitu
+deskriptorů a původní oprávnění mapování podle směru čtení/zápisu.
+Neúplné mapování vrátí chybu bez zařazení přenosu a bez hlášení
+nepřenesených bajtů jako dokončených. Test paměťového disku ověřuje
+rozdělené čtení/zápis, data i směr deskriptorů a omezenou počáteční část,
+vedle souvislého přenosu, EOF a FLUSH. Skutečné objekty a linkování
+ELF32 UP/SMP se ověřují samostatně od běhu hostovaného systému;
+nejde o důkaz trvalého zápisu ani funkčnosti fyzického SSD.
+
+### Volitelná jednoportová konzole a PTY adaptér
+
+Experimentální služba i386 `virtio_console` (1af4:1003/1043) využívá
+samostatné RX/TX fronty, zarovnané DMA buffery a grantové znakové
+rozhraní (major 135, minor 0). Podporuje blokující i neblokující I/O,
+zrušení požadavků a oznámení select. Při chybě dokončení či timeoutu TX
+nejprve resetuje zařízení, až poté uvolňuje DMA. Nečinná RX fronta
+není timeout. Prázdné RX dokončení při přerušení odloží další RX až
+do periodické kontroly, i při mezilehlém čtení či dokončení TX.
+Při zastavení a restartu se odklad zruší. Nenahrazuje bootovací konzoli.
+
+Volitelný program `vconsole-tty` zpřístupní existující MINIX PTY
+line discipline (kanonický vstup, echo, termios) přes obousměrný
+přenos raw konzole. Vypíše cestu ke slave PTY; nespouští přihlášení
+ani shell. Zařízení a služba nejsou automaticky aktivovány.
+Testy a manuální postup pro legacy/modern QEMU jsou v
+[EN dokumentaci](VIRTIO.md#optional-single-port-console-service-and-pty-adapter).
+Hostitelský test skutečného ovladače s testovacími frontami a granty,
+skutečný host PTY test a objekty ELF32 UP/SMP a ELF64 56/120 jsou
+ověření odlišná od dosud neprovedeného nativního linku a MINIX guest
+testu (QEMU/bhyve).
+
+### Volitelná služba VirtIO-SCSI
+
+Experimentální `virtio_scsi` (1af4:1004/1048) obsluhuje jeden vybraný
+target, LUN 0, na jedné instanci řadiče. Příkazy INQUIRY, TEST UNIT
+READY a READ CAPACITY(10/16) ověřují skutečný disk. Čtení a zápis
+používají READ/WRITE(16), omezenou DMA bounce oblast 32 KiB,
+kontrolu grantů, délky, rezidua a SCSI stavu. Vynucený zápis
+nastavuje FUA; DIOCFLUSH i poslední uzavření po zápisu používají
+SYNCHRONIZE CACHE(10). Chyba se neinterpretuje jako úspěch a zápisy
+se automaticky neopakují. Timeout či neplatné dokončení znamená reset
+před uvolněním DMA paměti. Při čekání se fronta kontroluje pollingem
+s omezeným počtem iterací; INTx zůstává obslouženo.
+
+Volitelný disk má major 136, minor 0. Existující parser oddílů je
+použit pro 512B logické bloky; 4Kn je zpřístupněn jen jako celý disk.
+Podpora hotplug, multiqueue, více současných LUN/targetů a boot z tohoto
+disku není součástí tohoto profilu. Hostitelské testy, UBSan a objekty
+ELF32/64 nejsou důkazem skutečné perzistence ani nativního linku.
+Postup dosud neprovedeného QEMU testu je v
+[EN dokumentaci](VIRTIO.md#optional-virtio-scsi-direct-access-disk-service).
+
+### VirtIO 9P – souborová služba pouze pro čtení (guest kvalifikace čeká)
+
+Volitelná uživatelská služba `virtio_9p` využívá stávající PCI transport
+se split frontou. Vyjednává 9P2000.L a skutečné DMA požadavky attach,
+walk, getattr, lopen, read, readdir a clunk. Rozhraní fsdriver poskytuje
+připojení pouze pro čtení, vyhledávání, metadata, obsah souborů a
+výpis adresářů s pozicemi. Povolený je pouze pevný tag `minix-ro`;
+zápisové nebo kořenové připojení je odmítnuto, žádné měnící RPC není
+implementováno. Adresáře vlastní root s právy 0500, soubory 0400;
+symlinky a speciální soubory nelze otevřít. Dot-dot se řeší lokálně
+uvnitř exportu. Podporováno je nejvýše 256 evidovaných uzlů; oddělené
+fidy pro walk/open; vadná odpověď nebo timeout vede k resetu před
+uvolněním DMA. Časová metadata, xattr a vnořené mountpointy chybí.
+
+Hostitel musí nezávisle exportovat **izolovaný testovací adresář
+pouze pro čtení**, bez citlivých dat a odkazů. Postup QEMU
+(legacy/modern), `mount -r -t virtio_9p none /mnt/p9`,
+`ls`, `cat`, odmítnutí zápisu a `umount` je v anglickém
+[VIRTIO.md](VIRTIO.md#virtio-9p-read-only-filesystem-service-guest-qualification-pending).
+Skutečný guest ani nativní link zatím ověřeny nebyly.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+sh releasetools/test_virtio_9p_service.sh
+VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
+```
+
+Hostitelský test skutečného zdroje ověřuje protokol, životní cyklus
+fidů, 64bitové QID, pozice v adresáři, čtení od offsetu, odmítnutí
+zápisu, vadné odpovědi a timeout/reset. Kompilace s hlavičkami MINIXu
+pro i386 UP/SMP a AMD64 56/120 prošla; nejde o test skutečného DMA,
+grantů nebo VFS v guestu.
+
+### VirtIO-FS – souborová služba pouze pro čtení (guest kvalifikace čeká)
+
+Volitelná služba `virtio_fs` implementuje nativní FUSE nad moderním
+VirtIO PCI transportem (typ 26). Používá jednu požadavkovou a jednu
+prioritní frontu. Vyžaduje tag `minix-ro` a jednu požadavkovou
+frontu. Vyjednává FUSE 7.23–7.31 a provádí skutečné protokolové
+operace INIT, GETATTR, LOOKUP, OPEN/OPENDIR, READ/READDIR,
+RELEASE/RELEASEDIR, FORGET a DESTROY. Prioritní FORGET bez odpovědi
+čeká na dokončení. Kontrolují se identifikátory, generace, počty
+lookup, pozice adresářů a identita dokončení. Evidence nejvýše
+256 uzlů spojuje reference VFS a serveru, release předchází forget.
+Dot-dot je vyřešen lokálně. Root vlastní adresáře 0500 a soubory 0400.
+Zápis, symlinky, speciální soubory, kořenové či vnořené připojení,
+DAX, xattr, časová metadata a writeback nejsou podporovány.
+Při vadném dokončení či timeoutu reset předchází uvolnění DMA.
+
+Hostitelský daemon musí nezávisle vystavit izolovaný export pouze
+pro čtení. QEMU/virtiofsd potřebují sdílenou paměť guestu.
+[VIRTIO.md](VIRTIO.md#virtio-fs-read-only-filesystem-service-guest-qualification-pending)
+obsahuje konfiguraci, `mount -r -t virtio_fs none /mnt/vfs`,
+výpis, čtení a unmount. Skutečný guest ani nativní link zatím ověřeny nebyly.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+sh releasetools/test_virtio_fs_service.sh
+VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
+```
+
+Hostitelský test skutečného kódu ověřuje protokol FUSE, lookup
+a forget, otevření a ukončení, čtení, adresáře, chyby a reset.
+Kompilace i386 UP/SMP i AMD64 56/120 prošla; nejde o důkaz
+skutečného provozu VFS, virtiofsd nebo DMA v guestu.
+
+### VirtIO Input (guest kvalifikace čeká)
+
+Volitelná uživatelská služba `virtio_input` používá moderní VirtIO PCI
+(typ 18), frontu skutečných přijímaných událostí a stavovou frontu.
+`instance=N` vybírá PCI instanci; každé zařízení má vlastní službu.
+Z bitmap schopností a rozsahů os vznikají skutečné HID události pro
+existující MINIX input server: klávesy, modifikátory a opakování,
+tlačítka myši, relativní X/Y a kolečko, absolutní X/Y v rozsahu
+0..65535. Podporované LED používají stavovou frontu. Vadné dokončení
+nebo timeout vede k resetu před uvolněním DMA. Při SYN_DROPPED či
+ukončení se uvolní evidované stisknuté klávesy a tlačítka. Neznámé
+události, neplatné rozsahy, multitouch a nepodporované typy se
+nepředávají; IRQ doplňuje omezené periodické čtení fronty.
+
+Konfigurace QEMU (`virtio-keyboard-pci`, `virtio-mouse-pci`,
+`virtio-tablet-pci`) a spuštění jednotlivých instancí jsou v
+[VIRTIO.md](VIRTIO.md#virtio-input-service-guest-qualification-pending).
+PS/2 driver zůstává zachován. Guest, nativní link i skutečná
+komunikace s input serverem zatím neověřeny.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+sh releasetools/test_virtio_input_service.sh
+VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
+```
+Hostitelský test skutečného kódu pokrývá klávesnici, myš, tablet,
+opakování, ztracené události, LED, chyby a reset; kompilace
+i386 UP/SMP a AMD64 56/120 prošla.
+
+### VirtIO GPU 2D framebuffer (guest kvalifikace čeká)
+
+Volitelná znaková služba `virtio_gpu` využívá moderní VirtIO PCI (typ
+16) a společné split fronty. Zjišťuje aktivní scanout, vytváří 32bitový
+B8G8R8X8 zdroj, připojuje vlastní fyzickou paměť, přenáší dotčené
+řádky obrazu a provádí flush. Existující framebufferové čtení,
+zápis a ioctl FBIOGET/PUT_VSCREENINFO, FBIOGET_FSCREENINFO a nulový
+FBIOPAN_DISPLAY pracují s granty. Změna módu nejprve alokuje nový
+zdroj; neúspěšná alokace zachová původní mód. Fence potvrzuje
+dokončení před detach/unref a uvolněním backing paměti; chyba nebo
+timeout vede k resetu před uvolněním obou zdrojů. Jeden scanout,
+nejvýše 2048 pixelů na rozměr a 8 MiB; bez mmap DMA, 3D,
+hardwarového kurzoru, panningu a automatické změny módu při hotplug.
+
+Na i386 lze volitelně použít původní framebuffer major 19 a
+`/dev/fb0`. Konfigurace QEMU a spuštění služby jsou v
+[VIRTIO.md](VIRTIO.md#virtio-gpu-2d-framebuffer-guest-qualification-pending).
+`releasetools/virtio_gpu_guest_probe.c` nastaví rozlišení 800x600,
+zapíše barevné pruhy, ověří zpětné čtení a provede flush. Obraz je
+nutné ověřit ve skutečném QEMU okně. Guest test a nativní link
+dosud neproběhly.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+sh releasetools/test_virtio_gpu_service.sh
+VIRTIO_GPU_UBSAN=1 sh releasetools/test_virtio_gpu_service.sh
+```
+Hostitelský test skutečného kódu kontroluje obsah přenesených pixelů,
+flush a fence, změnu módu, odmítnutí grantu a alokace, potvrzené
+detach/unref a reset. Zdroj služby i guest probe se kompilují
+pro i386 UP/SMP a AMD64 56/120.
+
+### VirtIO Sound PCM (guest kvalifikace čeká)
+
+Volitelná znaková služba `virtio_snd` používá moderní VirtIO PCI
+(typ 25) a čtyři split fronty: control, event, TX a RX. Zjišťuje
+schopnosti streamů, vybírá jednu vstupní a výstupní linku a provádí
+PCM_SET_PARAMS, PREPARE, START, STOP, RELEASE a přenos skutečných
+PCM dat. Základní profil je signed 16 bit LE, 48 kHz, mono/stereo
+dle schopností, jedna blokující aplikace na `/dev/audio` minor 0.
+Perioda 3840 B, kratší zarovnaný výstup se doplní tichem,
+nezpracovaný zbytek vstupní periody zůstává pro další read.
+Záznam se při otevření pouze pro zápis nespouští. Podporovány jsou
+základní DSP ioctl; nepodporované formáty, mixer, komprimovaný zvuk,
+nízkolatenční a bezvýpadkový provoz nejsou součástí tohoto profilu.
+STOP předchází RELEASE, chyby a timeout vedou k bezpečnému resetu
+před uvolněním DMA; XRUN se zpracuje před další periodou.
+
+Konfigurace QEMU a postup testu uživatelem dodaných raw PCM dat
+a autorizovaného vstupního zdroje jsou v
+[VIRTIO.md](VIRTIO.md#virtio-sound-pcm-service-guest-qualification-pending).
+Skutečný guest, hostitelský audio backend a nativní link dosud
+nebyly ověřeny.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+sh releasetools/test_virtio_snd_service.sh
+VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
+```
+Hostitelský test skutečného kódu kontroluje PCM bajty, směr TX/RX,
+stav streamů, cache záznamu, XRUN, granty, vady a timeout/reset.
+Kompilace i386 UP/SMP a AMD64 56/120 prošla.
+
+## Společná kvalifikace a zbývající blokéry
+
+Osm služeb RNG, Console, SCSI, 9P, FS, Input, GPU a Sound prošlo
+hostitelskými testy skutečného zdroje, UBSan a kompilací i386
+UP/SMP a AMD64 IPC 56/120. GCC `-fanalyzer` s i386 hlavičkami MINIXu
+a chybami při varování nezjistil diagnostiku (bez too-complex
+hlášení). Běžely také hostitelské regrese Block/Network, testy PCI,
+moderního transportu, životního cyklu, všech jedenácti kódovacích
+jader a VM DMA lease registru. Po opravě výběru IPC hlaviček se
+skutečný i386 VM lease wrapper kompiluje a linkuje; jeho spuštění
+na tomto hostu není dostupné. Ani jeden z těchto výsledků není
+kvalifikací skutečného guestu.
+
+Volba CI `virtio_devices` přidává do stávajících legacy/modern
+běhů skutečné guest testy RNG, SCSI a 9P. Při nativním release
+buildu kontroluje spustitelné ELF32 služby. SCSI používá izolovaný
+testovací disk, jehož bajty se kontrolují na hostiteli po ukončení
+QEMU; 9P dočasný read-only export a dva cykly mount/read/unmount.
+Větev `draft/i386-virtio-devices-20261230` spouští tuto cílenou CI
+pouze s označením commitu `[minix-virtio-devices]`; běžné commity
+nespouštějí build. Dokud CI nedoloží výsledek, jde o neověřené
+guest testy. Console, FS, Input, GPU a Sound potřebují samostatné
+testy reálných backendů.
+
+### Společná správa vlastnictví fyzických stránek ve VM (zatím nezapnutá)
+
+Ve VM nyní existuje společná implementace přímo nad skutečnou
+bitmapou alokátoru. Popis rozhraní a bezpečnostních invariantů je v
+[`PHYS-OWNERSHIP.md`](../../minix/servers/vm/PHYS-OWNERSHIP.md).
+Identita obsahuje úplný endpoint včetně generace, systémové ACL,
+PCI BDF, typ zařízení a generaci rezervace. Oddělená důvěryhodná
+registrace vyhrazuje celý externí rozsah. Konfliktní přímá fyzická
+mapování a běžné uvolnění držených stránek se odmítají.
+
+* **Balloon:** rezervace mimo adresní prostor procesu, nezávislé
+  ověření ukončení DMA a vynulování před odesláním PFN; recyklace
+  až po potvrzené deflaci a novém vynulování.
+* **Memory:** přidání do alokátoru až po potvrzení PLUG a vynulování.
+  Před UNPLUG musí být celý blok volný a nezávisle odpojený od
+  předchozích DMA přístupů. Při prokazatelném NACK se stále
+  připojená RAM vrátí do alokátoru. Ztráta vlastníka zmrazí
+  všechny jeho online bloky včetně později uvolněných stránek.
+* **Persistent Memory:** oddělená trvalá rezervace, omezený interní
+  fyzický přenos dat, evidence změn a FLUSH. Potvrzení zařízení
+  nestačí bez nezávislého potvrzení zápisu CPU cache a pořadí
+  operací. PMEM se nikdy nepřidává do běžné RAM ani se nenuluje.
+
+Každá operace má unikátní ID a jednorázové povolení k odeslání.
+Při nejistém výsledku není vlastnictví automaticky obnoveno.
+Nezavádí se veřejné VM IPC, žádný grant ani plošné oprávnění.
+Hostitelský test linkuje skutečný alokátor, registr, kontrolu
+mapování, AVL a ACL; kompiluje i386 UP/SMP a AMD64 IPC 56/120:
+
+```sh
+sh releasetools/test_vm_phys_owner.sh
+```
+
+Stále chybí důvěryhodný PCI/RS broker, zdroj pozitivně autorizovaných
+platformních rozsahů, skutečná DMA/CPU fence a kvalifikace obnovy
+po pádu. Bez nich se ovladače nezapínají. Současný fyzický alokátor
+je na obou architekturách omezen hranicí 4 GiB; odebrání bloků
+s živými stránkami zatím odmítá, nemigruje je. Hostitelské testy
+nejsou důkazem funkčního zařízení v guestu ani perzistence PMEM.
+
+### Integrovaná kvalifikace i386 (2026-12-30)
+
+Větev ovladačů již obsahuje předchozího kandidáta VirtIO Block s opravou
+mapování segmentů. CI #130 skončilo před sestavením vydání v samostatném
+pomocném testu vlastnictví stránek VM: ochranná makra řetězcových volání
+se rozbalila uvnitř definic dvou testovacích funkcí. Uzavření názvů
+funkcí do závorek zachová ochranu volání, produkční kód VM i dosavadní
+kontroly. Původní test projde bez fortifikace, s ní selže; opravený test
+prochází v obou režimech (ELF32 překlad/link; ELF64 běh a UBSan).
+Hostitelské testy osmi služeb a kontroly cílových objektů prošly.
+Experimentální správce fyzické paměti nemá aktivovanou hardwarovou cestu;
+nové služby vyžadují skutečné ověření vybraných testů v hostovaném systému.
+
+### Kvalifikace nativního linku služeb (2026-12-30)
+
+[Plné i386 CI #131](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52738519596)
+prošlo hostitelskými kontrolami a cross-toolchainem, skončilo při linku
+nativní služby random. Existující implementace NetBSD `explicit_memset`
+chyběla v minimální knihovně C pro služby MINIXu. Do produkčního manifestu
+libminc včetně bitcode grafu přidáváme původní společný zdroj; volání
+bezpečného nulování zůstávají zachována. Nový předtest překládá skutečný
+objekt produkčním receptem libminc a ověřuje vyřešení symbolu pro cílové
+objekty random, VirtIO RNG a VirtIO SCSI v obou datových modelech. Běží
+pouze běžný lokální test nulování bufferu, nikoli zařízení v guestu.
+Plné vydání a skutečná kvalifikace v guestu stále zbývají.
+
+### i386 CI #142: počáteční statistika souborového systému 9P
+
+Oba transporty QEMU dokončily zápis SCSI, kontrolní čtení a ukončení služby.
+Služba 9P připojila izolovaný export, ale VFS vrátil ENOSYS: po úspěšném
+READSUPER vyžaduje STATVFS, který chyběl v tabulce služby. Standardní callback
+podle existující konvence VTreeFS vrací příznaky pouze pro čtení a bez zkracování
+názvů a limit délky názvu. Kapacitu hostitelského souborového systému nezveřejňuje;
+neznámé počty zůstávají nulové ve struktuře inicializované knihovnou fsdriver.
+Nepřidává nový RPC požadavek ani oprávnění a nemění zákaz zápisu. Hostitelská
+zkouška ověřuje registrovaný callback před připojením, během něj i po odpojení
+bez dalšího RPC. Skutečné připojení/čtení/odpojení v QEMU a nezávislá kontrola
+zápisu na testovací disk zůstávají povinné; síťové timeouty jsou samostatná chyba.
+
+### Stable i386 #145 a životní cyklus VirtIO Input
+
+[Plné i386 CI #145](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52928758711)
+prošlo všemi 25 úlohami. Oba transporty VirtIO Block/Network i RNG/SCSI/9P
+prošly skutečnými zkouškami v QEMU. Prošly také instalace BIOS/UEFI,
+USB/SATA, reinstalace a rozšířené testy včetně SMP. Stable je ověřený
+commit `7c4283b5`; zdroje a hostitelské testy ostatních služeb samy
+nedokládají běh zařízení v hostovaném systému.
+
+Nový kandidát VirtIO Input při úklidu a před novým vyjednáním schopností
+vynuluje typ zařízení, bitmapy, osy i stav zahozeného rámce. Dříve část
+těchto údajů nuloval samotný test, takže při další inicializaci zakrýval
+chybný starý typ zařízení. Nyní skutečná funkce projde postupnou
+inicializací klávesnice, myši, tabletu, samotného kolečka, odmítnutím
+zařízení bez podporovaných schopností a opět klávesnice. Samotné
+ohlášené relativní kolečko je podporovaná schopnost ukazovacího zařízení;
+neohlášené osy se nadále ignorují. Nemění se oprávnění ani pravidla
+front a směrování událostí. Hostitelská zkouška a překlady cílových
+objektů nenahrazují skutečný provoz VirtIO Input v QEMU.
+
+### Opakované nastavení formátu zvuku
+
+Opakované nastavení platného stávajícího mono/stereo formátu již
+nezastavuje PCM streamy a nezahazuje nepřečtený záznam. Skutečná změna
+počtu kanálů nadále vyžaduje zastavení a uvolnění obou streamů;
+nepodporované nastavení je stále odmítnuto. Hostitelská zkouška skutečné
+služby ověřuje pokračování přehrávání, přesné čtení zbývajícího záznamu
+bez další periody a normální přechod na mono. Prošly běhy sh a Bash
+s UBSan i bez něj a překlady ELF32 UP/SMP a ELF64 IPC56/120.
+Skutečný provoz zvukového zařízení v QEMU tím není ověřen.
+
+### Stav připojení VirtIO-FS
+
+Služba FUSE pouze pro čtení potřebuje stejný standardní callback
+STATVFS jako 9P. VFS jej vyžaduje po úspěšném READSUPER a jinak
+libfsdriver vrací ENOSYS. Vrací místní příznaky pouze pro čtení
+a bez zkracování názvů a limit délky názvu; neznámé počty zůstanou
+nulové. Nepřidává další RPC, přístup ani změnu souborů. Běžný hostitelský
+test skutečné služby ověřuje registrovaný callback před a po připojení,
+při připojení a po existujícím zastavení transportu, bez požadavku na
+hostitele. Prošly běhy sh a Bash s UBSan i bez něj a překlady ELF32
+UP/SMP a ELF64 IPC56/120. Skutečné připojení VirtIO-FS v QEMU zatím
+ověřeno není.
+
+Předtest zdrojového kódu prochází všechny tabulky fsdriver pro
+připojování souborových systémů. Devět běžných tabulek registruje
+STATVFS (MFS, EXT2, ISOFS, PTYFS, 9P, VirtIO-FS, PUFFS, SFFS a
+VTreeFS); ProcFS, HGFS a VBFS používají společné tabulky. PFS je
+záměrná výjimka: interní služba rour používá zvláštní cestu READSUPER
+a VFS ji z výpisu statistik vynechává. Chybějící či nulový callback
+běžného FS ukončí předtest chybou. SFFS a PUFFS nadále vyžadují
+funkční backend. Statická kontrola nenahrazuje skutečný provoz.

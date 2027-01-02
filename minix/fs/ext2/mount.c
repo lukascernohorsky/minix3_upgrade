@@ -88,7 +88,11 @@ int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
 	return(EINVAL);
   }
 
-  lmfs_set_blocksize(superblock->s_block_size);
+  if ((r = lmfs_set_blocksize(superblock->s_block_size)) != OK) {
+	superblock->s_dev = NO_DEV;
+	bdev_close(fs_dev);
+	return r;
+  }
   lmfs_set_blockusage(superblock->s_blocks_count,
 	superblock->s_blocks_count - superblock->s_free_blocks_count);
 
@@ -123,7 +127,12 @@ int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
 	superblock->s_state = EXT2_ERROR_FS;
 	superblock->s_mnt_count++;
 	superblock->s_mtime = clock_time(NULL);
-	write_super(superblock); /* Commit info, we just set above */
+	if ((r = write_super(superblock)) != OK) {
+		put_inode(root_ip);
+		superblock->s_dev = NO_DEV;
+		bdev_close(fs_dev);
+		return r;
+	}
   }
 
   /* Root inode properties */

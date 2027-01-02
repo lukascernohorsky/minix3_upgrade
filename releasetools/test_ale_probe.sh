@@ -17,7 +17,7 @@ awk '/^cleanup\(void\)$/ { active=1; print "static int" }
     active {print} active && /^}/ {done=1; exit}
     END {if(!done)exit 1}' "$src/ale_probe.c" > "$tmp/ale-cleanup.inc"
 awk '$1 == "#define" && $2 ~ /^(PCI_CR|PCI_CR_MAST_EN|PCI_CR_MEM_EN|PCI_INTX_DISABLE)$/ {print $1, $2, $3}' \
-    "$root/minix/include/arch/i386/include/pci.h" "$src/ale_probe.c" > "$tmp/ale-pci-registers.inc"
+    "$root/minix/include/minix/pci_regs.h" "$src/ale_probe.c" > "$tmp/ale-pci-registers.inc"
 "${CC:-cc}" "$@" -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" -I "$tmp" \
     "$root/releasetools/test_ale_pci_cleanup.c" -o "$tmp/cleanup"
 "$tmp/cleanup"

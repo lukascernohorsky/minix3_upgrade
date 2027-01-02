@@ -443,13 +443,11 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
   }
 
   /* Fork a new RS instance with root:wheel. */
-  pid = srv_fork(0, 0);
+  pid = srv_fork_endpoint(0, 0, &replica_endpoint);
   if(pid < 0) {
       panic("unable to fork a new RS instance: %d", pid);
   }
   replica_pid = pid ? pid : getpid();
-  if ((s = getprocnr(replica_pid, &replica_endpoint)) != 0)
-	panic("unable to get replica endpoint: %d", s);
   replica_rp->r_pid = replica_pid;
   replica_rp->r_pub->endpoint = replica_endpoint;
 

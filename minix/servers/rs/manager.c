@@ -17,6 +17,45 @@
 
 static int run_script(struct rproc *rp);
 
+/* Existing nonblocking srv_fork requires a real PM/VFS round trip before
+ * the service can be mapped. libc setuid uses -1/positive errno. */
+static int
+sync_vfs_fork(void)
+{
+  if (setuid(0) == 0) return OK;
+  return errno > 0 ? -errno : EIO;
+}
+
+/* IPC transport success is not a successful device operation. */
+static int
+device_manager_request(struct rprocpub *rpub, int type)
+{
+  message m;
+  endpoint_t ep;
+  int r;
+
+  if ((r = ds_retrieve_label_endpt("devman", &ep)) != OK)
+      return r;
+
+  memset(&m, 0, sizeof(m));
+  m.m_type = type;
+  m.DEVMAN_ENDPOINT = rpub->endpoint;
+  m.DEVMAN_DEVICE_ID = rpub->devman_id;
+  if ((r = ipc_sendrec(ep, &m)) != OK)
+      return r;
+  if (m.m_type != DEVMAN_REPLY)
+      return EPROTO;
+#if LONG_MAX > INT_MAX
+  if (m.DEVMAN_RESULT < INT_MIN || m.DEVMAN_RESULT > INT_MAX)
+      return EPROTO;
+#endif
+  /* The internal error convention is negative, even if a legacy device
+   * provider returned positive errno. Never narrow a native long first. */
+  r = (int)m.DEVMAN_RESULT;
+  return r > 0 ? -r : r;
+}
+
+
 /*===========================================================================*
  *				caller_is_root				     *
  *===========================================================================*/
@@ -181,8 +220,10 @@ int init_state_data(endpoint_t src_e, int prepare_state,
   struct rs_ipc_filter_el (*rs_ipc_filter_els)[IPCF_MAX_ELEMENTS];
   struct rs_ipc_filter_el rs_ipc_filter[IPCF_MAX_ELEMENTS];
   size_t rs_ipc_filter_size = sizeof(rs_ipc_filter);
-  ipc_filter_el_t (*ipcf_els_buff)[IPCF_MAX_ELEMENTS];
-  size_t ipcf_els_buff_size;
+  ipc_filter_el_t (*ipcf_els_buff)[IPCF_MAX_ELEMENTS] = NULL;
+  size_t ipcf_els_buff_size = 0;
+  void *eval = NULL;
+  size_t eval_len = 0, state_size = 0;
 
   dst_rs_state_data->size = 0;
   dst_rs_state_data->eval_addr = NULL;
@@ -198,29 +239,31 @@ int init_state_data(endpoint_t src_e, int prepare_state,
       if(src_rs_state_data->eval_len == 0 || !src_rs_state_data->eval_addr) {
           return EINVAL;
       }
-      dst_rs_state_data->eval_addr = malloc(src_rs_state_data->eval_len+1);
-      dst_rs_state_data->eval_len = src_rs_state_data->eval_len;
-      if(!dst_rs_state_data->eval_addr) {
+      if (src_rs_state_data->eval_len == SIZE_MAX)
+          return E2BIG;
+      eval_len = src_rs_state_data->eval_len;
+      eval = malloc(eval_len+1);
+      if(!eval) {
           return ENOMEM;
       }
       s = sys_datacopy(src_e, (vir_bytes) src_rs_state_data->eval_addr,
-          SELF, (vir_bytes) dst_rs_state_data->eval_addr,
-          dst_rs_state_data->eval_len);
+          SELF, (vir_bytes) eval, eval_len);
       if(s != OK) {
-          return s;
+          goto failed;
       }
-      *((char*)dst_rs_state_data->eval_addr + dst_rs_state_data->eval_len) = '\0';
-      dst_rs_state_data->size = src_rs_state_data->size;
+      *((char*)eval + eval_len) = '\0';
+      state_size = src_rs_state_data->size;
   }
 
   /* Initialize ipc filters. */
   if(src_rs_state_data->ipcf_els_size % rs_ipc_filter_size) {
-      return E2BIG;
+      s = E2BIG;
+      goto failed;
   }
   rs_ipc_filter_els = src_rs_state_data->ipcf_els;
   num_ipc_filters = src_rs_state_data->ipcf_els_size / rs_ipc_filter_size;
   if(!rs_ipc_filter_els) {
-      return OK;
+      goto prepared;
   }
 
   ipcf_els_buff_size = sizeof(ipc_filter_el_t)*IPCF_MAX_ELEMENTS*num_ipc_filters;
@@ -229,14 +272,15 @@ int init_state_data(endpoint_t src_e, int prepare_state,
   }
   ipcf_els_buff = malloc(ipcf_els_buff_size);
   if(!ipcf_els_buff) {
-      return ENOMEM;
+      s = ENOMEM;
+      goto failed;
   }
   memset(ipcf_els_buff, 0, ipcf_els_buff_size);
   for(i=0;i<num_ipc_filters;i++) {
       s = sys_datacopy(src_e, (vir_bytes) rs_ipc_filter_els[i],
           SELF, (vir_bytes) rs_ipc_filter, rs_ipc_filter_size);
       if(s != OK) {
-          return s;
+          goto failed;
       }
       for(j=0;j<IPCF_MAX_ELEMENTS && rs_ipc_filter[j].flags;j++) {
           endpoint_t m_source = 0;
@@ -262,7 +306,8 @@ int init_state_data(endpoint_t src_e, int prepare_state,
                       errno=0;
                       m_source = strtol(rs_ipc_filter[j].m_label, &buff, 10);
                       if(errno || strcmp(buff, "")) {
-                            return ESRCH;
+                            s = ESRCH;
+                            goto failed;
                       }
                   }
               }
@@ -278,11 +323,22 @@ int init_state_data(endpoint_t src_e, int prepare_state,
       ipcf_els_buff[i][0].m_source = RS_PROC_NR;
       ipcf_els_buff[i][0].m_type = VM_RS_UPDATE;
   }
-  dst_rs_state_data->size = src_rs_state_data->size;
+  state_size = src_rs_state_data->size;
+
+prepared:
+  /* Publish both allocations only after preparation succeeds. The existing
+   * update-descriptor cleanup owns them from this point onwards. */
+  dst_rs_state_data->size = state_size;
+  dst_rs_state_data->eval_addr = eval;
+  dst_rs_state_data->eval_len = eval_len;
   dst_rs_state_data->ipcf_els = ipcf_els_buff;
   dst_rs_state_data->ipcf_els_size = ipcf_els_buff_size;
-
   return OK;
+
+failed:
+  free(ipcf_els_buff);
+  free(eval);
+  return s;
 }
 
 /*===========================================================================*
@@ -420,23 +476,19 @@ struct rproc *rp;
           printf("RS: %s marked for cleanup at %s:%d\n", srv_to_string(rp),
               file, line);
 
-      /* Unlink service the first time. */
-      if(rp->r_next_rp) {
+      /* Like free_slot, withdraw only reciprocal links that are still
+       * owned by this slot. A delayed cleanup must not unlink a newer
+       * independent replica or update instance. */
+      if (rp->r_next_rp && rp->r_next_rp->r_prev_rp == rp)
           rp->r_next_rp->r_prev_rp = NULL;
-          rp->r_next_rp = NULL;
-      }
-      if(rp->r_prev_rp) {
+      if (rp->r_prev_rp && rp->r_prev_rp->r_next_rp == rp)
           rp->r_prev_rp->r_next_rp = NULL;
-          rp->r_prev_rp = NULL;
-      }
-      if(rp->r_new_rp) {
+      if (rp->r_new_rp && rp->r_new_rp->r_old_rp == rp)
           rp->r_new_rp->r_old_rp = NULL;
-          rp->r_new_rp = NULL;
-      }
-      if(rp->r_old_rp) {
+      if (rp->r_old_rp && rp->r_old_rp->r_new_rp == rp)
           rp->r_old_rp->r_new_rp = NULL;
-          rp->r_old_rp = NULL;
-      }
+      rp->r_next_rp = rp->r_prev_rp = NULL;
+      rp->r_new_rp = rp->r_old_rp = NULL;
       rp->r_flags |= RS_DEAD;
 
       /* Make sure the service can no longer run and unblock IPC callers. */
@@ -465,11 +517,18 @@ struct rproc *rp;
       }
 
       /* Ask PM to exit the service */
-      if(rp->r_pid == -1) {
-          printf("RS: warning: attempt to kill pid -1!\n");
+      if(rp->r_pid <= 0) {
+          printf("RS: warning: refusing nonpositive service pid\n");
+          return;
       }
       else {
-          srv_kill(rp->r_pid, SIGKILL);
+          s = srv_kill(rp->r_pid, SIGKILL);
+          if (s != OK && s != ESRCH) {
+              /* Keep ownership of the process slot and retry cleanup.
+               * A failed PM request does not prove that the service died. */
+              printf("RS: warning: service termination failed: %d\n", s);
+              return;
+          }
       }
   }
 
@@ -531,13 +590,46 @@ struct rproc *rp;
 /*===========================================================================*
  *				create_service				     *
  *===========================================================================*/
-int create_service(rp)
-struct rproc *rp;
+#if defined(__x86_64__) && defined(__LP64__)
+/* A temporary image belongs to this start attempt only. Shared retained
+ * images are managed by the existing SF_USE_COPY/free_slot path. */
+static void
+release_native_service_image(struct rproc *rp, int *temporary)
+{
+  if (*temporary) {
+      free_exec(rp);
+      *temporary = 0;
+  }
+}
+
+static int
+prepare_native_service_image(struct rproc *rp, int use_copy, int *temporary,
+    char **envp, struct rs_exec_frame *frame)
+{
+  int r;
+  *temporary = 0;
+  if (!use_copy) {
+      r = read_exec(rp);
+      if (r != OK) return r;
+      *temporary = 1;
+  }
+  r = rs_native_prepare_exec(rp->r_exec, rp->r_exec_len, rp->r_argv,
+      envp, frame);
+  if (r != OK) release_native_service_image(rp, temporary);
+  return r;
+}
+#endif
+
+int create_service(struct rproc *rp, int publish_pending)
 {
 /* Create the given system service. */
   int child_proc_nr_e, child_proc_nr_n;		/* child process slot */
   pid_t child_pid;				/* child's process id */
   int s, use_copy, has_replica;
+#if defined(__x86_64__) && defined(__LP64__)
+  int temporary = 0;
+  struct rs_exec_frame frame = {0};
+#endif
   extern char **environ;
   struct rprocpub *rpub;
 
@@ -570,22 +662,42 @@ struct rproc *rp;
       return(EPERM);
   }
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Read and validate before acquiring any child, privileges or resources.
+   * Transfer exact private bytes to the detached native VM loader. */
+  s = prepare_native_service_image(rp, use_copy, &temporary, environ, &frame);
+  if (s != OK) {
+      printf("RS: preparing service image failed: %d\n", s);
+      free_slot(rp);
+      return s;
+  }
+  s = rs_native_stage_service(rp->r_exec, rp->r_exec_len, &frame,
+      rp->r_uid, 0);
+  if (s != OK) {
+      printf("RS: native service image transaction stopped: %d\n", s);
+      rs_native_release_frame(&frame);
+      release_native_service_image(rp, &temporary);
+      free_slot(rp);
+      return s;
+  }
+#endif
+
   /* Now fork and branch for parent and child process (and check for error).
    * After fork()ing, we need to pin RS memory again or pagefaults will occur
    * on future writes.
    */
   if(rs_verbose)
       printf("RS: forking child with srv_fork()...\n");
-  child_pid= srv_fork(rp->r_uid, 0);	/* Force group to wheel for now */
-  if(child_pid < 0) {
+  child_pid= srv_fork_endpoint(rp->r_uid, 0, &child_proc_nr_e);	/* Force group to wheel for now */
+  if(child_pid <= 0) {
       printf("RS: srv_fork() failed (error %d)\n", child_pid);
+#if defined(__x86_64__) && defined(__LP64__)
+      rs_native_release_frame(&frame);
+      release_native_service_image(rp, &temporary);
+#endif
       free_slot(rp);
-      return(child_pid);
+      return(child_pid < 0 ? child_pid : EIO);
   }
-
-  /* Get endpoint of the child. */
-  if ((s = getprocnr(child_pid, &child_proc_nr_e)) != 0)
-	panic("unable to get child endpoint: %d", s);
 
   /* There is now a child process. Update the system process table. */
   child_proc_nr_n = _ENDPOINT_P(child_proc_nr_e);
@@ -603,14 +715,22 @@ struct rproc *rp;
   if ((s = sys_privctl(child_proc_nr_e, SYS_PRIV_SET_SYS, &rp->r_priv)) != OK
 	|| (s = sys_getpriv(&rp->r_priv, child_proc_nr_e)) != OK) {
 	printf("RS: unable to set privilege structure: %d\n", s);
+#if defined(__x86_64__) && defined(__LP64__)
+	rs_native_release_frame(&frame);
+	release_native_service_image(rp, &temporary);
+#endif
 	cleanup_service(rp);
 	vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
-	return ENOMEM;
+	return s;
   }
 
   /* Set the scheduler for this process */
   if ((s = sched_init_proc(rp)) != OK) {
 	printf("RS: unable to start scheduling: %d\n", s);
+#if defined(__x86_64__) && defined(__LP64__)
+	rs_native_release_frame(&frame);
+	release_native_service_image(rp, &temporary);
+#endif
 	cleanup_service(rp);
 	vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
 	return s;
@@ -624,6 +744,7 @@ struct rproc *rp;
           printf("RS: %s uses an in-memory copy\n",
               srv_to_string(rp));
   }
+#if !defined(__x86_64__) || !defined(__LP64__)
   else {
       if ((s = read_exec(rp)) != OK) {
           printf("RS: read_exec failed: %d\n", s);
@@ -632,31 +753,41 @@ struct rproc *rp;
           return s;
       }
   }
+#endif
   if(rs_verbose)
         printf("RS: execing child with srv_execve()...\n");
+#if defined(__x86_64__) && defined(__LP64__)
+  s = rs_native_exec_prepared(child_proc_nr_e, rp->r_exec, rp->r_exec_len,
+        rpub->proc_name, &frame);
+  rs_native_release_frame(&frame);
+  release_native_service_image(rp, &temporary);
+#else
   s = srv_execve(child_proc_nr_e, rp->r_exec, rp->r_exec_len, rpub->proc_name,
         rp->r_argv, environ);
-  vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
+  if(!use_copy) {
+        /* The temporary image is no longer needed, even if exec failed. */
+        free_exec(rp);
+  }
+#endif
+  {
+      int pin = vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
+      if (s == OK && pin != OK) s = pin;
+  }
   if (s != OK) {
         printf("RS: srv_execve failed: %d\n", s);
         cleanup_service(rp);
         return s;
   }
-  if(!use_copy) {
-        free_exec(rp);
-  }
-
-  /* The purpose of non-blocking forks is to avoid involving VFS in the forking
-   * process, because VFS may be blocked on a sendrec() to a MFS that is
-   * waiting for a endpoint update for a dead driver. We have just published
-   * that update, but VFS may still be blocked. As a result, VFS may not yet
-   * have received PM's fork message. Hence, if we call mapdriver()
-   * immediately, VFS may not know about the process and thus refuse to add the
-   * driver entry. The following temporary hack works around this by forcing
-   * blocking communication from PM to VFS. Once VFS has been made non-blocking
-   * towards MFS instances, this hack and the big part of srv_fork() can go.
+  /* A normal start publishes its endpoint before waiting on VFS.
+   * In particular, VFS may be waiting for MFS to learn the replacement
+   * endpoint of a dead driver. Unpublished replicas still require the
+   * existing barrier here because they will not take the publish path.
    */
-  setuid(0);
+  if (!publish_pending && (s = sync_vfs_fork()) != OK) {
+      printf("RS: fork synchronization with VFS failed: %d\n", s);
+      cleanup_service(rp);
+      return s;
+  }
 
   /* If this is a RS instance, pin memory. */
   if(rp->r_priv.s_flags & ROOT_SYS_PROC) {
@@ -759,7 +890,7 @@ int clone_service(struct rproc *rp, int instance_flag, int init_flags)
   *replica_link = rp;
 
   /* Create a new replica of the service. */
-  r = create_service(replica_rp);
+  r = create_service(replica_rp, FALSE /* no publication */);
   if(r != OK) {
       *rp_link = NULL;
       return r;
@@ -794,8 +925,6 @@ struct rproc *rp;				/* pointer to service slot */
   int r;
   struct rprocpub *rpub;
   struct rs_pci pci_acl;
-  message m;
-  endpoint_t ep;
 
   rpub = rp->r_pub;
 
@@ -805,21 +934,14 @@ struct rproc *rp;				/* pointer to service slot */
       return kill_service(rp, "ds_publish_label call failed", r);
   }
 
+  /* Publish first so a filesystem waiting on a replacement driver can
+   * receive the endpoint update. Wait for PM's fork message to reach VFS
+   * before mapping or enabling the new service. */
+  if ((r = sync_vfs_fork()) != OK)
+      return kill_service(rp, "service fork synchronization failed", r);
+
   /* If the service is a driver, map it. */
   if (rpub->dev_nr > 0 || rpub->nr_domain > 0) {
-      /* The purpose of non-blocking forks is to avoid involving VFS in the
-       * forking process, because VFS may be blocked on a ipc_sendrec() to a MFS
-       * that is waiting for a endpoint update for a dead driver. We have just
-       * published that update, but VFS may still be blocked. As a result, VFS
-       * may not yet have received PM's fork message. Hence, if we call
-       * mapdriver() immediately, VFS may not know about the process and thus
-       * refuse to add the driver entry. The following temporary hack works
-       * around this by forcing blocking communication from PM to VFS. Once VFS
-       * has been made non-blocking towards MFS instances, this hack and the
-       * big part of srv_fork() can go.
-       */
-      setuid(0);
-
       if ((r = mapdriver(rpub->label, rpub->dev_nr, rpub->domain,
         rpub->nr_domain)) != OK) {
           return kill_service(rp, "couldn't map driver", r);
@@ -841,18 +963,9 @@ struct rproc *rp;				/* pointer to service slot */
 #endif /* USE_PCI */
 
   if (rpub->devman_id != 0) {
-	  r = ds_retrieve_label_endpt("devman",&ep);
-	  
-	  if (r != OK) {
-		return kill_service(rp, "devman not running?", r);
-	  }
-	  m.m_type = DEVMAN_BIND;
-	  m.DEVMAN_ENDPOINT  = rpub->endpoint;
-	  m.DEVMAN_DEVICE_ID = rpub->devman_id;
-	  r = ipc_sendrec(ep, &m);
-	  if (r != OK || m.DEVMAN_RESULT != OK) {
-		 return kill_service(rp, "devman bind device failed", r);
-	  }
+      r = device_manager_request(rpub, DEVMAN_BIND);
+      if (r != OK)
+          return kill_service(rp, "devman bind device failed", r);
   }
 
   if(rs_verbose)
@@ -870,9 +983,6 @@ struct rproc *rp;				/* pointer to service slot */
 /* Unpublish a service. */
   struct rprocpub *rpub;
   int r, result;
-  message m;
-  endpoint_t ep;
-
 
   rpub = rp->r_pub;
   result = OK;
@@ -892,29 +1002,22 @@ struct rproc *rp;				/* pointer to service slot */
       r = pci_del_acl(rpub->endpoint);
       if (r != OK && !shutting_down) {
           printf("RS: pci_del_acl call failed (error %d)\n", r);
-          result = r;
+          if (result == OK)
+              result = r;
       }
   }
 #endif /* USE_PCI */
 
   if (rpub->devman_id != 0) {
-	  r = ds_retrieve_label_endpt("devman",&ep);
-  
-	  if (r != OK) {
-		   printf("RS: devman not running?");
-	  } else {
-		m.m_type = DEVMAN_UNBIND;
-		m.DEVMAN_ENDPOINT  = rpub->endpoint;
-		m.DEVMAN_DEVICE_ID = rpub->devman_id;
-		r = ipc_sendrec(ep, &m);
-
-		if (r != OK || m.DEVMAN_RESULT != OK) {
-			 printf("RS: devman unbind device failed");
-		}
-	  }
+      r = device_manager_request(rpub, DEVMAN_UNBIND);
+      if (r != OK) {
+          printf("RS: devman unbind device failed (error %d)\n", r);
+          if (result == OK)
+              result = r;
+      }
   }
 
-  if(rs_verbose)
+  if(rs_verbose && result == OK)
       printf("RS: %s unpublished\n", srv_to_string(rp));
 
   return result;
@@ -960,7 +1063,7 @@ int start_service(struct rproc *rp, int init_flags)
 
   /* Create and make active. */
   rp->r_priv.s_init_flags |= init_flags;
-  r = create_service(rp);
+  r = create_service(rp, TRUE /* publish next */);
   if(r != OK) {
       return r;
   }
@@ -1044,12 +1147,15 @@ void reincarnate_service(struct rproc *old_rp)
       return;
   }
 
+  /* The clone is not registered: it has no child endpoint yet.
+   * create_service() installs its registry entry only after a real fork.
+   * The original slot remains owned by the independent cleanup path. */
   rp->r_flags = RS_IN_USE;
-  rproc_ptr[_ENDPOINT_P(rp->r_pub->endpoint)] = NULL;
 
   restarts = rp->r_restarts;
-  start_service(rp, SEF_INIT_FRESH);
-  rp->r_restarts = restarts + 1;
+  r = start_service(rp, SEF_INIT_FRESH);
+  if (r == OK)
+      rp->r_restarts = restarts + 1;
 }
 
 /*===========================================================================*
@@ -1135,10 +1241,12 @@ void terminate_service(struct rproc *rp)
       /* See if a late reply has to be sent. */
       r = (rp->r_caller_request == RS_DOWN
           || (rp->r_caller_request == RS_REFRESH && norestart) ? OK : EDEADEPT);
+      /* Do not acknowledge successful RS_DOWN before the unpublish
+       * operation has actually returned. Preserve an earlier failure. */
+      i = unpublish_service(rp);
+      if (r == OK)
+          r = i;
       late_reply(rp, r);
-
-      /* Unpublish the service. */
-      unpublish_service(rp);
 
       /* Cleanup all the instances of the service. */
       get_service_instances(rp, &rps, &nr_rps);
@@ -1869,6 +1977,7 @@ struct rproc **clone_rpp;
   int r;
   struct rproc *clone_rp;
   struct rprocpub *rpub, *clone_rpub;
+  struct priv source_priv;
 
   /* Allocate a system service slot for the clone. */
   r = alloc_slot(&clone_rp);
@@ -1880,10 +1989,14 @@ struct rproc **clone_rpp;
   rpub = rp->r_pub;
   clone_rpub = clone_rp->r_pub;
 
-  /* Synch the privilege structure of the source with the kernel. */
-  if ((r = sys_getpriv(&(rp->r_priv), rpub->endpoint)) != OK) {
-      panic("unable to synch privilege structure: %d", r);
+  /* Fetch the current privilege structure before changing either slot.
+   * A lost source endpoint is a failed clone, not a fatal RS error.
+   * alloc_slot has not published or marked the new slot in use. */
+  if ((r = sys_getpriv(&source_priv, rpub->endpoint)) != OK) {
+      printf("RS: unable to synch privilege structure: %d\n", r);
+      return r;
   }
+  rp->r_priv = source_priv;
 
   /* Shallow copy. */
   *clone_rp = *rp;
@@ -1891,13 +2004,22 @@ struct rproc **clone_rpp;
 
   /* Deep copy. */
   clone_rp->r_init_err = ERESTART; /* default init error */
-  clone_rp->r_flags &= ~RS_ACTIVE; /* the clone is not active yet */
+  /* No execution, cleanup, or pending caller state belongs to this
+   * new instance. In particular, a failed fork must not reply for the
+   * source instance or touch the process registry. */
+  clone_rp->r_flags = RS_IN_USE;
+  clone_rp->r_caller = NONE;
+  clone_rp->r_caller_request = 0;
   clone_rp->r_pid = -1;            /* no pid yet */
-  clone_rpub->endpoint = -1;       /* no endpoint yet */
+  clone_rpub->endpoint = NONE;     /* no endpoint yet */
+  clone_rpub->in_use = FALSE;      /* not published yet */
   clone_rp->r_pub = clone_rpub;    /* restore pointer to public entry */
   build_cmd_dep(clone_rp);         /* rebuild cmd dependencies */
   if(clone_rpub->sys_flags & SF_USE_COPY) {
-      share_exec(clone_rp, rp);        /* share exec image */
+      share_exec(clone_rp, rp);        /* share explicitly retained image */
+  } else {
+      clone_rp->r_exec = NULL;
+      clone_rp->r_exec_len = 0;
   }
   clone_rp->r_old_rp = NULL;	   /* no old version yet */
   clone_rp->r_new_rp = NULL;	   /* no new version yet */
@@ -2027,7 +2149,7 @@ struct rproc* lookup_slot_by_pid(pid_t pid)
   int slot_nr;
   struct rproc *rp;
 
-  if(pid < 0) {
+  if(pid <= 0) {
       return NULL;
   }
 
@@ -2144,6 +2266,11 @@ struct rproc **rpp;
 	return ENOMEM;
   }
 
+  /* An acquired slot does not own an endpoint until creation succeeds. */
+  (*rpp)->r_pid = -1;
+  (*rpp)->r_pub->endpoint = NONE;
+  (*rpp)->r_pub->in_use = FALSE;
+
   return OK;
 }
 
@@ -2155,6 +2282,7 @@ struct rproc *rp;
 {
 /* Free a system service slot. */
   struct rprocpub *rpub;
+  int slot;
 
   rpub = rp->r_pub;
 
@@ -2166,11 +2294,31 @@ struct rproc *rp;
       free_exec(rp);
   }
 
-  /* Mark slot as no longer in use.. */
+  /* Release only reciprocal instance links still owned by this slot.
+   * This also covers a refusal before process creation, when the normal
+   * deferred cleanup has not run. */
+  if (rp->r_next_rp && rp->r_next_rp->r_prev_rp == rp)
+      rp->r_next_rp->r_prev_rp = NULL;
+  if (rp->r_prev_rp && rp->r_prev_rp->r_next_rp == rp)
+      rp->r_prev_rp->r_next_rp = NULL;
+  if (rp->r_new_rp && rp->r_new_rp->r_old_rp == rp)
+      rp->r_new_rp->r_old_rp = NULL;
+  if (rp->r_old_rp && rp->r_old_rp->r_new_rp == rp)
+      rp->r_old_rp->r_new_rp = NULL;
+  rp->r_next_rp = rp->r_prev_rp = NULL;
+  rp->r_new_rp = rp->r_old_rp = NULL;
+
+  /* Mark slot as no longer in use. */
   rp->r_flags = 0;
   rp->r_pid = -1;
   rpub->in_use = FALSE;
-  rproc_ptr[_ENDPOINT_P(rpub->endpoint)] = NULL;
+  /* Unpublished or already detached slots have no registry entry to clear.
+   * In particular, failure before srv_fork must not alter another service. */
+  if (rpub->endpoint != NONE &&
+      rs_isokendpt(rpub->endpoint, &slot) == OK &&
+      slot >= 0 && slot < NR_PROCS && rproc_ptr[slot] == rp)
+      rproc_ptr[slot] = NULL;
+  rpub->endpoint = NONE;
 }
 
 

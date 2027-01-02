@@ -64,12 +64,12 @@ int gpt_probe(const char *path, const char *size, const char *id)
         }
     }
     if (!count) goto out;
-    printf("%" PRIu64 " %" PRIu64 "\n",first,count);
     result=0;
 out:
-    if (fd>=0) close(fd);
+    if (fd>=0 && close(fd)<0) result=1;
     minix_gpt_release(&g);
     if (result) fprintf(stderr,"GPT audit refused invalid, inconsistent or unmatched ESP identity\n");
+    else printf("%" PRIu64 " %" PRIu64 "\n",first,count);
     return result;
 }
 
@@ -138,6 +138,6 @@ int gpt_root_disk(const char *path, const char *id)
     result=1;
 done:
     minix_gpt_release(&g);
-    close(fd);
+    if (close(fd)<0) result=-1;
     return result;
 }

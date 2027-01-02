@@ -1,0 +1,185 @@
+/* Host fixture exercises actual filesystem callbacks and FUSE DMA frames;
+ * no claim of virtiofsd, guest VFS, PCI or grant qualification. */
+#define main virtio_fs_service_main
+#include "../minix/fs/virtio_fs/virtio_fs.c"
+#undef main
+static struct virtio_device mock_dev;
+static unsigned reset_count,alloc_count,ready,pending,timeout,bad_unique,bad_dir,bad_tag;
+static unsigned lookup_count[4],open_count[4],forgets,releases,destroyed,calls;
+static void *completion;
+static size_t response_len;
+static uint64_t handled_unique;
+
+struct virtio_device *virtio_setup_device(unsigned id,const char *name,void *feat,int n,int dev,int skip) {
+	assert(id==26 && !strcmp(name,"virtio_fs") && !feat && !n && dev==1 && !skip);
+	assert(!ready && !pending && !alloc_count);
+	memset(lookup_count,0,sizeof(lookup_count));memset(open_count,0,sizeof(open_count));
+	handled_unique=0;
+	return &mock_dev;
+}
+int virtio_is_modern(struct virtio_device *d) { assert(d==&mock_dev);return 1; }
+uint8_t virtio_sread8(struct virtio_device *d,int off) {
+	assert(d==&mock_dev && off>=0 && off<40);
+	if(off<8)return bad_tag?'x':TAG_NAME[off];
+	return off==36?1:0;
+}
+int virtio_alloc_queues(struct virtio_device *d,int n) { assert(d==&mock_dev && n==2);return OK; }
+void virtio_device_ready(struct virtio_device *d) { assert(d==&mock_dev);ready=1; }
+void virtio_free_queues(struct virtio_device *d) { assert(d==&mock_dev);pending=ready=0;reset_count++; }
+void virtio_free_device(struct virtio_device *d) { assert(d==&mock_dev && !pending);ready=0; }
+void virtio_irq_enable(struct virtio_device *d) { assert(d==&mock_dev); }
+int virtio_had_irq(struct virtio_device *d) { assert(d==&mock_dev);return 1; }
+void micro_delay(unsigned us) { assert(us==1000); }
+void *alloc_contig(size_t n,int flags,phys_bytes *p) { void *buf=malloc(n);assert(buf && flags==AC_ALIGN4K);*p=(uintptr_t)buf;alloc_count++;return buf; }
+void free_contig(void *p,size_t n) { assert(!ready && !pending && n==BUFFER_SIZE && alloc_count);free(p);alloc_count--; }
+
+static uint64_t host_ino(unsigned id) { return UINT64_C(0x200000000)+id; }
+static void attr(uint8_t *p,unsigned id) {
+	put64(p,host_ino(id));put64(p+8,id==1?0:5);put64(p+16,1);
+	put32(p+60,id==1?0040777:id==3?0120777:0106777);
+	put32(p+64,1);put32(p+68,1234);put32(p+72,1234);put32(p+80,4096);
+}
+static void response(uint8_t *p,size_t n,uint32_t err) {
+	put32(p,OUT_HEADER+n);put32(p+4,err);
+	put64(p+8,handled_unique+(bad_unique?1:0));
+	response_len=OUT_HEADER+n;
+}
+static size_t dirent_wire(uint8_t *p,unsigned id,unsigned cookie,const char *name) {
+	size_t k=strlen(name),record=(24+k+7)&~(size_t)7;
+	put64(p,host_ino(id));put64(p+8,cookie);put32(p+16,k);
+	put32(p+20,id==1?4:id==3?10:8);memcpy(p+24,name,k);return record;
+}
+int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,void *cookie) {
+	assert(d==&mock_dev && (q==REQUEST || q==HIPRIO) && n==(q==HIPRIO?1U:2U) && ready && !pending);
+	const uint8_t *in=(const uint8_t *)(uintptr_t)v[0].vp_addr;
+	assert(!(v[0].vp_addr&1) && get32(in)==v[0].vp_size && v[0].vp_size>=IN_HEADER);
+	assert(get64(in+8)==++handled_unique && !get32(in+24) && !get32(in+28));
+	unsigned id=get64(in+16),op=get32(in+4);
+	size_t len=v[0].vp_size-IN_HEADER;
+	in+=IN_HEADER;
+	assert(id<=3);
+	calls++;pending=1;completion=cookie;
+	if(timeout)return OK;
+	if(q==HIPRIO) {
+		assert(op==F_FORGET && id>1 && len==8);
+		uint64_t count=get64(in);assert(count && count<=lookup_count[id]);
+		lookup_count[id]-=count;forgets+=count;response_len=0;return OK;
+	}
+	assert(v[1].vp_addr&1);
+	uint8_t *out=(uint8_t *)(uintptr_t)(v[1].vp_addr&~(phys_bytes)1);
+	assert(v[1].vp_size==BUFFER_SIZE);
+	uint8_t *body=out+OUT_HEADER;
+	switch(op) {
+	case F_INIT:
+		assert(id==0 && len==16 && get32(in)==7 && get32(in+4)==31 && !get32(in+12));
+		response(out,64,0);put32(body,7);put32(body+4,31);put32(body+20,65536);break;
+	case F_GETATTR:
+		assert(id && len==16 && (id==1 || lookup_count[id]));
+		response(out,104,0);attr(body+16,id);break;
+	case F_LOOKUP:
+		assert(id==1 && len>1 && in[len-1]==0);
+		if(!strcmp((const char*)in,"file"))id=2;
+		else if(!strcmp((const char*)in,"link"))id=3;
+		else { response(out,0,UINT32_C(0)-2);break; }
+		lookup_count[id]++;
+		response(out,128,0);put64(body,id);put64(body+8,1);attr(body+40,id);break;
+	case F_OPEN: case F_OPENDIR:
+		assert((op==F_OPEN?id==2:id==1) && len==8 && !get32(in));
+		open_count[id]++;response(out,16,0);put64(body,100+id);break;
+	case F_READ: {
+		assert(id==2 && open_count[id] && len==40 && get64(in)==102);
+		uint64_t pos=get64(in+8);size_t max=get32(in+16),k=pos>=5?0:MIN(max,(size_t)(5-pos));
+		response(out,k,0);if(k)memcpy(body,"hello"+pos,k);break;
+	}
+	case F_READDIR: {
+		assert(id==1 && open_count[id] && len==40 && get64(in)==101);
+		uint64_t pos=get64(in+8);size_t k=0;
+		if(pos==0)k+=dirent_wire(body+k,1,1,".");
+		if(pos<=1)k+=dirent_wire(body+k,1,2,"..");
+		if(pos<=2)k+=dirent_wire(body+k,2,3,"file");
+		if(pos<=3)k+=dirent_wire(body+k,3,4,"link");
+		if(bad_dir && k)put32(body+16,UINT32_MAX);
+		assert(k<=get32(in+16));response(out,k,0);break;
+	}
+	case F_RELEASE:case F_RELEASEDIR:
+		assert(id && open_count[id] && len==24 && get64(in)==100+id && !get32(in+8));
+		open_count[id]--;releases++;response(out,0,0);break;
+	case F_DESTROY:
+		assert(!id && !len && !lookup_count[2] && !lookup_count[3] && !open_count[1] && !open_count[2]);
+		destroyed++;response(out,0,0);break;
+	default:assert(!"unexpected mutation or protocol operation");
+	}
+	return OK;
+}
+int virtio_from_queue(struct virtio_device *d,int q,void **cookie,size_t *used) {
+	assert(d==&mock_dev && (q==REQUEST||q==HIPRIO) && pending);
+	if(timeout)return ENOENT;
+	*cookie=completion;*used=response_len;pending=0;return OK;
+}
+int fsdriver_copyout(const struct fsdriver_data *data,size_t off,const void *p,size_t n) {
+	assert(off<=data->size && n<=data->size-off);memcpy(data->ptr+off,p,n);return OK;
+}
+void fsdriver_dentry_init(struct fsdriver_dentry *d,const struct fsdriver_data *data,size_t bytes,char *buf,size_t sz) {
+	*d=(struct fsdriver_dentry){.data=data,.data_size=bytes,.buf=buf,.buf_size=sz};
+}
+ssize_t fsdriver_dentry_add(struct fsdriver_dentry *d,ino_t i,const char *n,size_t k,unsigned type) {
+	assert(i>UINT32_MAX && type<=DT_REG);
+	if(k+1>d->data_size-d->data_off)return 0;
+	memcpy(d->data->ptr+d->data_off,n,k);d->data->ptr[d->data_off+k]='\n';d->data_off+=k+1;return 1;
+}
+ssize_t fsdriver_dentry_finish(struct fsdriver_dentry *d) { return d->data_off; }
+
+int main(void) {
+	struct fsdriver_node r,f,x;
+	unsigned flags=0;int mp;
+	char buf[128]={0};
+	struct fsdriver_data data={.ptr=buf,.size=sizeof(buf)};
+	struct stat st;off_t pos=0;
+	struct statvfs sv;unsigned before;
+	bad_tag=1;assert(fs_init(0,NULL)==ENODEV && !alloc_count);bad_tag=0;
+	assert(fs_init(0,NULL)==OK);
+	assert(fs_mount(0,0,&r,&flags)==EROFS && !calls);
+	assert(fs_mount(0,REQ_RDONLY|REQ_ISROOT,&r,&flags)==EROFS && !calls);
+	assert(table.fdr_statvfs != NULL);
+	memset(&sv,0,sizeof(sv));
+	assert(table.fdr_statvfs(&sv)==EINVAL && !calls);
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK && flags==RES_64BIT && S_ISDIR(r.fn_mode));
+	before=calls;
+	assert(table.fdr_statvfs(&sv)==OK && calls==before);
+	assert(sv.f_flag==(ST_RDONLY|ST_NOTRUNC) && sv.f_namemax==NAME_MAX);
+	assert(!sv.f_blocks && !sv.f_bfree && !sv.f_bavail && !sv.f_files && !sv.f_ffree);
+	assert(fs_lookup(r.fn_ino_nr,"..",&x,&mp)==OK && x.fn_ino_nr==r.fn_ino_nr && !mp);
+	assert(fs_putnode(x.fn_ino_nr,1)==OK);
+	assert(fs_lookup(r.fn_ino_nr,"file",&f,&mp)==OK && !mp);
+	assert(fs_lookup(r.fn_ino_nr,"file",&x,&mp)==OK && x.fn_ino_nr==f.fn_ino_nr);
+	assert(lookup_count[2]==2 && f.fn_mode==(S_IFREG|0400));
+	assert(fs_putnode(x.fn_ino_nr,1)==OK && lookup_count[2]==2);
+	assert(fs_read(f.fn_ino_nr,&data,5,0,FSC_READ)==5 && !memcmp(buf,"hello",5));
+	assert(fs_read(f.fn_ino_nr,&data,2,2,FSC_READ)==2 && !memcmp(buf,"ll",2));
+	assert(fs_read(f.fn_ino_nr,&data,5,5,FSC_READ)==0);
+	assert(fs_stat(f.fn_ino_nr,&st)==OK && st.st_size==5 && st.st_ino==f.fn_ino_nr);
+	assert(fs_write(f.fn_ino_nr,&data,1,0,FSC_WRITE)==EROFS);
+	assert(fs_lookup(r.fn_ino_nr,"link",&x,&mp)==EACCES && !lookup_count[3]);
+	assert(fs_lookup(r.fn_ino_nr,"missing",&x,&mp)==ENOENT);
+	assert(fs_lookup(r.fn_ino_nr,"a/b",&x,&mp)==EINVAL);
+	assert(fs_getdents(r.fn_ino_nr,&data,3,&pos)==2 && pos==1);
+	memset(buf,0,sizeof(buf));
+	assert(fs_getdents(r.fn_ino_nr,&data,sizeof(buf),&pos)==13 && pos==4 && !memcmp(buf,"..\nfile\nlink\n",13));
+	assert(fs_getdents(r.fn_ino_nr,&data,sizeof(buf),&pos)==0);
+	assert(fs_putnode(f.fn_ino_nr,1)==OK && !find(f.fn_ino_nr) && !lookup_count[2]);
+	fs_unmount();assert(!alloc_count && !pending && !device && forgets==3 && releases==2 && destroyed==1);
+	assert(table.fdr_statvfs(&sv)==EINVAL);
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);pos=0;bad_dir=1;
+	assert(fs_getdents(r.fn_ino_nr,&data,sizeof(buf),&pos)==EIO && !device && !alloc_count && !pos);
+	before=calls;
+	assert(table.fdr_statvfs(&sv)==EIO && calls==before);
+	bad_dir=0;fs_unmount();
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	bad_unique=1;assert(fs_lookup(r.fn_ino_nr,"file",&f,&mp)==EIO && !device && !alloc_count);
+	bad_unique=0;fs_unmount();
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	timeout=1;assert(fs_lookup(r.fn_ino_nr,"file",&f,&mp)==ETIMEDOUT && !device && !alloc_count);
+	timeout=0;fs_unmount();assert(reset_count==4);
+	puts("PASS: actual VirtIO-FS FUSE mount, lookup, read, stat, directory, high-priority forget, release, destroy, reset and timeout");
+	return 0;
+}

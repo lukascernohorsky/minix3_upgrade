@@ -25,7 +25,8 @@ esac
     -fdata-sections -Wl,--gc-sections $san -DVIRTIO_BLK_HOST_FIXTURE \
     -I"$tmp/host" releasetools/test_virtio_blk_transfer.c -o "$tmp/host-test"
 "$tmp/host-test"
-echo 'PASS: actual virtio-blk entry points, memory disk read/write/EOF/flush (host fixture)'
+echo 'PASS: actual virtio-blk entry points, memory disk read/write/EOF/flush, exact physical spans and final-close status (host fixture)'
+sh releasetools/test_virtio_blk_open.sh
 
 mkdir -p "$tmp/machine"
 for dir in sys/arch/i386/include minix/include/arch/i386/include; do

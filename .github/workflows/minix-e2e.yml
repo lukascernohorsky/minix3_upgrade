@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
+    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e, 'draft/i386-virtio-devices-20261230']
   workflow_dispatch:
     inputs:
       extended_runtime:
@@ -29,6 +29,14 @@ on:
         description: Verify both legacy and modern-only VirtIO disk and NIC in QEMU
         type: boolean
         default: false
+      virtio_devices:
+        description: Qualify RNG, SCSI scratch I/O and isolated 9P along with Block/Network
+        type: boolean
+        default: false
+      virtio_network:
+        description: Require isolated DHCPv4, static IPv6 and SLAAC on both VirtIO transports
+        type: boolean
+        default: false
       bios_usb:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
         type: boolean
@@ -48,6 +56,8 @@ env:
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+  VIRTIO_DEVICE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_devices) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-devices]'))) && 'true' || 'false' }}
+  VIRTIO_NETWORK_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_network) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-network]'))) && 'true' || 'false' }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
   MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
@@ -55,6 +65,8 @@ env:
   TZ: UTC
 jobs:
   build:
+    # Do not spend runner time on routine commits on the experimental branch.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -68,6 +80,9 @@ jobs:
       publish_failed: ${{ steps.plan.outputs.publish_failed }}
       bios_usb: ${{ steps.plan.outputs.bios_usb }}
       virtio_runtime: ${{ steps.plan.outputs.virtio_runtime }}
+      virtio_network: ${{ steps.plan.outputs.virtio_network }}
+      virtio_devices: ${{ steps.plan.outputs.virtio_devices }}
+      virtio_matrix: ${{ steps.plan.outputs.virtio_matrix }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -76,7 +91,7 @@ jobs:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
           REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
-          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && inputs.virtio_runtime) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio]')) }}
+          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && (inputs.virtio_runtime || inputs.virtio_devices)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio]') || contains(github.event.head_commit.message, '[minix-virtio-devices]'))) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -95,7 +110,16 @@ jobs:
             echo "publish=$(if full || ! $targeted; then echo true; else echo false; fi)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
-            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
+            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true || "$VIRTIO_NETWORK_REQUEST" == true || "$VIRTIO_DEVICE_REQUEST" == true ]]; then echo true; else echo false; fi)"
+            echo "virtio_network=$VIRTIO_NETWORK_REQUEST"
+            echo "virtio_devices=$VIRTIO_DEVICE_REQUEST"
+            matrix='[{"transport":"legacy","scope":"network"},{"transport":"modern","scope":"network"}'
+            case "$VIRTIO_DEVICE_REQUEST" in
+              true) matrix="$matrix"',{"transport":"legacy","scope":"devices"},{"transport":"modern","scope":"devices"}' ;;
+              false) ;;
+              *) echo "Invalid device qualification selection" >&2; exit 1 ;;
+            esac
+            echo "virtio_matrix=$matrix]"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -128,18 +152,44 @@ jobs:
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_libc_reallocarray.py
+          sh releasetools/test_virtio_network_probe.sh
+          sh releasetools/test_ping_verbose_trace.sh
+          PING_TRACE_UBSAN=1 sh releasetools/test_ping_verbose_trace.sh
+          sh releasetools/test_awk_ctype_classes.sh
+          AWK_CTYPE_UBSAN=1 sh releasetools/test_awk_ctype_classes.sh
+          sh releasetools/test_libc_ipv6_config.sh
+          sh releasetools/test_dhcpcd_query_sockets.sh
+          DHCPCD_QUERY_UBSAN=1 sh releasetools/test_dhcpcd_query_sockets.sh
+          bash releasetools/test_ci_virtio_selection.sh
           python3 releasetools/test_virtio_lifecycle.py
           python3 releasetools/test_virtio_pci.py
           sh releasetools/test_virtio_modern.sh
           sh releasetools/test_virtio_rng_core.sh
+          sh releasetools/test_virtio_rng_service.sh
+          VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
           sh releasetools/test_virtio_console_core.sh
+          sh releasetools/test_virtio_console_service.sh
+          VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
+          sh releasetools/test_fsdriver_mount_status.sh
           sh releasetools/test_virtio_9p_core.sh
+          sh releasetools/test_virtio_9p_service.sh
+          VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
           sh releasetools/test_virtio_scsi_core.sh
+          sh releasetools/test_virtio_scsi_service.sh
+          VIRTIO_SCSI_UBSAN=1 sh releasetools/test_virtio_scsi_service.sh
           sh releasetools/test_virtio_input_core.sh
+          sh releasetools/test_virtio_input_service.sh
+          VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
           sh releasetools/test_virtio_gpu_core.sh
+          sh releasetools/test_virtio_gpu_service.sh
+          VIRTIO_GPU_UBSAN=1 sh releasetools/test_virtio_gpu_service.sh
           sh releasetools/test_virtio_balloon_core.sh
           sh releasetools/test_virtio_fs_core.sh
+          sh releasetools/test_virtio_fs_service.sh
+          VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
           sh releasetools/test_virtio_snd_core.sh
+          sh releasetools/test_virtio_snd_service.sh
+          VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
           sh releasetools/test_virtio_mem_core.sh
           sh releasetools/test_virtio_pmem_core.sh
           sh releasetools/test_virtio_core_models.sh
@@ -165,6 +215,7 @@ jobs:
           sh releasetools/test_pci_i386_compile.sh
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
+          sh releasetools/test_vm_phys_owner.sh
           sh releasetools/test_at_dma_prdt.sh
           ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
           # One authoritative offline preflight is also used by local Eee QA.
@@ -188,10 +239,13 @@ jobs:
           python3 releasetools/test_m07x.py
           python3 releasetools/test_m07y.py
           python3 releasetools/test_ci_uefi_install.py
+          bash -n releasetools/ci_symbolize_boot.sh
+          python3 releasetools/test_ci_uefi_primary_snapshot.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
           sh releasetools/test_setup_configuration.sh
           sh releasetools/test_setup_sets.sh
+          sh releasetools/test_setup_media_arch.sh
           python3 releasetools/test_m07i.py
           for probe in releasetools/test_m07{f,g,h}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
@@ -372,6 +426,7 @@ jobs:
           test -x "$nbmake"
           CC=cc sh releasetools/test_i386_shared_build_integrity.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-integrity.log"
           CC=cc sh releasetools/test_i386_libsys_helpers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libsys-helpers.log"
+          CC=cc sh releasetools/test_libminc_explicit_memset.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libminc-explicit-memset.log"
           sh releasetools/test_x86_service_build_graph.sh "$nbmake" i386 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-graph.log"
           sh releasetools/test_i386_curses_fileio.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-curses-fileio.log"
           sh releasetools/test_i386_kernel_generated_headers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-kernel-generated-headers.log"
@@ -445,6 +500,17 @@ jobs:
           readelf -h "$dest/usr/libexec/bozohttpd" > "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
           grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
           grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+      - name: Verify staged native VirtIO services
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          dest=../obj.i386/destdir.i386
+          for prog in virtio_rng virtio_console virtio_scsi virtio_9p virtio_fs virtio_input virtio_gpu virtio_snd; do
+            test -x "$dest/service/$prog"
+            readelf -h "$dest/service/$prog" > "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+            grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+            grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+          done
       - name: Verify i386 interrupt masking in the linked kernel
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -593,7 +659,7 @@ jobs:
           overwrite: true
 
   boot:
-    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || matrix.firmware == 'uefi' && 'UEFI boot and primary installation' || 'UEFI secondary installation and moved disk' }}
+    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || matrix.firmware == 'uefi' && 'UEFI HDD boot' || 'UEFI secondary installation and moved disk' }}
     needs: build
     if: needs.build.outputs.boot == 'true'
     strategy:
@@ -630,107 +696,153 @@ jobs:
           fi
           test "$FIRMWARE" = uefi
           uefi_status=0
-          uefi_cd_status=0
-          uefi_install_status=0
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/OVMF_VARS.fd"
-          uefi_test() {
-            python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
-          }
-          # UEFI runs on its own runner, isolated from BIOS TCG guests.
-          uefi_test > "$RUNNER_TEMP/minix-results/uefi-test.log" 2>&1 || uefi_status=$?
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
-          mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
-          python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
-          if [ "$uefi_cd_status" -eq 0 ]; then
-            TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
-              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd \
-              "$RUNNER_TEMP/minix-results" primary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
-          else
-            echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
-            uefi_install_status=1
-          fi
+          python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
+            "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results" > "$RUNNER_TEMP/minix-results/uefi-test.log" 2>&1 || uefi_status=$?
           cat "$RUNNER_TEMP/minix-results/uefi-test.log"
-          cat "$RUNNER_TEMP/minix-results/uefi-cd-test.log"
-          cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
-          printf 'UEFI HDD exit=%s; UEFI ISO exit=%s; UEFI install exit=%s\n' "$uefi_status" "$uefi_cd_status" "$uefi_install_status"
-          test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0 && test "$uefi_install_status" -eq 0
+          printf 'UEFI HDD exit=%s\n' "$uefi_status"
+          exit "$uefi_status"
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
-        run: |
-          out="$RUNNER_TEMP/minix-results"
-          a2l=addr2line
-          nm=nm
-          objdump=objdump
-          readelf=readelf
-          # Include the interrupted PC, not only the later spinlock sample.
-          mapfile -t addresses < <(
-            {
-              grep -hoE 'EIP=[0-9a-fA-F]+' "$out"/*-registers*.txt 2>/dev/null | cut -d= -f2
-              find "$out" -name '*-cpu-reset.log' -type f -print0 |
-                while IFS= read -r -d '' trace; do
-                  tail -n 100 "$trace" | sed -nE 's/.*cpl=0 IP=0008:(00000000)?([[:xdigit:]]{8}) .*/\2/p' | tail -n 1
-                done
-              find "$out" -name 'uefi-timeout-qmp.json' -type f -exec grep -hoE 'EIP=[0-9a-fA-F]{8}' {} + | cut -d= -f2
-            } | sort -u
-          )
-          {
-            while IFS= read -r -d '' exe; do
-              header=$("$readelf" -h "$exe" 2>/dev/null) || continue
-              grep -q 'Intel 80386' <<< "$header" || continue
-              grep -q 'EXEC (Executable file)' <<< "$header" || continue
-              echo "=== $exe ==="
-              "$nm" -n "$exe" > "$out/kernel.nm" || true
-              for pc in "${addresses[@]}"; do
-                [[ "$pc" =~ ^[0-9a-fA-F]{8}$ ]] || continue
-                addr=$((16#$pc))
-                (( addr >= 0xf0400000 && addr < 0xf1000000 )) || continue
-                "$a2l" -a -f -C -i -e "$exe" "0x$pc" || true
-                "$objdump" -d --start-address=$((addr-32)) --stop-address=$((addr+32)) "$exe" || true
-              done
-            done < <(find .ci-symbols -type f -name kernel -print0)
-          } 2>&1 | tee "$out/kernel-symbols.log"
+        run: bash releasetools/ci_symbolize_boot.sh kernel
       - name: Symbolize MINIX userspace boot crashes
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
-        run: |
-          out="$RUNNER_TEMP/minix-results"
-          mkdir -p "$out"
-          if ! find "$out" -type f \( -name '*-console.txt' -o -name '*-serial.log' \) \
-              -exec grep -El 'PM: coredump signal|VM: pagefault: SIGSEGV' {} \; | awk 'END {exit (NR==0)}'; then
-            echo "No observed userspace crash to symbolize" | tee "$out/boot-symbols.log"
-            exit 0
-          fi
-          a2l=addr2line
-          nm=nm
-          readelf=readelf
-          {
-            for prog in pax readclock.drv readclock sh awk sync umount devsize cmp dd stat; do
-              while IFS= read -r -d '' exe; do
-                header=$("$readelf" -h "$exe" 2>/dev/null) || continue
-                grep -q 'Intel 80386' <<< "$header" || continue
-                grep -q 'EXEC (Executable file)' <<< "$header" || continue
-                echo "=== $exe ==="
-                "$readelf" -S "$exe" | grep -E '\.symtab|\.debug_' || true
-                case "$prog" in
-                  pax) addresses=(0x80a20a1 0x80a0513 0x80a0207 0x80a0035 0x8091d4a 0x8091739 0x8091a94 0x808fb26 0x808fa50 0x804d81e 0x804c1d7 0x8053ff2 0x804824b 0x8048117) ;;
-                  *) addresses=(0x8048293 0x804813f 0x8048117) ;;
-                esac
-                # CI #99 reported this same ring-3 PC in both UEFI ISO installs.
-                addresses+=(0x8048b30)
-                "$a2l" -a -f -C -i -e "$exe" "${addresses[@]}" || true
-                # Preserve the complete address map for any new crash addresses.
-                name=$(printf '%s' "$exe" | tr '/ ' '__')
-                "$nm" -n "$exe" > "$out/$name.nm" 2>/dev/null || true
-              done < <(find .ci-symbols -type f -name "*-$prog" -print0)
-            done
-          } 2>&1 | tee "$out/boot-symbols.log"
+        run: bash releasetools/ci_symbolize_boot.sh userspace
 
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: minix-boot-${{ matrix.firmware }}-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  uefi-primary-install:
+    name: UEFI ISO boot and primary installation
+    needs: build
+    if: needs.build.outputs.boot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      snapshot: ${{ steps.snapshot.outputs.ready == 'true' && steps.upload-snapshot.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Verify native ISO boot before installing primary disk
+        id: boot-test
+        shell: bash
+        run: |
+          image="$RUNNER_TEMP/uefi-primary-export/target.img"
+          test ! -e "$image" && test ! -L "$image" || { echo "Stale primary image" >&2; exit 1; }
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_primary.sh \
+            minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd \
+            "$RUNNER_TEMP/minix-results" "$image" || status=$?
+          if test -f "$image" && test ! -L "$image"; then
+            echo 'installed_snapshot=true' >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+      - name: Pack exact successful primary installation
+        if: ${{ always() && !cancelled() && steps.boot-test.outputs.installed_snapshot == 'true' }}
+        id: snapshot
+        shell: bash
+        run: |
+          # prepare exports only a successful installation. Confirmation
+          # refusal is independent; keep diagnosis even when it failed.
+          bash releasetools/ci_uefi_primary_snapshot.sh pack \
+            "$RUNNER_TEMP/uefi-primary-export/target.img" "$RUNNER_TEMP/uefi-primary-fixture"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Upload exact primary installed snapshot
+        if: ${{ always() && !cancelled() && steps.snapshot.outputs.ready == 'true' }}
+        id: upload-snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-ci-uefi-primary-snapshot
+          path: ${{ runner.temp }}/uefi-primary-fixture
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+      - name: Symbolize MINIX kernel boot timeouts
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
+        shell: bash
+        run: bash releasetools/ci_symbolize_boot.sh kernel
+      - name: Symbolize MINIX userspace boot crashes
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
+        shell: bash
+        run: bash releasetools/ci_symbolize_boot.sh userspace
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-uefi-primary-install-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  uefi-primary-followup:
+    name: UEFI primary installed (${{ matrix.group }})
+    needs: [build, uefi-primary-install]
+    # Run after a successful real installation even if the unrelated
+    # confirmation refusal failed. Acceptance still requires both jobs.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.boot == 'true' && needs.uefi-primary-install.outputs.snapshot == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [ide, ahci, guards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-ci-uefi-primary-snapshot
+          path: ${{ runner.temp }}/uefi-primary-fixture
+      - name: Restore and verify a private installed disk
+        id: snapshot-restore
+        shell: bash
+        run: |
+          bash releasetools/ci_uefi_primary_snapshot.sh restore \
+            "$RUNNER_TEMP/uefi-primary-fixture" "$RUNNER_TEMP/uefi-primary-copy"
+      - name: Verify selected installed scenarios in QEMU
+        id: boot-test
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
+            minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd \
+            "$RUNNER_TEMP/minix-results" "$GROUP" "$RUNNER_TEMP/uefi-primary-copy/target.img" > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
+          exit "$status"
+      - name: Require unchanged installed input snapshot
+        if: ${{ always() && !cancelled() && steps.snapshot-restore.outcome == 'success' }}
+        shell: bash
+        run: bash releasetools/ci_uefi_primary_snapshot.sh verify "$RUNNER_TEMP/uefi-primary-copy"
+      - name: Symbolize MINIX kernel boot timeouts
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
+        shell: bash
+        run: bash releasetools/ci_symbolize_boot.sh kernel
+      - name: Symbolize MINIX userspace boot crashes
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
+        shell: bash
+        run: bash releasetools/ci_symbolize_boot.sh userspace
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-uefi-primary-${{ matrix.group }}-diagnostics
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
           overwrite: true
@@ -1087,13 +1199,13 @@ jobs:
           if-no-files-found: warn
 
   virtio-runtime:
-    name: VirtIO block and network (${{ matrix.transport }})
+    name: ${{ matrix.scope == 'devices' && 'VirtIO RNG, SCSI and 9P' || 'VirtIO block and network' }} (${{ matrix.transport }})
     needs: build
     if: needs.build.outputs.virtio_runtime == 'true'
     strategy:
       fail-fast: false
       matrix:
-        transport: [legacy, modern]
+        include: ${{ fromJSON(needs.build.outputs.virtio_matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -1101,33 +1213,74 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/minix-boot-fixture
-      - name: Boot from VirtIO disk and communicate with restricted NIC
+      - name: Boot an independent VirtIO fixture and qualify selected devices
         shell: bash
         env:
           TRANSPORT: ${{ matrix.transport }}
+          NETWORK_FUNCTIONAL: ${{ needs.build.outputs.virtio_network }}
+          QUALIFICATION: ${{ matrix.scope }}
         run: |
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
-          options=(--virtio --virtio-net)
-          if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
+          options=(--virtio)
+          case "$QUALIFICATION" in
+            network)
+              options+=(--virtio-net)
+              case "$NETWORK_FUNCTIONAL" in
+                true) options+=(--virtio-net-functional) ;;
+                false) ;;
+                *) echo "Invalid network qualification selection" >&2; exit 1 ;;
+              esac ;;
+            devices) options+=(--virtio-rng --virtio-scsi --virtio-9p) ;;
+            *) echo "Invalid VirtIO qualification scope" >&2; exit 1 ;;
+          esac
+          case "$TRANSPORT" in
+            modern) options+=(--virtio-modern) ;;
+            legacy) ;;
+            *) echo "Invalid VirtIO transport" >&2; exit 1 ;;
+          esac
           python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
+          if [ "$QUALIFICATION" = network ] && [ "$NETWORK_FUNCTIONAL" = true ]; then
+            python3 - "$out/uefi-boot-status.json" <<'PYNET'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          if (result.get("login") is not True or result.get("virtio_network_functional") !=
+                  "DHCPv4, static IPv6, SLAAC and isolated gateway reachability"):
+              raise SystemExit("Missing completed guest network qualification")
+          PYNET
+          fi
+          if [ "$QUALIFICATION" = devices ]; then
+            python3 - "$out/uefi-boot-status.json" <<'PYDEVICE'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          expected = {
+              "virtio_rng": "two starts, device completion and zero-credit pool ingress, read and stop",
+              "virtio_scsi": "guest write/read/close and exact host scratch image persistence",
+              "virtio_9p": "two guest mount/read/metadata/unmount cycles, write/link denied",
+          }
+          if result.get("login") is not True or any(result.get(k) != v for k,v in expected.items()):
+              raise SystemExit("Missing completed VirtIO service guest qualification")
+          PYDEVICE
+          fi
           sha256sum --strict -c .ci-fixture-sha256
       - name: Upload VirtIO diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minix-virtio-${{ matrix.transport }}-diagnostics
+          name: minix-virtio-${{ matrix.transport }}-${{ matrix.scope }}-diagnostics
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
           overwrite: true
 
   acceptance:
     name: Require each selected MINIX test lane
-    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
-    if: always()
+    needs: [build, boot, uefi-primary-install, uefi-primary-followup, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
+    if: always() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

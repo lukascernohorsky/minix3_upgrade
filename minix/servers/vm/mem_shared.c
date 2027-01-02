@@ -136,9 +136,8 @@ static int shared_pagefault(struct vmproc *vmp, struct vir_region *region,
 		return OK;
 	}
 
-	pb_free(ph->ph);
-
-	if(!(pr = physblock_get(src_region, ph->offset))) {
+	if(!(pr = physblock_get(src_region, ph->offset)) ||
+	    pr->ph->phys == MAP_NONE) {
 		int r;
 		if((r=map_pf(src_vmp, src_region, ph->offset, write,
 			NULL, NULL, 0, io)) != OK)
@@ -148,6 +147,8 @@ static int shared_pagefault(struct vmproc *vmp, struct vir_region *region,
 		}
 	}
 
+	/* Keep our placeholder valid if resolving the source fails. */
+	pb_unreferenced(region, ph, 0);
 	pb_link(ph, pr->ph, ph->offset, region);
 
 	return OK;
@@ -169,7 +170,7 @@ void shared_setsource(struct vir_region *vr, endpoint_t ep,
 {
 	struct vmproc *vmp;
 	struct vir_region *srcvr;
-	int id = src_vr->id;
+	u32_t id = src_vr->id;
 	vir_bytes vaddr = src_vr->vaddr;
 
 	assert(vr->def_memtype == &mem_type_shared);

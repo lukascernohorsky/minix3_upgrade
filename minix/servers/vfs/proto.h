@@ -145,7 +145,7 @@ int mount_fs(dev_t dev, char *mount_dev, char *mount_path,
 	endpoint_t fs_e, int rdonly, char *mount_type,
 	char *mount_label);
 int unmount(dev_t dev, char label[LABEL_MAX]);
-void unmount_all(int force);
+int unmount_all(int final);
 
 /* open.c */
 int do_close(void);
@@ -201,6 +201,7 @@ void lock_bsf(void);
 void unlock_bsf(void);
 void check_bsf_lock(void);
 int do_read_write_peek(int rw_flag, int fd, vir_bytes buf, size_t bytes);
+int actual_peek_at(struct fproc *rfp, int fd, u64_t offset, u32_t length);
 int actual_read_write_peek(struct fproc *rfp, int rw_flag, int fd,
 	vir_bytes buf, size_t bytes);
 int read_write(struct fproc *rfp, int rw_flag, int fd, struct filp *f,
@@ -383,7 +384,7 @@ int lock_vnode(struct vnode *vp, tll_access_t locktype);
 void unlock_vnode(struct vnode *vp);
 void dup_vnode(struct vnode *vp);
 void put_vnode(struct vnode *vp);
-void vnode_clean_refs(struct vnode *vp);
+int vnode_clean_refs(struct vnode *vp);
 void upgrade_vnode_lock(struct vnode *vp);
 
 /* write.c */

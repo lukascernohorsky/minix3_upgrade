@@ -20,7 +20,7 @@ static void fill(void *v, size_t n, unsigned char c)
 }
 int main(void)
 {
-    struct amd64_bootstrap_inventory in = {0};
+    struct amd64_bootstrap_inventory in = {.descriptor_count = 0};
     struct amd64_boot_memory_plan p, before;
     struct amd64_boot_reservation r[AMD64_BOOT_MAX_RESERVED] = {
         {7*P+3, 9*P+1}, {6*P, 8*P}, {L+P,L+2*P}
@@ -42,6 +42,12 @@ int main(void)
         p.module_count != 2 || p.kernel_index != 1)
         return 2;
     if (!vm_native_boot_memory_valid(p.map,p.map_count)) return 3;
+    /* Separate ACPI reclaim and NVS metadata never enters the VM map. */
+    in.acpi_region_count=2;
+    in.acpi_regions[0]=(struct amd64_bootstrap_acpi_region){16*P,18*P,8,AMD64_EFI_ACPI_RECLAIM_MEMORY};
+    in.acpi_regions[1]=(struct amd64_bootstrap_acpi_region){18*P,20*P,8,AMD64_EFI_ACPI_MEMORY_NVS};
+    if (amd64_boot_memory_plan(&in,L*2,r,3,mods,2,1,&p) ||
+        p.admitted_pages!=10 || p.map_count!=4) return 13;
     fill(&info, sizeof(info), 0x5a);
     saved = info;
     if (amd64_kernel_prepare_boot_memory(&info,&in,L*2,r,3,mods,2,1)) return 4;

@@ -270,6 +270,7 @@ int tty_input_inject(int type, int code, int val);
 
 /* Miscellaneous calls from servers and drivers. */
 pid_t srv_fork(uid_t reuid, gid_t regid);
+pid_t srv_fork_endpoint(uid_t reuid, gid_t regid, endpoint_t *child_ep);
 int srv_kill(pid_t pid, int sig);
 int getprocnr(pid_t pid, endpoint_t *proc_ep);
 int mapdriver(const char *label, devmajor_t major, const int *domains,

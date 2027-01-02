@@ -36,6 +36,8 @@ struct amd64_loader_input {
     const void *efi_map;
     size_t efi_bytes, efi_stride;
     unsigned efi_version;
+    uint64_t acpi_rsdp_candidate;
+    unsigned acpi_generation;
     struct minix_amd64_boot_module modules[MINIX_AMD64_MAX_MODULES];
     size_t module_count, kernel_index;
     struct amd64_kernel_root_span extra[AMD64_ROOT_MAX_SPANS];
@@ -50,6 +52,13 @@ struct amd64_loader_input {
  * old firmware root is still active; final target aliases are described
  * separately. On failure no handoff is published or root activated. */
 int amd64_loader_prepare(const struct amd64_loader_input *,struct amd64_native_handoff *,uint64_t *);
+/* Internal common loader entry for firmware adapters. The descriptor
+ * layout is the existing typed page inventory layout, not a claim that
+ * the firmware was EFI. The caller must establish each loader-owned
+ * interval before invoking this function. The EFI entry above also
+ * validates its actual firmware descriptor version. */
+int amd64_loader_prepare_owned_map(const struct amd64_loader_input *,
+    const void *,size_t,size_t,struct amd64_native_handoff *,uint64_t *);
 __attribute__((noreturn,visibility("hidden"))) void amd64_native_loader_transfer(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern const unsigned char amd64_native_loader_transfer_end[] __attribute__((visibility("hidden")));
 #endif

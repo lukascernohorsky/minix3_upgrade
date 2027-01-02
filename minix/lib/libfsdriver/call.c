@@ -2,6 +2,8 @@
 #include "fsdriver.h"
 #include <minix/ds.h>
 #include <sys/mman.h>
+#include <stdint.h>
+#include <limits.h>
 
 static int fsdriver_vmcache;	/* have we used the VM cache? */
 
@@ -76,7 +78,12 @@ fsdriver_unmount(const struct fsdriver * __restrict fdp,
 	message * __restrict __unused m_out)
 {
 
-	if (fdp->fdr_unmount != NULL)
+	int r;
+
+	if (fdp->fdr_unmount_checked != NULL) {
+		if ((r = fdp->fdr_unmount_checked()) != OK)
+			return r;
+	} else if (fdp->fdr_unmount != NULL)
 		fdp->fdr_unmount();
 
 	/* If we used mmap emulation, clear any cached blocks from VM. */
@@ -231,7 +238,12 @@ builtin_peek(const struct fsdriver * __restrict fdp, ino_t ino_nr,
 	static off_t dev_off = 0; /* fake device offset, see below */
 	struct fsdriver_data data;
 	char *buf;
-	ssize_t r;
+	ssize_t r, actual;
+
+	if (fdp->fdr_read == NULL) return ENOSYS;
+	if (!nbytes || nbytes > INT_MAX || pos < 0 ||
+	    (uint64_t)nbytes > (uint64_t)INT64_MAX - dev_off)
+		return EINVAL;
 
 	if ((buf = mmap(NULL, nbytes, PROT_READ | PROT_WRITE,
 	    MAP_ANON | MAP_PRIVATE, -1, 0)) == MAP_FAILED)
@@ -243,7 +255,11 @@ builtin_peek(const struct fsdriver * __restrict fdp, ino_t ino_nr,
 
 	r = fdp->fdr_read(ino_nr, &data, nbytes, pos, FSC_READ);
 
-	if (r >= 0) {
+	/* A wholly absent page at EOF must not become a fabricated
+	 * zero page. A short valid tail is initialized before publication. */
+	if (r > 0 && (size_t)r > nbytes) r = EIO;
+	if (r > 0) {
+		actual = r;
 		if ((size_t)r < nbytes)
 			memset(&buf[r], 0, nbytes - r);
 
@@ -261,9 +277,9 @@ builtin_peek(const struct fsdriver * __restrict fdp, ino_t ino_nr,
 		if (r == OK) {
 			fsdriver_vmcache = TRUE;
 
-			dev_off += nbytes;
+			dev_off += (off_t)nbytes;
 
-			r = nbytes;
+			r = actual;
 		}
 	}
 
@@ -307,6 +323,7 @@ fsdriver_peek(const struct fsdriver * __restrict fdp,
 
 	/* Do not return a new position. */
 	if (r >= 0) {
+		if ((size_t)r > nbytes) return EIO;
 		m_out->m_fs_vfs_readwrite.nbytes = r;
 		r = OK;
 	}
@@ -860,7 +877,7 @@ fsdriver_sync(const struct fsdriver * __restrict fdp,
 {
 
 	if (fdp->fdr_sync != NULL)
-		fdp->fdr_sync();
+		return fdp->fdr_sync();
 
 	return OK;
 }
@@ -993,6 +1010,7 @@ fsdriver_bpeek(const struct fsdriver * __restrict fdp,
 
 	/* Do not return a new position. */
 	if (r >= 0) {
+		if ((size_t)r > nbytes) return EIO;
 		m_out->m_fs_vfs_breadwrite.nbytes = r;
 		r = OK;
 	}
@@ -1012,7 +1030,7 @@ fsdriver_flush(const struct fsdriver * __restrict fdp,
 	dev = m_in->m_vfs_fs_flush.device;
 
 	if (fdp->fdr_bflush != NULL)
-		fdp->fdr_bflush(dev);
+		return fdp->fdr_bflush(dev);
 
 	return OK;
 }

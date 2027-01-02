@@ -5,6 +5,13 @@
 int main(void)
 {
     struct amd64_pm_signal_stop s={0};
+    assert(amd64_pm_runctl_slot(11,11,12,256,11,1));
+    assert(!amd64_pm_runctl_slot(11,267,12,256,11,1));
+    assert(!amd64_pm_runctl_slot(11,11,12,256,11,0));
+    assert(!amd64_pm_runctl_slot(10,10,12,256,11,1));
+    assert(!amd64_pm_runctl_slot(-1,-1,12,256,11,1));
+    assert(!amd64_pm_runctl_slot(256,256,12,256,11,1));
+    assert(amd64_pm_runctl_slot(12,268,12,256,11,1));
     assert(amd64_pm_delay_waiting(1,1,0,0));
     assert(!amd64_pm_delay_waiting(0,1,0,0));
     assert(!amd64_pm_delay_waiting(1,0,0,0));

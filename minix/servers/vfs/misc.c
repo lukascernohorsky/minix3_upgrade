@@ -20,7 +20,9 @@
 
 #include "fs.h"
 #include <fcntl.h>
+#include <sys/ioc_disk.h>
 #include <assert.h>
+#include <limits.h>
 #include <unistd.h>
 #include <string.h>
 #include <minix/callnr.h>
@@ -281,14 +283,20 @@ int do_fcntl(void)
 int do_sync(void)
 {
   struct vmnt *vmp;
-  int r = OK;
+  int r = OK, s;
 
+  /* Continue syncing unrelated mounts, but preserve the first failure.
+   * In particular, a failed filesystem request is not a successful sync. */
   for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; ++vmp) {
-	if ((r = lock_vmnt(vmp, VMNT_READ)) != OK)
-		break;
+	s = lock_vmnt(vmp, VMNT_READ);
+	if (s != OK) {
+		if (r == OK) r = s;
+		continue;
+	}
 	if (vmp->m_dev != NO_DEV && vmp->m_fs_e != NONE &&
 		 vmp->m_root_node != NULL) {
-		req_sync(vmp->m_fs_e);
+		s = req_sync(vmp->m_fs_e);
+		if (s != OK && r == OK) r = s;
 	}
 	unlock_vmnt(vmp);
   }
@@ -312,6 +320,19 @@ int do_fsync(void)
   if ((rfilp = get_filp(fd, VNODE_READ)) == NULL)
 	return(err_code);
 
+  if (S_ISBLK(rfilp->filp_vno->v_mode)) {
+	struct vnode *vp = rfilp->filp_vno;
+
+	lock_bsf();
+	if (vp->v_bfs_e == NONE || vp->v_sdev == NO_DEV)
+		r = ENXIO;
+	else if ((r = req_sync(vp->v_bfs_e)) == OK)
+		r = bdev_ioctl(vp->v_sdev, who_e, DIOCFLUSH, 0);
+	unlock_bsf();
+	unlock_filp(rfilp);
+	return r;
+  }
+
   dev = rfilp->filp_vno->v_dev;
   unlock_filp(rfilp);
 
@@ -322,9 +343,10 @@ int do_fsync(void)
 	if (vmp->m_dev != NO_DEV && vmp->m_dev == dev &&
 		vmp->m_fs_e != NONE && vmp->m_root_node != NULL) {
 
-		req_sync(vmp->m_fs_e);
+		r = req_sync(vmp->m_fs_e);
 	}
 	unlock_vmnt(vmp);
+	if (r != OK) break;
   }
 
   return(r);
@@ -341,6 +363,14 @@ int dupvm(struct fproc *rfp, int pfd, int *vmfd, struct filp **newfilp)
 	if ((f = get_filp2(rfp, pfd, VNODE_READ)) == NULL) {
 		printf("VFS dupvm: get_filp2 failed\n");
 		return EBADF;
+	}
+
+	/* Both read-only and private writable file maps need read
+	 * access to the original descriptor. A cached inode or a
+	 * previously acquired readable descriptor must not grant it. */
+	if (!(f->filp_mode & R_BIT)) {
+		unlock_filp(f);
+		return EACCES;
 	}
 
 	if(!(f->filp_vno->v_vmnt->m_fs_flags & RES_HASPEEK)) {
@@ -467,13 +497,7 @@ int do_vm_call(void)
 		}
 		case VMVFSREQ_FDIO:
 		{
-			result = actual_lseek(fp, req_fd, SEEK_SET, offset,
-				NULL);
-
-			if(result == OK) {
-				result = actual_read_write_peek(fp, PEEKING,
-					req_fd, /* vir_bytes */ 0, length);
-			}
+			result = actual_peek_at(fp, req_fd, offset, length);
 
 			break;
 		}
@@ -513,12 +537,15 @@ pm_reboot(void)
  * process context.
  */
   message m_out;
-  int i, r;
+  int i, r, status;
   struct fproc *rfp, *pmfp;
 
   pmfp = fp;
 
-  do_sync();
+  status = do_sync();
+  /* Preparation is non-destructive: no process or mount is removed. */
+  if (job_call_nr == VFS_PM_REBOOT_PREPARE || status != OK)
+	goto reply;
 
   /* Do exit processing for all leftover processes and servers, but don't
    * actually exit them (if they were really gone, PM will tell us about it).
@@ -547,8 +574,13 @@ pm_reboot(void)
 	if (rfp != fp) unlock_proc(rfp);
   }
 
-  do_sync();
-  unmount_all(0 /* Don't force */);
+  if ((status = do_sync()) != OK)
+	goto reply;
+  /* Busy mounts are expected while file servers still hold references.
+   * A real writeback/unmount failure, however, must stop shutdown. */
+  status = unmount_all(0 /* Don't force */);
+  if (status != OK && status != EBUSY)
+	goto reply;
 
   /* Try to exit all processes again including File Servers */
   for (i = 0; i < NR_PROCS; i++) {
@@ -565,13 +597,17 @@ pm_reboot(void)
 	if (rfp != fp) unlock_proc(rfp);
   }
 
-  do_sync();
-  unmount_all(1 /* Force */);
+  if ((status = do_sync()) == OK)
+	status = unmount_all(1 /* final attempt */);
 
-  /* Reply to PM for synchronization */
+reply:
+  /* Reply to PM with the actual outcome, not just synchronization. */
   memset(&m_out, 0, sizeof(m_out));
 
-  m_out.m_type = VFS_PM_REBOOT_REPLY;
+  m_out.m_type = job_call_nr == VFS_PM_REBOOT_PREPARE ?
+	VFS_PM_REBOOT_PREPARE_REPLY : VFS_PM_REBOOT_REPLY;
+  m_out.VFS_PM_ENDPT = job_m_in.VFS_PM_ENDPT;
+  m_out.VFS_PM_STATUS = status;
 
   if ((r = ipc_send(PM_PROC_NR, &m_out)) != OK)
 	panic("pm_reboot: ipc_send failed: %d", r);
@@ -588,9 +624,6 @@ void pm_fork(endpoint_t pproc, endpoint_t cproc, pid_t cpid)
  * system uses the same slot numbers as the kernel.  Only PM makes this call.
  */
   struct fproc *cp;
-#if !defined(NDEBUG)
-  struct fproc *pp;
-#endif /* !defined(NDEBUG) */
   int i, parentno, childno;
   mutex_t c_fp_lock;
 
@@ -607,6 +640,64 @@ void pm_fork(endpoint_t pproc, endpoint_t cproc, pid_t cpid)
   if (fproc[childno].fp_pid != PID_FREE)
 	panic("VFS: forking on top of in-use child: %d", childno);
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* The VFS main thread handles PM fork directly. These reference
+   * increments and the final record copy do not suspend. Keep the
+   * unpublished scratch off the thread's stack. */
+  static struct fproc candidate;
+  const struct fproc *parent = &fproc[parentno];
+  if (parent->fp_blocked_on != FP_BLOCKED_ON_NONE)
+      panic("VFS: blocked parent forking: %d", pproc);
+
+  candidate = *parent;
+  c_fp_lock = fproc[childno].fp_lock;
+  candidate.fp_lock = c_fp_lock;
+  candidate.fp_flags = FP_NOFLAGS;
+  /* Worker associations and completed/pending messages belong to the
+   * parent, not the inherited file and directory references. */
+  candidate.fp_worker = NULL;
+  candidate.fp_func = NULL;
+  memset(&candidate.fp_msg, 0, sizeof(candidate.fp_msg));
+  memset(&candidate.fp_pm_msg, 0, sizeof(candidate.fp_pm_msg));
+  memset(&candidate.fp_u, 0, sizeof(candidate.fp_u));
+
+  /* Check all references before increasing any counter. One filp can
+   * occur in several descriptor entries, as can the root/cwd vnode. */
+  for (i = 0; i < OPEN_MAX; i++) {
+      struct filp *filp = candidate.fp_filp[i];
+      if (!filp) continue;
+      int j, refs = 1;
+      for (j = 0; j < i; j++)
+          if (candidate.fp_filp[j] == filp) break;
+      if (j != i) continue;
+      for (j = i + 1; j < OPEN_MAX; j++)
+          if (candidate.fp_filp[j] == filp) refs++;
+      if (filp->filp_count <= 0 || filp->filp_count > INT_MAX - refs)
+          panic("VFS: invalid inherited file reference count");
+  }
+  if (candidate.fp_rd && (candidate.fp_rd->v_ref_count <= 0 ||
+      candidate.fp_rd->v_ref_count > INT_MAX - (candidate.fp_rd == candidate.fp_wd ? 2 : 1)))
+      panic("VFS: invalid inherited root reference count");
+  if (candidate.fp_wd && candidate.fp_wd != candidate.fp_rd &&
+      (candidate.fp_wd->v_ref_count <= 0 || candidate.fp_wd->v_ref_count == INT_MAX))
+      panic("VFS: invalid inherited working directory reference count");
+
+  for (i = 0; i < OPEN_MAX; i++)
+      if (candidate.fp_filp[i] != NULL) candidate.fp_filp[i]->filp_count++;
+  if (candidate.fp_rd) dup_vnode(candidate.fp_rd);
+  if (candidate.fp_wd) dup_vnode(candidate.fp_wd);
+
+  /* All inherited references belong to the child before its slot is
+   * made visible. Preserve the existing PID/endpoint and lock semantics. */
+  candidate.fp_pid = cpid;
+  candidate.fp_endpoint = cproc;
+  cp = &fproc[childno];
+  *cp = candidate;
+  memset(&candidate, 0, sizeof(candidate));
+#else
+#if !defined(NDEBUG)
+  struct fproc *pp;
+#endif /* !defined(NDEBUG) */
   /* Copy the parent's fproc struct to the child. */
   /* However, the mutex variables belong to a slot and must stay the same. */
   c_fp_lock = fproc[childno].fp_lock;
@@ -637,6 +728,7 @@ void pm_fork(endpoint_t pproc, endpoint_t cproc, pid_t cpid)
   /* Record the fact that both root and working dir have another user. */
   if (cp->fp_rd) dup_vnode(cp->fp_rd);
   if (cp->fp_wd) dup_vnode(cp->fp_wd);
+#endif
 }
 
 /*===========================================================================*

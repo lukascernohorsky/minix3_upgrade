@@ -156,6 +156,12 @@ if command -v xorriso >/dev/null 2>&1; then
     cp "$esp" "$work/iso-tree/usr/i386/binary/uefi-esp.img"
     xorriso -as mkisofs -R -o "$work/release.iso" "$work/iso-tree" >/dev/null 2>&1
     accept --iso "$disk" "$work/release.iso"
+    reject wrong-architecture --iso --arch amd64 "$disk" "$work/release.iso"
+    mkdir -p "$work/amd64-tree/usr/amd64/binary"
+    cp "$esp" "$work/amd64-tree/usr/amd64/binary/uefi-esp.img"
+    xorriso -as mkisofs -R -o "$work/amd64.iso" "$work/amd64-tree" >/dev/null 2>&1
+    accept --iso --arch amd64 "$disk" "$work/amd64.iso"
+    reject no-i386-fallback --iso "$disk" "$work/amd64.iso"
     cp "$work/alternate-esp.img" "$work/iso-tree/usr/i386/binary/uefi-esp.img"
     xorriso -as mkisofs -R -o "$work/alternate.iso" "$work/iso-tree" >/dev/null 2>&1
     reject usb-disk-with-iso-profile --iso "$disk" "$work/alternate.iso"
@@ -164,16 +170,21 @@ else
     printf iso > "$work/release.iso"
     cat > "$work/bin/xorriso" <<'EOF_XORRISO'
 #!/bin/sh
-[ "$#" = 9 ] && [ "$1" = -abort_on ] && [ "$2" = FAILURE ] && [ "$3" = -osirrox ] && [ "$4" = on ] && [ "$5" = -indev ] && [ "$6" = "$FIXTURE_ISO" ] && [ "$7" = -extract ] && [ "$8" = /usr/i386/binary/uefi-esp.img ] || exit 3
+[ "$#" = 9 ] && [ "$1" = -abort_on ] && [ "$2" = FAILURE ] && [ "$3" = -osirrox ] && [ "$4" = on ] && [ "$5" = -indev ] && [ "$6" = "$FIXTURE_ISO" ] && [ "$7" = -extract ] && [ "$8" = "/usr/${FIXTURE_ARCH:-i386}/binary/uefi-esp.img" ] || exit 3
 cp "$FIXTURE_ESP" "$9" || exit 4
 exit "${FIXTURE_XORRISO_FAIL:-0}"
 EOF_XORRISO
     chmod +x "$work/bin/xorriso"
     export FIXTURE_ISO="$work/release.iso" FIXTURE_ESP="$esp" XORRISO="$work/bin/xorriso"
     accept --iso "$disk" "$work/release.iso"
+    reject wrong-architecture --iso --arch amd64 "$disk" "$work/release.iso"
+    FIXTURE_ARCH=amd64 accept --iso --arch amd64 "$disk" "$work/release.iso"
+    FIXTURE_ARCH=amd64 reject no-i386-fallback --iso "$disk" "$work/release.iso"
     FIXTURE_ESP="$work/alternate-esp.img" reject usb-disk-with-iso-profile --iso "$disk" "$work/release.iso"
     accept "$disk" "$esp"
     FIXTURE_XORRISO_FAIL=23 reject extractor-producer-failure --iso "$disk" "$work/release.iso"
     echo 'NOTE: xorriso unavailable; extraction protocol mocked, raw comparison real'
 fi
+reject unknown-architecture --iso --arch x86_64 "$disk" "$work/release.iso"
+reject invalid-architecture --iso --arch ../i386 "$disk" "$work/release.iso"
 printf 'PASS: %s installed SATA evidence controls\n' "$passed"

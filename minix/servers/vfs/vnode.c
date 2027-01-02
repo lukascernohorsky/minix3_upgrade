@@ -302,15 +302,16 @@ void put_vnode(struct vnode *vp)
 /*===========================================================================*
  *				vnode_clean_refs			     *
  *===========================================================================*/
-void vnode_clean_refs(struct vnode *vp)
+int vnode_clean_refs(struct vnode *vp)
 {
-/* Tell the underlying FS to drop all reference but one. */
+/* Tell the underlying FS to drop all references but one. */
+  int r;
 
-  if (vp == NULL) return;
-  if (vp->v_fs_count <= 1) return;	/* Nothing to do */
+  if (vp == NULL || vp->v_fs_count <= 1) return OK;
 
-  /* Drop all references except one */
-  req_putnode(vp->v_fs_e, vp->v_inode_nr, vp->v_fs_count - 1);
+  r = req_putnode(vp->v_fs_e, vp->v_inode_nr, vp->v_fs_count - 1);
+  if (r != OK) return r;
   vp->v_fs_count = 1;
+  return OK;
 }
 

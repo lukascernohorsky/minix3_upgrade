@@ -16,9 +16,9 @@
  *    same dev/inode the same process already has referenced. we could
  *    decide to close the new reference and use an existing one, so 
  *    references to the same file aren't fd-limited.
- *  - if a file-mapped region is copied, we have to create a new
- *    fdref object, as the source process might disappear; we have to
- *    use the new process' fd for it.
+ *  - if a file-mapped region is copied, share its VM-owned file
+ *    descriptor and retain the reference independently of either
+ *    process. The final reference queues the reserved close.
  */
 
 #include <assert.h>
@@ -36,7 +36,6 @@ static struct fdref *fdrefs;
 
 void fdref_sanitycheck(void)
 {
-	struct vmproc *vmp;
 	region_iter v_iter;
 	struct fdref *fr;
 	static int prevopen = 0;
@@ -50,10 +49,9 @@ void fdref_sanitycheck(void)
 				printf("equal fd omg\n");
 				util_stacktrace();
 			}
-			if(fr->ino == fr2->ino && fr->dev == fr2->dev) {
-				printf("equal metadata omg\n");
-				util_stacktrace();
-			}
+			/* Distinct VM descriptors of the same inode are valid for
+			 * separately adopted exec file references. The invariant
+			 * here is unique ownership of each exact descriptor. */
 		}
 		openfd++;
 	}
@@ -62,11 +60,14 @@ void fdref_sanitycheck(void)
 		fr->counting = 0;
 	}
 
-	for(vmp = vmproc; vmp < &vmproc[VMP_NR]; vmp++) {
+	/* Retired images still own their file references until teardown.
+	 * A local AVL root copy keeps the traversal metadata-only. */
+	for(size_t i=0; i<vm_metadata_image_count(); i++) {
+		const struct vmproc *image=vm_metadata_image_at(i);
 		struct vir_region *vr;
-                if(!(vmp->vm_flags & VMF_INUSE))
-			continue;
-		region_start_iter_least(&vmp->vm_regions_avl, &v_iter);
+		if (!image) continue;
+		region_avl entries=image->vm_regions_avl;
+		region_start_iter_least(&entries, &v_iter);
 		while((vr = region_get_iter(&v_iter))) {
 			if(vr->def_memtype == &mem_type_mappedfile && vr->param.file.inited) {
 				vr->param.file.fdref->counting++;
@@ -90,11 +91,16 @@ void fdref_sanitycheck(void)
 	}
 }
 
-struct fdref *fdref_new(struct vmproc *owner, ino_t ino, dev_t dev, int fd)
+static struct fdref *fdref_new(ino_t ino, dev_t dev, int fd)
 {
 	struct fdref *nfdref;
 
 	if(!SLABALLOC(nfdref)) return NULL;
+	nfdref->close_request = vfs_close_reserve();
+	if (!nfdref->close_request) {
+		SLABFREE(nfdref);
+		return NULL;
+	}
 
 	nfdref->fd = fd;
 	nfdref->refcount = 0;
@@ -117,6 +123,7 @@ void fdref_deref(struct vir_region *region)
 {
 	struct fdref *ref = region->param.file.fdref;
 	int fd;
+	struct vfs_request_node *close_request;
 
 	assert(ref);
 	assert(ref->refcount > 0);
@@ -137,41 +144,38 @@ void fdref_deref(struct vir_region *region)
 		r->next = ref->next;
 	}
 
+	/* This storage was allocated before any region could adopt
+	 * the descriptor, so even final unmap during OOM can close it. */
+	close_request = ref->close_request;
+	assert(close_request);
 	SLABFREE(ref);
-	ref = NULL;
-	
-	/* If the last reference has disappeared, free the
-	 * ref object and asynchronously close the fd in VFS.
-	 *
-	 * We don't need a callback as a close failing, although
-	 * unexpected, isn't a problem and can't be handled. VFS
-	 * will print a diagnostic.
-	 */
-	if(vfs_request(VMVFSREQ_FDCLOSE, fd, region->parent,
-		0, 0, NULL, NULL, NULL, 0) != OK) {
-		panic("fdref_deref: could not send close request");
-	}
+	vfs_close_reserved(close_request, fd, region->parent->vm_endpoint);
 }
 
-struct fdref *fdref_dedup_or_new(struct vmproc *owner,
-	ino_t ino, dev_t dev, int fd, int mayclose)
+struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
+	int mayclose, int *adopted)
 {
-	struct fdref *fr;
+	struct fdref *fr, *reusable = NULL;
 
+	assert(!mayclose || adopted);
+	if (adopted) *adopted = 0;
 	for(fr = fdrefs; fr; fr = fr->next) {
 		if(ino == fr->ino && dev == fr->dev) {
 			if(fd == fr->fd) {
+				if (adopted) *adopted = 1;
 				return fr;
 			}
-			if(!mayclose) continue;
-			if(vfs_request(VMVFSREQ_FDCLOSE, fd, owner,
-				0, 0, NULL, NULL, NULL, 0) != OK) {
-				printf("fdref_dedup_or_new: could not close\n");
-			}
-			return fr;
+			/* Preserve the first inode match, but finish looking for
+			 * the exact descriptor. Internally adopted exec mappings
+			 * may retain distinct descriptors for the same file. */
+			if (mayclose && !reusable) reusable = fr;
 		}
 	}
+	/* A new FDLOOKUP duplicate is still owned by its request. Only
+	 * after ruling out an already-owned exact FD may it be closed. */
+	if (reusable) return reusable;
 
-	return fdref_new(owner, ino, dev, fd);
+	fr = fdref_new(ino, dev, fd);
+	if (fr && adopted) *adopted = 1;
+	return fr;
 }
-

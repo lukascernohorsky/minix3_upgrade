@@ -11,6 +11,8 @@ static void sef_cb_signal_handler(int signo);
 /*===========================================================================*
  *				main                                         *
  *===========================================================================*/
+int main(int argc, char **argv);
+
 int main(int argc, char *argv[])
 {
 /* This is the main routine of this service. */
@@ -59,9 +61,7 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
 	
   init_inode_cache();
 
-  lmfs_buf_pool(DEFAULT_NR_BUFS);
-
-  return(OK);
+  return lmfs_buf_pool(DEFAULT_NR_BUFS);
 }
 
 /*===========================================================================*
@@ -72,7 +72,10 @@ static void sef_cb_signal_handler(int signo)
   /* Only check for termination signal, ignore anything else. */
   if (signo != SIGTERM) return;
 
-  fs_sync();
+  if (fs_sync() != OK) {
+	printf("MFS: termination deferred after failed sync\n");
+	return;
+  }
 
   fsdriver_terminate();
 }

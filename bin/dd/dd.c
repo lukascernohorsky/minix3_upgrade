@@ -69,6 +69,7 @@ __RCSID("$NetBSD: dd.c,v 1.51 2016/09/05 01:00:07 sevan Exp $");
 
 static void dd_close(void);
 static void dd_in(void);
+static void dd_swab_inplace(unsigned char *, size_t);
 static void getfdtype(IO *);
 static void redup_clean_fd(IO *);
 static void setup(void);
@@ -348,6 +349,19 @@ redup_clean_fd(IO *io)
 }
 
 static void
+dd_swab_inplace(unsigned char *buf, size_t n)
+{
+	size_t i;
+	unsigned char tmp;
+
+	for (i = 0; i + 1 < n; i += 2) {
+		tmp = buf[i];
+		buf[i] = buf[i + 1];
+		buf[i + 1] = tmp;
+	}
+}
+
+static void
 dd_in(void)
 {
 	int flags;
@@ -441,7 +455,7 @@ dd_in(void)
 				++st.swab;
 				--n;
 			}
-			swab(in.dbp, in.dbp, n);
+			dd_swab_inplace(in.dbp, (size_t)n);
 		}
 
 		in.dbp += in.dbrcnt;

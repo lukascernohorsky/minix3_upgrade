@@ -57,6 +57,20 @@ fi
 if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
+  if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi )
 if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -166,8 +180,8 @@ test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual SEF state and GETIN
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
@@ -220,8 +234,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
 done
-test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (143 native, 276 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 production CPU usage initialization, read-only snapshot, full utilization and idle decay" "$log")" -eq 1
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
@@ -286,11 +300,12 @@ for marker in \
     "PASS: host-model GCC ELF64 complete MINIX makecontext declaration" \
     "PASS: host-model GCC ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
     "PASS: host-model GCC ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: host-model GCC ELF64 complete production libmthread archive (13 objects; no execution)" \
     "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
 for prefix in '' 'IPC120: '; do
-    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, nine public functions, no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, fifteen public functions, no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM activation preparation and physical root publication" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual native boot-image allocator/loader and VM core linked; no target execution" "$log")" -eq 1
@@ -316,4 +331,17 @@ for prefix in '' 'IPC120: '; do
     test "$(grep -Fxc "${prefix}PASS: host-ABI ELF64 VM AVL rejects a disposable truncated-comparator negative control" "$log")" -eq 1
 done
 test "$(grep -Fxc 'PASS: earm actual selected VM page-table source path (no cross-architecture fallback)' "$log")" -eq 1
+for mode in UP SMP; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF32 IPC56 $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 2
+    test "$(grep -Fxc "PASS: host-model GCC ELF32 IPC56 $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 2
+    for payload in 56 120; do
+        test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 1
+        test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 1
+    done
+done
+test "$(grep -Fxc 'PASS: host-model GCC ELF32 IPC56 actual 151 ACPICA objects, native widths and combined relocatable (no device activation)' "$log")" -eq 2
+for payload in 56 120; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload actual 151 ACPICA objects, native widths and combined relocatable (no device activation)" "$log")" -eq 1
+done
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual ACPICA native integer arithmetic (no service execution)' "$log")" -eq 2
 echo 'PASS: all required production host archive qualification markers, including libtimers and libc paths'

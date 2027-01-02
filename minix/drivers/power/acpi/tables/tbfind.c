@@ -49,6 +49,30 @@
         ACPI_MODULE_NAME    ("tbfind")
 
 
+/*
+ * ACPI table identifiers are fixed-width, zero-padded byte fields, not
+ * NUL-terminated strings. Preserve the normalization of bounded strncpy
+ * without requiring a terminator when the field is completely filled.
+ */
+static void
+AcpiTbCopyFixedId (
+    char                    *Destination,
+    const char              *Source,
+    ACPI_SIZE               Width)
+{
+    ACPI_SIZE               Index;
+
+    for (Index = 0; Index < Width && Source[Index] != '\0'; ++Index)
+    {
+        Destination[Index] = Source[Index];
+    }
+    for (; Index < Width; ++Index)
+    {
+        Destination[Index] = '\0';
+    }
+}
+
+
 /*******************************************************************************
  *
  * FUNCTION:    AcpiTbFindTable
@@ -85,8 +109,8 @@ AcpiTbFindTable (
 
     ACPI_MEMSET (&Header, 0, sizeof (ACPI_TABLE_HEADER));
     ACPI_MOVE_NAME (Header.Signature, Signature);
-    ACPI_STRNCPY (Header.OemId, OemId, ACPI_OEM_ID_SIZE);
-    ACPI_STRNCPY (Header.OemTableId, OemTableId, ACPI_OEM_TABLE_ID_SIZE);
+    AcpiTbCopyFixedId (Header.OemId, OemId, ACPI_OEM_ID_SIZE);
+    AcpiTbCopyFixedId (Header.OemTableId, OemTableId, ACPI_OEM_TABLE_ID_SIZE);
 
     /* Search for the table */
 

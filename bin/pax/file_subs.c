@@ -198,26 +198,36 @@ file_creat(ARCHD *arcn, int write_to_hardlink)
 
 /*
  * file_close()
- *	Close file descriptor to a file just created by pax. Sets modes,
- *	ownership and times as required.
+ *	Close file descriptor to a file just created by pax. Publish a
+ *	completed temporary file only after successful data I/O and close.
+ *	Sets modes, ownership and times as required.
  * Return:
  *	0 for success, -1 for failure
  */
 
-void
-file_close(ARCHD *arcn, int fd)
+int
+file_close(ARCHD *arcn, int fd, int complete)
 {
 	char *tmp_name;
 	int res;
 
 	if (fd < 0)
-		return;
+		return -1;
 
 	tmp_name = (arcn->tmp_name != NULL) ? arcn->tmp_name : arcn->name;
 
-	if (close(fd) < 0)
-		syswarn(0, errno, "Cannot close file descriptor on %s",
-		    tmp_name);
+	if (close(fd) < 0) {
+		syswarn(1, errno, "Cannot close file descriptor on %s", tmp_name);
+		complete = 0;
+	}
+	if (!complete) {
+		/* Do not replace an existing target with incomplete data. A
+		 * direct hard-link write has no temporary file to roll back. */
+		tty_warn(1, "Incomplete file: %s", arcn->name);
+		if (arcn->tmp_name != NULL)
+			goto discard;
+		return -1;
+	}
 
 	/*
 	 * set owner/groups first as this may strip off mode bits we want
@@ -247,16 +257,16 @@ file_close(ARCHD *arcn, int fd)
 
 	/* Did we write directly to the target file? */
 	if (arcn->tmp_name == NULL)
-		return;
+		return 0;
 
 	/*
 	 * Finally, now the temp file is fully instantiated rename it to
 	 * the desired file name.
 	 */
 	if (rename(tmp_name, arcn->name) < 0) {
-		syswarn(0, errno, "Cannot rename %s to %s",
+		syswarn(1, errno, "Cannot rename %s to %s",
 		    tmp_name, arcn->name);
-		(void)unlink(tmp_name);
+		goto discard;
 	}
 
 #if HAVE_STRUCT_STAT_ST_FLAGS
@@ -264,9 +274,19 @@ file_close(ARCHD *arcn, int fd)
 		set_chflags(arcn->name, arcn->sb.st_flags);
 #endif
 
+	xtmp_name = NULL;
 	free(arcn->tmp_name);
 	arcn->tmp_name = NULL;
+	return 0;
+
+discard:
+	if (unlink(tmp_name) < 0 && errno != ENOENT)
+		syswarn(1, errno, "Cannot remove incomplete temporary file %s",
+		    tmp_name);
 	xtmp_name = NULL;
+	free(arcn->tmp_name);
+	arcn->tmp_name = NULL;
+	return -1;
 }
 
 /*
@@ -1057,9 +1077,10 @@ file_write(int fd, char *str, int cnt, int *rem, int *isempt, int sz,
  *	when the last file block in a file is zero, many file systems will not
  *	let us create a hole at the end. To get the last block with zeros, we
  *	write the last BYTE with a zero (back up one byte and write a zero).
+ *	Return 0 on success, -1 on failed seek or incomplete write.
  */
 
-void
+int
 file_flush(int fd, char *fname, int isempt)
 {
 	static char blnk[] = "\0";
@@ -1069,19 +1090,22 @@ file_flush(int fd, char *fname, int isempt)
 	 * filled with all zeros.
 	 */
 	if (!isempt)
-		return;
+		return 0;
 
 	/*
 	 * move back one byte and write a zero
 	 */
 	if (lseek(fd, (off_t)-1, SEEK_CUR) < 0) {
 		syswarn(1, errno, "Failed seek on file %s", fname);
-		return;
+		return -1;
 	}
 
-	if (write_with_restart(fd, blnk, 1) < 0)
-		syswarn(1, errno, "Failed write to file %s", fname);
-	return;
+	int n = write_with_restart(fd, blnk, 1);
+	if (n != 1) {
+		syswarn(1, n < 0 ? errno : EIO, "Failed write to file %s", fname);
+		return -1;
+	}
+	return 0;
 }
 
 /*

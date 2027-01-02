@@ -13,6 +13,25 @@
 static int context_ready;
 static uint32_t mxcsr_mask;
 
+/* LLVM 3.x's integrated assembler does not understand the explicit
+ * FXSAVE64/FXRSTOR64 mnemonics. Use the same REX.W encodings already
+ * checked for experimental/native_fpu.S, with RDI fixed by the operand.
+ * Keep the full compiler memory operand: this writes/reads the saved
+ * x87/SSE area, not merely the register used to address it. */
+static __inline __attribute__((__always_inline__)) void
+context_fxsave(union fpu_state_u *f)
+{
+    __asm__ volatile(".byte 0x48, 0x0f, 0xae, 0x07"
+        : "=m"(f->xfp_regs) : "D"(&f->xfp_regs) : "memory");
+}
+
+static __inline __attribute__((__always_inline__)) void
+context_fxrestore(const union fpu_state_u *f)
+{
+    __asm__ volatile(".byte 0x48, 0x0f, 0xae, 0x0f"
+        :: "m"(f->xfp_regs), "D"(&f->xfp_regs) : "memory");
+}
+
 static uint64_t
 read_msr(uint32_t index)
 {
@@ -45,8 +64,9 @@ fpu_init(void)
     __asm__ volatile("mov %0,%%cr0; mov %1,%%cr4"::"r"(cr0),"r"(cr4):"memory");
     uint32_t mxcsr=0x1f80;
     __asm__ volatile("fninit; ldmxcsr %0"::"m"(mxcsr):"memory");
-    union fpu_state_u initial={0};
-    __asm__ volatile("fxsave64 %0":"=m"(initial.xfp_regs)::"memory");
+    union fpu_state_u initial;
+    memset(&initial,0,sizeof(initial));
+    context_fxsave(&initial);
     mxcsr_mask=initial.xfp_regs.fp_mxcsr_mask;
     if (!mxcsr_mask) mxcsr_mask=0xffbf;
     mxcsr_mask&=0xffff;
@@ -76,7 +96,7 @@ amd64_native_save_context(struct proc *p)
 {
     if (!context_valid(p) || get_cpulocal_var(fpu_owner)!=p)
         panic("native context save");
-    __asm__ volatile("fxsave64 %0":"=m"(p->p_seg.fpu_state->xfp_regs)::"memory");
+    context_fxsave(p->p_seg.fpu_state);
     p->p_misc_flags|=MF_FPU_INITIALIZED;
     p->p_seg.fs_base=read_msr(MSR_FS_BASE);
     p->p_seg.gs_base=read_msr(MSR_GS_BASE);
@@ -100,7 +120,7 @@ amd64_native_restore_context(struct proc *p)
     }
     if (!amd64_native_fpu_valid(p->p_seg.fpu_state))
         panic("invalid saved MXCSR");
-    __asm__ volatile("fxrstor64 %0"::"m"(p->p_seg.fpu_state->xfp_regs):"memory");
+    context_fxrestore(p->p_seg.fpu_state);
     write_msr(MSR_FS_BASE,p->p_seg.fs_base);
     write_msr(MSR_GS_BASE,p->p_seg.gs_base);
     get_cpulocal_var(fpu_owner)=p;
@@ -113,7 +133,7 @@ save_fpu(struct proc *p)
 {
     if (!context_valid(p)) panic("native FPU process");
     if (get_cpulocal_var(fpu_owner)==p) {
-        __asm__ volatile("fxsave64 %0":"=m"(p->p_seg.fpu_state->xfp_regs)::"memory");
+        context_fxsave(p->p_seg.fpu_state);
         p->p_misc_flags|=MF_FPU_INITIALIZED;
     }
 }

@@ -265,9 +265,9 @@ main(int argc, char *argv[])
 	for(p = 1; p <= 3; p++) {
 		/* Do not update curblocksize until the cache is flushed. */
 		newblocksize = PAGE_SIZE*p;
-		lmfs_set_blocksize(newblocksize);
+		if (lmfs_set_blocksize(newblocksize) != OK) { e(n); quit(); }
 		curblocksize = newblocksize;	/* now it's safe to update */
-		lmfs_buf_pool(BLOCKS);
+		if (lmfs_buf_pool(BLOCKS) != OK) { e(n); quit(); }
 		if(dotest(curblocksize, BLOCKS, ITER)) e(n);
 		n++;
 	}
@@ -278,9 +278,9 @@ main(int argc, char *argv[])
 	for(wss = 2; wss <= 3; wss++) {
 		int wsblocks = 10*wss*wss*wss*wss*wss;
 		for(cs = wsblocks/4; cs <= wsblocks*3; cs *= 1.5) {
-			lmfs_set_blocksize(PAGE_SIZE);
+			if (lmfs_set_blocksize(PAGE_SIZE) != OK) { e(n); quit(); }
 			curblocksize = PAGE_SIZE;	/* same as above */
-			lmfs_buf_pool(cs);
+			if (lmfs_buf_pool(cs) != OK) { e(n); quit(); }
 		        if(dotest(curblocksize, wsblocks, ITER)) e(n);
 			n++;
 		}

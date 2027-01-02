@@ -21,6 +21,9 @@
 #include <sys/wait.h>
 #include <assert.h>
 #include <minix/callnr.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include <minix/boot_proc_count.h>
+#endif
 #include <minix/com.h>
 #include <minix/sched.h>
 #include <minix/vm.h>
@@ -51,6 +54,194 @@ wait_matches(pid_t selector, const struct mproc *child)
   if (selector == 0) return child->mp_procgrp == 1;
   return child->mp_procgrp > 0 && selector == -child->mp_procgrp;
 }
+
+#if defined(__x86_64__) && defined(__LP64__)
+/* Prepare regular-user metadata privately, before VM can create a child.
+ * This is not a reservation or publication receipt. The real slot,
+ * signal-action table, PID, endpoint and accounting are untouched here. */
+static void
+prepare_native_user_fork(struct mproc *candidate, const struct mproc *parent,
+    int parent_slot)
+{
+  assert(!(parent->mp_flags & PRIV_PROC));
+  assert(parent->mp_eventsub == NO_EVENTSUB);
+  *candidate = *parent;
+  candidate->mp_sigact = NULL;
+  candidate->mp_endpoint = NONE;
+  candidate->mp_pid = 0;
+  candidate->mp_started = 0;
+  candidate->mp_parent = parent_slot;
+  if (!(candidate->mp_trace_flags & TO_TRACEFORK)) {
+      candidate->mp_tracer = NO_TRACER;
+      candidate->mp_trace_flags = 0;
+      (void) sigemptyset(&candidate->mp_sigtrace);
+  }
+  candidate->mp_flags &= (IN_USE|DELAY_CALL|TAINTED);
+  candidate->mp_child_utime = 0;
+  candidate->mp_child_stime = 0;
+  candidate->mp_exitstatus = 0;
+  candidate->mp_sigstatus = 0;
+  (void) sigemptyset(&candidate->mp_sigpending);
+  (void) sigemptyset(&candidate->mp_ksigpending);
+  tmr_inittimer(&candidate->mp_timer);
+  for (int i = 0; i < NR_ITIMERS; i++)
+      candidate->mp_interval[i] = 0;
+}
+
+static struct mproc native_service_fork_candidate;
+
+/* Service metadata preparation uses only the existing RS-only request
+ * values. It cannot reserve a slot, allocate a PID or assign an endpoint. */
+static void
+prepare_native_service_fork(struct mproc *candidate, const struct mproc *parent,
+    int parent_slot, uid_t uid, gid_t gid)
+{
+  assert(parent->mp_endpoint == RS_PROC_NR);
+  assert(parent->mp_eventsub == NO_EVENTSUB);
+  *candidate = *parent;
+  candidate->mp_sigact = NULL;
+  candidate->mp_endpoint = NONE;
+  candidate->mp_pid = 0;
+  candidate->mp_started = 0;
+  candidate->mp_parent = parent_slot;
+  if (!(candidate->mp_trace_flags & TO_TRACEFORK)) {
+      candidate->mp_tracer = NO_TRACER;
+      candidate->mp_trace_flags = 0;
+      (void) sigemptyset(&candidate->mp_sigtrace);
+  }
+  candidate->mp_flags &= (IN_USE|PRIV_PROC|DELAY_CALL);
+  candidate->mp_child_utime = 0;
+  candidate->mp_child_stime = 0;
+  candidate->mp_exitstatus = 0;
+  candidate->mp_sigstatus = 0;
+  (void) sigemptyset(&candidate->mp_sigpending);
+  (void) sigemptyset(&candidate->mp_ksigpending);
+  tmr_inittimer(&candidate->mp_timer);
+  candidate->mp_realuid = candidate->mp_effuid = candidate->mp_svuid = uid;
+  candidate->mp_realgid = candidate->mp_effgid = candidate->mp_svgid = gid;
+  for (int i = 0; i < NR_ITIMERS; i++)
+      candidate->mp_interval[i] = 0;
+}
+
+/* One caller/slot policy for the native RS validation and the existing
+ * PM fork entry. A preflight observes, but never reserves, the slot. */
+static int
+native_rs_caller_valid(void)
+{
+  return who_e == RS_PROC_NR && who_p == RS_PROC_NR &&
+      mp == &mproc[RS_PROC_NR] && mp->mp_endpoint == RS_PROC_NR &&
+      (mp->mp_flags & (IN_USE|PRIV_PROC|EXITING)) == (IN_USE|PRIV_PROC);
+}
+
+static int
+native_rs_find_slot(unsigned int previous, unsigned int *found)
+{
+  const unsigned int available=NR_PROCS-NR_BOOT_MODULES;
+  unsigned int slot=previous;
+  for (unsigned int n=0; n<available; ++n) {
+      if (slot<NR_BOOT_MODULES || slot>=NR_PROCS-1) slot=NR_BOOT_MODULES;
+      else ++slot;
+      if (!(mproc[slot].mp_flags&IN_USE)) {
+          *found=slot;
+          return OK;
+      }
+  }
+  return EAGAIN;
+}
+
+/* Validate the already authorized RS request without reserving or
+ * publishing any process. This separate opcode cannot become a fork
+ * on older PM implementations. No candidate survives the reply. */
+int
+do_native_rs_preflight(void)
+{
+  if (!native_rs_caller_valid()) return EPERM;
+
+  /* Only the status and explicit no-endpoint reply are meaningful. */
+  memset(&mp->mp_reply, 0, sizeof(mp->mp_reply));
+  mp->mp_reply.m_pm_lsys_srv_fork.endpt = NONE;
+  if (mp->mp_eventsub != NO_EVENTSUB) return EINVAL;
+  if (procs_in_use >= NR_PROCS ||
+      (procs_in_use >= NR_PROCS-LAST_FEW && mp->mp_effuid != 0))
+      return EAGAIN;
+  unsigned int slot;
+  if (native_rs_find_slot(NR_PROCS-1,&slot)!=OK) return EAGAIN;
+
+  prepare_native_service_fork(&native_service_fork_candidate, mp, who_p,
+      m_in.m_lsys_pm_srv_fork.uid, m_in.m_lsys_pm_srv_fork.gid);
+  /* Verify private preparation without claiming that the observed
+   * free slot has been reserved or that VM/kernel can create it. */
+  const struct mproc *candidate=&native_service_fork_candidate;
+  int r=(candidate->mp_endpoint==NONE && !candidate->mp_pid &&
+      !candidate->mp_started && !candidate->mp_sigact &&
+      candidate->mp_parent==who_p &&
+      candidate->mp_realuid==m_in.m_lsys_pm_srv_fork.uid &&
+      candidate->mp_effuid==candidate->mp_realuid &&
+      candidate->mp_svuid==candidate->mp_realuid &&
+      candidate->mp_realgid==m_in.m_lsys_pm_srv_fork.gid &&
+      candidate->mp_effgid==candidate->mp_realgid &&
+      candidate->mp_svgid==candidate->mp_realgid) ? OK : EIO;
+  memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+  return r;
+}
+
+/* Combined PM-mediated validation. Existing compact mess_9 fields contain
+ * uid, gid, RS-owned descriptor grant, exact descriptor size and zero.
+ * Until kernel admission exists, the only reply is no endpoint and a bounded
+ * release count. The PM and VM slots are observations, never reservations. */
+int
+do_native_rs_image_check(void)
+{
+  if (!native_rs_caller_valid()) return EPERM;
+  const unsigned long uid=(unsigned long)m_in.m9_l1;
+  const unsigned long gid=(unsigned long)m_in.m9_l2;
+  const unsigned long descriptor=(unsigned long)m_in.m9_l3;
+  const unsigned long length=(unsigned long)m_in.m9_l4;
+  const unsigned long reserved=(unsigned long)m_in.m9_l5;
+  memset(&mp->mp_reply,0,sizeof(mp->mp_reply));
+  mp->mp_reply.m9_l1=NONE;
+  if ((uid_t)uid!=uid || (gid_t)gid!=gid || descriptor>INT_MAX ||
+      length!=sizeof(struct minix_native_exec_stage) || reserved ||
+      mp->mp_eventsub!=NO_EVENTSUB) return EINVAL;
+  if (procs_in_use>=NR_PROCS ||
+      (procs_in_use>=NR_PROCS-LAST_FEW && mp->mp_effuid!=0)) return EAGAIN;
+  unsigned int slot;
+  int r=native_rs_find_slot(NR_PROCS-1,&slot);
+  if (r!=OK) return r;
+  prepare_native_service_fork(&native_service_fork_candidate,mp,who_p,
+      (uid_t)uid,(gid_t)gid);
+  const struct mproc *candidate=&native_service_fork_candidate;
+  if (candidate->mp_endpoint!=NONE || candidate->mp_pid ||
+      candidate->mp_started || candidate->mp_sigact ||
+      candidate->mp_parent!=who_p || candidate->mp_realuid!=(uid_t)uid ||
+      candidate->mp_effuid!=candidate->mp_realuid ||
+      candidate->mp_svuid!=candidate->mp_realuid ||
+      candidate->mp_realgid!=(gid_t)gid ||
+      candidate->mp_effgid!=candidate->mp_realgid ||
+      candidate->mp_svgid!=candidate->mp_realgid) r=EIO;
+  else {
+      message m;
+      memset(&m,0,sizeof(m));
+      m.VMPCTL_WHO=RS_PROC_NR;
+      m.VMPCTL_PARAM=VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK;
+      m.VMPCTL_M1=descriptor;
+      m.VMPCTL_LEN=length;
+      m.VMPCTL_FLAGS=slot;
+      r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
+      if (r==OK) r=EIO; /* no service was activated */
+      else if (r==ENOTSUP) {
+          if (m.VMPCTL_WHO!=RS_PROC_NR ||
+              m.VMPCTL_PARAM!=VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK ||
+              m.VMPCTL_M1 || m.VMPCTL_FLAGS ||
+              (unsigned long)m.VMPCTL_LEN>MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
+              r=EIO;
+          else mp->mp_reply.m9_l2=m.VMPCTL_LEN;
+      }
+  }
+  memset(&native_service_fork_candidate,0,sizeof(native_service_fork_candidate));
+  return r;
+}
+#endif
 
 /*===========================================================================*
  *				do_fork					     *
@@ -88,8 +279,21 @@ do_fork(void)
   if(next_child >= NR_PROCS || (mproc[next_child].mp_flags & IN_USE))
 	panic("do_fork finds wrong child slot: %d", next_child);
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* PM handles requests serially. Keep the private scratch off its stack,
+   * and clear it immediately on both outcomes. The legacy service-origin
+   * regular fork path below is unchanged. */
+  static struct mproc candidate;
+  const int prepared = !(rmp->mp_flags & PRIV_PROC);
+  if (prepared)
+      prepare_native_user_fork(&candidate, rmp, who_p);
+#endif
+
   /* Memory part of the forking. */
   if((s=vm_fork(rmp->mp_endpoint, next_child, &child_ep)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+      if (prepared) memset(&candidate, 0, sizeof(candidate));
+#endif
 	return s;
   }
 
@@ -98,6 +302,17 @@ do_fork(void)
   rmc = &mproc[next_child];
   /* Set up the child and its memory map; copy its 'mproc' slot from parent. */
   procs_in_use++;
+#if defined(__x86_64__) && defined(__LP64__)
+  if (prepared) {
+      *rmc = candidate;
+      memset(&candidate, 0, sizeof(candidate));
+      rmc->mp_sigact = mpsigact[next_child];
+      memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
+      rmc->mp_endpoint = child_ep;
+      rmc->mp_started = getticks();
+  } else
+#endif
+  {
   *rmc = *rmp;			/* copy parent's process slot to child's */
   rmc->mp_sigact = mpsigact[next_child];	/* restore mp_sigact ptr */
   memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
@@ -135,6 +350,7 @@ do_fork(void)
   rmc->mp_started = getticks();		/* remember start time, for ps(1) */
 
   assert(rmc->mp_eventsub == NO_EVENTSUB);
+  }
 
   /* Find a free pid for the child and put it in the table. */
   new_pid = get_free_pid();
@@ -172,13 +388,20 @@ do_srv_fork(void)
   int s;
   pid_t new_pid;
   static unsigned int next_child = 0;
-  int i, n = 0;
+#if !defined(__x86_64__) || !defined(__LP64__)
+  int n = 0, i;
+#endif
   endpoint_t child_ep;
   message m;
 
   /* Only RS is allowed to use srv_fork. */
+#if defined(__x86_64__) && defined(__LP64__)
+  if (!native_rs_caller_valid()) return EPERM;
+  if (mp->mp_eventsub!=NO_EVENTSUB) return EINVAL;
+#else
   if (mp->mp_endpoint != RS_PROC_NR)
 	return EPERM;
+#endif
 
  /* If tables might fill up during FORK, don't even start since recovery half
   * way through is such a nuisance.
@@ -192,6 +415,12 @@ do_srv_fork(void)
   }
 
   /* Find a slot in 'mproc' for the child process.  A slot must exist. */
+#if defined(__x86_64__) && defined(__LP64__)
+  /* The native VM/kernel can never admit a dynamic service into a
+   * reserved boot slot. Keep selection round-robin within dynamic slots. */
+  s=native_rs_find_slot(next_child,&next_child);
+  if (s!=OK) return s;
+#else
   do {
         next_child = (next_child+1) % NR_PROCS;
 	n++;
@@ -200,14 +429,32 @@ do_srv_fork(void)
 	panic("do_fork can't find child slot");
   if(next_child >= NR_PROCS || (mproc[next_child].mp_flags & IN_USE))
 	panic("do_fork finds wrong child slot: %d", next_child);
+#endif
 
+#if defined(__x86_64__) && defined(__LP64__)
+  prepare_native_service_fork(&native_service_fork_candidate, rmp, who_p,
+      m_in.m_lsys_pm_srv_fork.uid, m_in.m_lsys_pm_srv_fork.gid);
+#endif
   if((s=vm_fork(rmp->mp_endpoint, next_child, &child_ep)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+      memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+#endif
 	return s;
   }
 
   rmc = &mproc[next_child];
   /* Set up the child and its memory map; copy its 'mproc' slot from parent. */
   procs_in_use++;
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Same existing publication path, only reached after VM succeeds.
+   * The private candidate does not authorize or acquire a process. */
+  *rmc = native_service_fork_candidate;
+  memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+  rmc->mp_sigact = mpsigact[next_child];
+  memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
+  rmc->mp_endpoint = child_ep;
+  rmc->mp_started = getticks();
+#else
   *rmc = *rmp;			/* copy parent's process slot to child's */
   rmc->mp_sigact = mpsigact[next_child];	/* restore mp_sigact ptr */
   memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
@@ -242,6 +489,7 @@ do_srv_fork(void)
   rmc->mp_started = getticks();		/* remember start time, for ps(1) */
 
   assert(rmc->mp_eventsub == NO_EVENTSUB);
+#endif
 
   /* Find a free pid for the child and put it in the table. */
   new_pid = get_free_pid();
@@ -260,6 +508,12 @@ do_srv_fork(void)
   /* Tell the tracer, if any, about the new child */
   if (rmc->mp_tracer != NO_TRACER)
 	sig_proc(rmc, SIGSTOP, TRUE /*trace*/, FALSE /* ksig */);
+
+  /* Return the same generation-qualified endpoint to both branches.
+   * RS must not perform a second, fallible PID-to-endpoint lookup after
+   * the VM child and its PM record already exist. */
+  rmc->mp_reply.m_pm_lsys_srv_fork.endpt = child_ep;
+  rmp->mp_reply.m_pm_lsys_srv_fork.endpt = child_ep;
 
   /* Wakeup the newly created process */
   reply(rmc-mproc, OK);

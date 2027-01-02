@@ -497,13 +497,13 @@ extract(void)
 		 * any unprocessed data
 		 */
 		res = (*frmt->rd_data)(arcn, fd, &cnt);
-		if (!to_stdout)
-			file_close(arcn, fd);
+		if (!to_stdout && file_close(arcn, fd, res == 0 && cnt == 0) < 0)
+			purg_lnk(arcn);
 		if (vflag && vfpart) {
 			(void)putc('\n', listf);
 			vfpart = 0;
 		}
-		if (!res)
+		if (res >= 0)
 			(void)rd_skip(cnt + arcn->pad);
 
 		/*
@@ -1133,8 +1133,9 @@ copy(void)
 		/*
 		 * copy source file data to the destination file
 		 */
-		cp_file(arcn, fdsrc, fddest);
-		file_close(arcn, fddest);
+		res = cp_file(arcn, fdsrc, fddest);
+		if (file_close(arcn, fddest, res == 0) < 0)
+			purg_lnk(arcn);
 		rdfile_close(arcn, &fdsrc);
 
 		if (vflag && vfpart) {

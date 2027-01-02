@@ -145,8 +145,7 @@ int *completed;                 /* number of bytes copied */
 		return r;
 	} else if (call == FSC_PEEK) {
 		/* Peeking a nonexistent block. Report to VM. */
-		lmfs_zero_block_ino(dev, ino, ino_off);
-		return OK;
+		return lmfs_zero_block_ino(dev, ino, ino_off);
 	} else {
                /* Writing to a nonexistent block.
                 * Create and enter in inode.
@@ -154,6 +153,9 @@ int *completed;                 /* number of bytes copied */
 		if ((bp = new_block(rip, (off_t) ex64lo(position))) == NULL)
 			return(err_code);
         }
+  } else if (call == FSC_PEEK) {
+	if ((r = lmfs_get_block_ino(&bp, dev, b, NORMAL, ino,
+	    ino_off)) != OK) return r;
   } else if (call != FSC_WRITE) {
 	/* Read and read ahead if convenient. */
 	bp = rahead(rip, b, position, left);
@@ -168,7 +170,7 @@ int *completed;                 /* number of bytes copied */
 	assert(ino != VMC_NO_INODE);
 	assert(!(ino_off % block_size));
 	if ((r = lmfs_get_block_ino(&bp, dev, b, n, ino, ino_off)) != OK)
-		panic("ext2: error getting block (%llu,%u): %d", dev, b, r);
+		return r;
   }
 
   /* In all cases, bp now points to a valid buffer. */
@@ -189,6 +191,7 @@ int *completed;                 /* number of bytes copied */
 	lmfs_markdirty(bp);
   }
 
+  if (call == FSC_PEEK) return lmfs_put_block_peek(bp);
   put_block(bp);
 
   return(r);
@@ -291,7 +294,7 @@ struct buf *get_block_map(register struct inode *rip, u64_t position)
 	if ((r = lmfs_get_block_ino(&bp, rip->i_dev, b, NORMAL, rip->i_num,
 	    position)) != OK)
 		panic("ext2: error getting block (%llu,%u): %d",
-		    rip->i_dev, b, r);
+		    (unsigned long long)rip->i_dev, b, r);
 	return bp;
 }
 
@@ -352,7 +355,7 @@ unsigned bytes_ahead;           /* bytes beyond position for immediate use */
   if (r == OK)
 	return(bp);
   if (r != ENOENT)
-	panic("ext2: error getting block (%llu,%u): %d", dev, block, r);
+	panic("ext2: error getting block (%llu,%u): %d", (unsigned long long)dev, block, r);
 
   /* The best guess for the number of blocks to prefetch:  A lot.
    * It is impossible to tell what the device looks like, so we don't even
@@ -420,14 +423,14 @@ unsigned bytes_ahead;           /* bytes beyond position for immediate use */
 		break;
 	}
 	if (r != ENOENT)
-		panic("ext2: error getting block (%llu,%u): %d", dev, block,
+		panic("ext2: error getting block (%llu,%u): %d", (unsigned long long)dev, block,
 		    r);
   }
   lmfs_prefetch(dev, read_q, read_q_size);
 
   r = lmfs_get_block_ino(&bp, dev, baseblock, NORMAL, rip->i_num, position);
   if (r != OK)
-	panic("ext2: error getting block (%llu,%u): %d", dev, baseblock, r);
+	panic("ext2: error getting block (%llu,%u): %d", (unsigned long long)dev, baseblock, r);
   return bp;
 }
 

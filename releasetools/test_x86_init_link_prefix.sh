@@ -10,6 +10,11 @@ case "${X86_STARTUP_UTILITIES:-no}" in
     yes) test "${X86_LOGIN_ROOT:-no}" = yes && test "$3" = 64 || exit 2;;
     *) exit 2;;
 esac
+case "${X86_INSTALL_UTILITIES:-no}" in
+    no) ;;
+    yes) test "${X86_STARTUP_UTILITIES:-no}" = yes && test "$3" = 64 || exit 2;;
+    *) exit 2;;
+esac
 session_cflags=; session_ldflags=
 case "${X86_LOGIN_ROOT:-no}" in
     no) ;;
@@ -139,21 +144,7 @@ check_static_arrays()
 check_static_segments()
 {
     "${READELF:-readelf}" -lW "$1" > "$work/static-program-headers"
-    awk '
-        $1=="INTERP" || $1=="DYNAMIC" {bad=1}
-        $1=="LOAD" || $1=="GNU_STACK" {
-            flags=""
-            for(i=7;i<NF;i++) flags=flags $i
-            if ($1=="LOAD") {
-                loads++
-                if (flags ~ /W/ && flags ~ /E/) bad=1
-            } else {
-                stacks++
-                if (flags!="RW") bad=1
-            }
-        }
-        END {exit bad || loads<2 || stacks!=1}
-    ' "$work/static-program-headers" || {
+    awk -f "$root/releasetools/x86-static-segments.awk" "$work/static-program-headers" || {
         echo "Invalid static program segment or stack flags: $1" >&2
         cat "$work/static-program-headers" >&2
         return 1

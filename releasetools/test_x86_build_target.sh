@@ -1412,8 +1412,9 @@ done
         END {
             if (!declared["mess_vmctl_request"] || !declared["mess_vmctl_memreq"] ||
                 !declared["mess_vmctl_physmap"] ||
-                !declared["mess_native_vm_rs_priv"]) bad=1;
-            if (!started || !ended || declarations != 254)
+                !declared["mess_native_vm_rs_priv"] ||
+                !declared["mess_pm_lsys_srv_fork"]) bad=1;
+            if (!started || !ended || declarations != 255)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1442,8 +1443,36 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 260/260 fit (56-byte payload)'
+echo 'IPC size census: i386 257/257 fit; amd64 261/261 fit (56-byte payload)'
 sh releasetools/test_amd64_rs_lookup_inline.sh
+sh releasetools/test_rs_slot_ownership.sh
+sh releasetools/test_rs_service_lifecycle.sh
+sh releasetools/test_amd64_libc_entropy.sh
+sh releasetools/test_amd64_rs_inventory.sh
+sh releasetools/test_amd64_rs_vm_image.sh
+sh releasetools/test_amd64_vfs_metadata.sh
+sh releasetools/test_rs_reincarnate.sh
+sh releasetools/test_rs_publication_status.sh
+sh releasetools/test_vfs_sync_status.sh
+sh releasetools/test_reboot_transaction.sh
+sh releasetools/test_lmfs_writeback_status.sh
+sh releasetools/test_mfs_durable_sync.sh
+sh releasetools/test_vnd_flush_status.sh
+sh releasetools/test_amd64_vm_boot_supervisor.sh
+sh releasetools/test_amd64_rs_sched_handoff.sh
+sh releasetools/test_amd64_rs_anon.sh
+sh releasetools/test_amd64_mfs_grant_direction.sh
+sh releasetools/test_amd64_native_frame_roles.sh
+sh releasetools/test_amd64_init_anon.sh
+sh releasetools/test_amd64_exec_retirement.sh
+sh releasetools/test_amd64_fork_topology.sh
+sh releasetools/test_amd64_anon_publication.sh
+sh releasetools/test_amd64_exec_vm_reap.sh
+sh releasetools/test_amd64_login_reexec_probe.sh
+sh releasetools/test_amd64_getty_gate.sh
+"${CC:-cc}" -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
+    releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"
+"$work/pm-runctl-test"
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do
@@ -1607,3 +1636,47 @@ reject_runcom -m i386 -O "$work/out" amd64-runcom
 reject_runcom -m amd64 -O "$work/out" -V MINIX_IPC_PAYLOAD=64 amd64-runcom
 reject_runcom -m amd64 -O "$work/out" amd64-runcom release
 echo 'PASS: isolated amd64-runcom selection, IPC profiles and negative cases'
+
+# Toolchain qualification is explicit, new-output only, and never opens
+# the ordinary native release gate. It always qualifies both IPC profiles.
+sh build.sh -n -m amd64 -a x86_64 -O "$work/toolchain" -j 4 amd64-toolchain > "$work/plan"
+grep -Fq "/releasetools/amd64_toolchain.sh $work/toolchain 4" "$work/plan"
+sh build.sh -n -m amd64 -O "$work/toolchain" amd64-toolchain > "$work/plan"
+grep -Fq "/releasetools/amd64_toolchain.sh $work/toolchain 2" "$work/plan"
+test ! -e "$work/toolchain"
+reject_runcom -m amd64 amd64-toolchain
+reject_runcom -m i386 -O "$work/toolchain" amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -r amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -j 0 amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -j invalid amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -V MINIX_IPC_PAYLOAD=120 amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" amd64-toolchain release
+reject_runcom -m amd64 -O "$work/toolchain" amd64-runcom amd64-toolchain
+test ! -e "$work/toolchain"
+
+# Exercise the real entry point, not just echoing its dry-run command.
+# An absent or invalid archive, existing output, or source output stops
+# before expensive compiler work. The original directory is untouched.
+printf '%s\n' invalid > "$work/archive"
+mkdir "$work/existing"
+printf '%s\n' preserve > "$work/existing/marker"
+reject_toolchain()
+{
+    if MINIX_BINUTILS_ARCHIVE="$1" sh build.sh -m amd64 -O "$2" amd64-toolchain > "$work/rejected" 2>&1; then
+        echo 'accepted invalid toolchain preflight' >&2; exit 1
+    fi
+    grep -Fq "$3" "$work/rejected"
+}
+reject_toolchain "$work/missing" "$work/toolchain" 'archive missing'
+reject_toolchain "$work/archive" "$work/toolchain" 'SHA-256 mismatch'
+reject_toolchain "$work/archive" "../toolchain-negative-$$" "SHA-256 mismatch"
+test ! -e "../toolchain-negative-$$"
+reject_toolchain "$work/archive" "$work/existing" 'output already exists'
+reject_toolchain "$work/archive" "$PWD" 'outside source tree'
+ln -s "$work/missing" "$work/link"
+reject_toolchain "$work/archive" "$work/link" 'output already exists'
+test ! -e "$work/toolchain"
+grep -qx preserve "$work/existing/marker"
+echo 'PASS: explicit AMD64 toolchain entry point, both-profile intent, safe output and archive rejection'
+
+sh releasetools/test_amd64_stage_profiles.sh

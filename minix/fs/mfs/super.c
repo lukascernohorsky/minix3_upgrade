@@ -209,18 +209,16 @@ static int rw_super(struct super_block *sp, int writing)
    * zero-sized partition.  In that case, we'd rather faily cleanly than
    * crash the MFS service.
    */
-  if ((r = lmfs_get_block(&bp, sp->s_dev, 0, NORMAL)) != OK) {
-	if (writing)
-		panic("get_block of superblock failed: %d", r);
-	else
-		return r;
-  }
+  if ((r = lmfs_get_block(&bp, sp->s_dev, 0, NORMAL)) != OK)
+	return r == ENOENT ? EIO : r;
 
   /* sbbuf points to the disk block at the superblock offset */
   sbbuf = (char *) b_data(bp) + SUPER_BLOCK_BYTES;
 
   if(writing) {
-  	memset(b_data(bp), 0, lmfs_fs_block_size());
+	/* Block zero can also contain a partition bootstrap and bytes
+	 * outside the on-disk superblock. Never erase either on sync. */
+	memset(sbbuf, 0, SUPER_BLOCK_BYTES);
   	memcpy(sbbuf, sp, ondisk_bytes);
 	lmfs_markdirty(bp);
   } else {
@@ -230,9 +228,7 @@ static int rw_super(struct super_block *sp, int writing)
   }
 
   put_block(bp);
-  lmfs_flushall();
-
-  return OK;
+  return lmfs_flushall();
 }
 
 /*===========================================================================*

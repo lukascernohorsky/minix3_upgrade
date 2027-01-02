@@ -39,6 +39,8 @@ main(void)
 					wanted = PCKBD_BYTE_BAD_KEYBOARD;
 				else if (ack && b == 0xfa)
 					wanted = PCKBD_BYTE_KEYBOARD_ACK;
+				else if (ack && b == 0xfe)
+					wanted = PCKBD_BYTE_KEYBOARD_RESEND;
 				else
 					wanted = PCKBD_BYTE_KEYBOARD;
 				assert(pckbd_classify_byte(status, b, ack) == wanted);

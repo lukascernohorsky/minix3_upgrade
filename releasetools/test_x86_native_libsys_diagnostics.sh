@@ -76,7 +76,15 @@ for bits in 32 64; do
     expect_symbol "$obj/assert.o" panic U
     expect_symbol "$obj/assert.o" printf U
     expect_symbol "$obj/stacktrace.o" util_stacktrace T
-    expect_symbol "$obj/stacktrace.o" get_bp U
+    if [ "$bits" = 32 ]; then
+        expect_symbol "$obj/stacktrace.o" get_bp U
+    else
+        # AMD64 reports its immediate caller only; never require the
+        # historical frame-chain dereference on an omitted-frame-pointer ABI.
+        "${NM:-nm}" -g -P "$obj/stacktrace.o" > "$work/symbols"
+        awk '$1=="get_bp"{bad=1} END{exit bad}' "$work/symbols"
+        LC_ALL=C grep -aFq "AMD64 full unwind unavailable" "$obj/stacktrace.o"
+    fi
     expect_symbol "$obj/stacktrace.o" printf U
     expect_symbol "$obj/kputs.o" puts T
     expect_symbol "$obj/kputs.o" kputc U

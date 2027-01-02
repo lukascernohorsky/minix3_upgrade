@@ -20,6 +20,7 @@ int do_newexec(void);
 int do_execrestart(void);
 #if defined(__x86_64__) && defined(__LP64__)
 void pm_native_exec_complete(struct mproc *rmp);
+void pm_native_exec_result(struct mproc *, int);
 int pm_native_exit_defer(struct mproc *rmp);
 #endif
 void exec_restart(struct mproc *rmp, int result, vir_bytes pc, vir_bytes sp,
@@ -28,6 +29,10 @@ void exec_restart(struct mproc *rmp, int result, vir_bytes pc, vir_bytes sp,
 /* forkexit.c */
 int do_fork(void);
 int do_srv_fork(void);
+#if defined(__x86_64__) && defined(__LP64__)
+int do_native_rs_preflight(void);
+int do_native_rs_image_check(void);
+#endif
 int do_exit(void);
 void exit_proc(struct mproc *rmp, int exit_status, int dump_core);
 void exit_restart(struct mproc *rmp);
@@ -48,6 +53,7 @@ int do_setmcontext(void);
 
 /* misc.c */
 int do_reboot(void);
+void pm_reboot_reply(int type, endpoint_t requester, int status);
 int do_sysuname(void);
 int do_getsysinfo(void);
 int do_getprocnr(void);

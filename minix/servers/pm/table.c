@@ -58,5 +58,9 @@ int (* const call_vec[NR_PM_CALLS])(void) = {
 	CALL(PM_EXEC_RESTART)	= do_execrestart,
 	CALL(PM_GETEPINFO)	= do_getepinfo,		/* getepinfo(2) */
 	CALL(PM_GETPROCNR)	= do_getprocnr,		/* getprocnr(2) */
-	CALL(PM_GETSYSINFO)	= do_getsysinfo		/* getsysinfo(2) */
+	CALL(PM_GETSYSINFO)	= do_getsysinfo,		/* getsysinfo(2) */
+#if defined(__x86_64__) && defined(__LP64__)
+	CALL(PM_NATIVE_RS_PREFLIGHT) = do_native_rs_preflight,
+	CALL(PM_NATIVE_RS_IMAGE_CHECK) = do_native_rs_image_check,
+#endif
 };

@@ -44,6 +44,82 @@ static struct pm_native_exec_queue native_exit_queue;
 static message native_exec_waiting[NR_PROCS];
 static endpoint_t native_exec_active=NONE;
 
+/* Native static user exec has a separate unpublished VM image. Unlike
+ * the legacy destructive exec path, neither the process credentials
+ * nor the name/frame metadata need to change until VFS confirms commit.
+ * Only the serialized, exact ordinary VFS transaction may stage this. */
+static struct {
+    endpoint_t endpoint;
+    vir_bytes frame_addr,frame_len;
+    char name[PROC_NAME_LEN];
+    uid_t effective_uid;
+    gid_t effective_gid;
+    int same_id_marked,valid;
+} native_exec_meta;
+
+static int native_exec_identity_unchanged(const struct mproc *rmp,
+    const struct exec_info *args)
+{
+    if (!args->allow_setuid) return 1;
+    return args->allow_setuid==1 && rmp->mp_tracer==NO_TRACER &&
+        args->new_uid==rmp->mp_effuid && args->new_gid==rmp->mp_effgid &&
+        rmp->mp_realuid==rmp->mp_effuid && rmp->mp_svuid==rmp->mp_effuid &&
+        rmp->mp_realgid==rmp->mp_effgid && rmp->mp_svgid==rmp->mp_effgid;
+}
+
+static int native_exec_stage_metadata(struct mproc *rmp,const struct exec_info *args)
+{
+    if (!rmp || native_exec_active!=rmp->mp_endpoint ||
+        args->proc_e!=rmp->mp_endpoint || native_exec_meta.valid ||
+        (rmp->mp_flags&(IN_USE|VFS_CALL|PRIV_PROC|PARTIAL_EXEC|EXITING))!=(IN_USE|VFS_CALL) ||
+        !native_exec_identity_unchanged(rmp,args) || !args->frame_len ||
+        args->frame_len>MINIX_NATIVE_EXEC_STACK_MAX || args->stack_high<args->frame_len)
+        return EINVAL;
+    native_exec_meta.endpoint=rmp->mp_endpoint;
+    native_exec_meta.frame_addr=args->stack_high-args->frame_len;
+    native_exec_meta.frame_len=args->frame_len;
+    memcpy(native_exec_meta.name,args->progname,sizeof(native_exec_meta.name));
+    native_exec_meta.name[PROC_NAME_LEN-1]='\0';
+    native_exec_meta.effective_uid=rmp->mp_effuid;
+    native_exec_meta.effective_gid=rmp->mp_effgid;
+    native_exec_meta.same_id_marked=args->allow_setuid==1;
+    native_exec_meta.valid=1;
+    return OK;
+}
+
+/* Called exclusively for the normal VFS exec reply. The native VFS path
+ * sends failure only before publication (after a successful abort if
+ * staged); a failed abort is fatal rather than resuming ambiguous state. */
+void pm_native_exec_result(struct mproc *rmp,int result)
+{
+    if (native_exec_active!=rmp->mp_endpoint) return;
+    if (native_exec_meta.valid && native_exec_meta.endpoint!=rmp->mp_endpoint)
+        panic("native exec metadata identity");
+    if (result==OK) {
+        if (!native_exec_meta.valid)
+            panic("native exec success without staged metadata");
+        /* No effective credential changes; even a same-ID marked file
+         * must be tainted, and only after the actual commit succeeds. */
+        if (native_exec_meta.effective_uid!=rmp->mp_effuid ||
+            native_exec_meta.effective_gid!=rmp->mp_effgid ||
+            (native_exec_meta.same_id_marked &&
+                (rmp->mp_tracer!=NO_TRACER || rmp->mp_realuid!=rmp->mp_effuid ||
+                 rmp->mp_svuid!=rmp->mp_effuid || rmp->mp_realgid!=rmp->mp_effgid ||
+                 rmp->mp_svgid!=rmp->mp_effgid)))
+            panic("native exec identity changed during commit");
+        rmp->mp_svuid=rmp->mp_effuid;
+        rmp->mp_svgid=rmp->mp_effgid;
+        rmp->mp_flags&=~TAINTED;
+        if (native_exec_meta.same_id_marked || rmp->mp_effuid!=rmp->mp_realuid ||
+            rmp->mp_effgid!=rmp->mp_realgid)
+            rmp->mp_flags|=TAINTED;
+        memcpy(rmp->mp_name,native_exec_meta.name,sizeof(rmp->mp_name));
+        rmp->mp_frame_addr=native_exec_meta.frame_addr;
+        rmp->mp_frame_len=native_exec_meta.frame_len;
+    }
+    memset(&native_exec_meta,0,sizeof(native_exec_meta));
+}
+
 static int native_exec_submit(struct mproc *rmp, message *m)
 {
     if (native_exec_active==NONE) {
@@ -101,6 +177,7 @@ static void native_exit_drain(void)
 void pm_native_exec_complete(struct mproc *rmp)
 {
     if (native_exec_active!=rmp->mp_endpoint) return;
+    if (native_exec_meta.valid) panic("native exec metadata not finalized");
     native_exec_active=NONE;
     /* Finalize completed exits before starting another native exec.
      * The kernel's existing transaction and ownership guards remain
@@ -171,14 +248,50 @@ int do_newexec(void)
 		return EPERM;
 
 	proc_e= m_in.m_lexec_pm_exec_new.endpt;
-	if (pm_isokendpt(proc_e, &proc_n) != OK) {
+	r= pm_isokendpt(proc_e, &proc_n);
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
 		panic("do_newexec: got bad endpoint: %d", proc_e);
+#endif
 	}
 	rmp= &mproc[proc_n];
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Validate the owner before asking the kernel to copy metadata. A
+	 * delayed or unrelated newexec has no native copy authorization.
+	 * Return the error instead of turning a rejected copy into a PM panic. */
+	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
+		if (native_exec_active!=rmp->mp_endpoint) return EPERM;
+	} else if (who_e==RS_PROC_NR) {
+		/* RS must not use newexec on boot services, ordinary users or
+		 * an exiting/replaced child. This is not a service-admission gate. */
+		if (proc_n<NR_BOOT_MODULES || rmp->mp_parent!=RS_PROC_NR ||
+		    (rmp->mp_flags&(IN_USE|PRIV_PROC|EXITING|PARTIAL_EXEC))!=(IN_USE|PRIV_PROC))
+			return EPERM;
+	}
+#endif
 	ptr= m_in.m_lexec_pm_exec_new.ptr;
 	r= sys_datacopy(who_e, ptr, SELF, (vir_bytes)&args, sizeof(args));
-	if (r != OK)
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
 		panic("do_newexec: sys_datacopy failed: %d", r);
+#endif
+	}
+
+#if defined(__x86_64__) && defined(__LP64__)
+	if (who_e==RS_PROC_NR && (args.proc_e!=rmp->mp_endpoint ||
+	    args.allow_setuid || !args.frame_len || args.frame_len>ARG_MAX ||
+	    args.stack_high<args.frame_len)) return EINVAL;
+	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
+		r=native_exec_stage_metadata(rmp,&args);
+		/* Never request a VFS credential update on native exec. */
+		mp->mp_reply.m_pm_lexec_exec_new.suid=0;
+		return r;
+	}
+#endif
 
 	allow_setuid = 0;	/* Do not allow setuid execution */
 	rmp->mp_flags &= ~TAINTED;	/* By default not tainted */
@@ -237,10 +350,23 @@ int do_execrestart(void)
 		return EPERM;
 
 	proc_e = m_in.m_rs_pm_exec_restart.endpt;
-	if (pm_isokendpt(proc_e, &proc_n) != OK) {
+	int r=pm_isokendpt(proc_e, &proc_n);
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
 		panic("do_execrestart: got bad endpoint: %d", proc_e);
+#endif
 	}
 	rmp = &mproc[proc_n];
+#if defined(__x86_64__) && defined(__LP64__)
+	/* No restart before this exact RS child has accepted newexec.
+	 * In particular, a rejected or stale newexec cannot trigger the
+	 * destructive legacy completion path on a different process. */
+	if (proc_n<NR_BOOT_MODULES || rmp->mp_parent!=RS_PROC_NR ||
+	    (rmp->mp_flags&(IN_USE|PRIV_PROC|PARTIAL_EXEC|EXITING))!=(IN_USE|PRIV_PROC|PARTIAL_EXEC))
+		return EPERM;
+#endif
 	result = m_in.m_rs_pm_exec_restart.result;
 	pc = m_in.m_rs_pm_exec_restart.pc;
 	ps_str = m_in.m_rs_pm_exec_restart.ps_str;

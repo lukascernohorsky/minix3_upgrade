@@ -96,6 +96,6 @@ END(bzero)
 #endif
 
 /* These routines never execute data on the stack. */
-#ifdef __minix
+#if defined(__minix) || defined(__minix__)
 .section .note.GNU-stack,"",@progbits
 #endif

@@ -168,7 +168,11 @@
  *
  *****************************************************************************/
 
-#if defined(_LINUX) || defined(__linux__)
+/* MINIX target identity takes precedence over build-host compatibility macros. */
+#if defined(__minix) || defined(__minix__)
+#include "acminix.h"
+
+#elif defined(_LINUX) || defined(__linux__)
 #include "aclinux.h"
 
 #elif defined(_APPLE) || defined(__APPLE__)
@@ -212,9 +216,6 @@
 
 #elif defined(__HAIKU__)
 #include "achaiku.h"
-
-#elif defined(__minix)
-#include "acminix.h"
 
 #else
 

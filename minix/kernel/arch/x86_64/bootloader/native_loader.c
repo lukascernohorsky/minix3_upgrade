@@ -89,11 +89,12 @@ static int span_map(struct tables *t,const struct amd64_kernel_root_span *s)
     for (size_t off=0;off<s->bytes;off+=PAGE) if (map_page(t,s->va+off,s->phys+off,s->prot)) return -1;
     return 0;
 }
-static void descriptor(const struct amd64_loader_input *in,size_t i,struct amd64_efi_memory_descriptor *d) { memcpy(d,(const unsigned char *)in->efi_map+i*in->efi_stride,sizeof(*d)); }
-static int owned(const struct amd64_loader_input *in,uint64_t a,uint64_t n,unsigned type)
+struct memory_view { const void *map; size_t bytes,stride; };
+static void descriptor(const struct memory_view *v,size_t i,struct amd64_efi_memory_descriptor *d) { memcpy(d,(const unsigned char *)v->map+i*v->stride,sizeof(*d)); }
+static int owned(const struct memory_view *v,uint64_t a,uint64_t n,unsigned type)
 {
-    for (size_t i=0;i<in->efi_bytes/in->efi_stride;++i) {
-        struct amd64_efi_memory_descriptor d; descriptor(in,i,&d);
+    for (size_t i=0;i<v->bytes/v->stride;++i) {
+        struct amd64_efi_memory_descriptor d; descriptor(v,i,&d);
         if (d.type==type && !(d.attributes&(UINT64_C(0x23000)|(UINT64_C(1)<<63)|(type==AMD64_EFI_LOADER_CODE?UINT64_C(0x4000):0))) && within(a,n,d.physical_start,d.pages*PAGE)) return 1;
     }
     return 0;
@@ -115,11 +116,20 @@ static int append(struct amd64_native_handoff *h,struct amd64_kernel_root_span s
 
 int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native_handoff *out,uint64_t *entry)
 {
+    if (!in||in->efi_version!=1) return -1;
+    return amd64_loader_prepare_owned_map(in,in->efi_map,in->efi_bytes,
+        in->efi_stride,out,entry);
+}
+
+int amd64_loader_prepare_owned_map(const struct amd64_loader_input *in,
+    const void *map,size_t bytes,size_t stride,struct amd64_native_handoff *out,uint64_t *entry)
+{
     struct amd64_native_handoff h;
     struct amd64_kernel_load_plan plan;
     struct amd64_boot_memory_plan memory;
-    if (!in||!out||!entry||!in->efi_map||in->efi_version!=1||!in->efi_bytes||in->efi_bytes>AMD64_BOOTSTRAP_MAX_MAP_BYTES||
-        in->efi_stride<sizeof(struct amd64_efi_memory_descriptor)||in->efi_stride%8||in->efi_bytes%in->efi_stride||
+    struct memory_view view={map,bytes,stride};
+    if (!in||!out||!entry||!interval((uintptr_t)map,bytes)||bytes>AMD64_BOOTSTRAP_MAX_MAP_BYTES||
+        stride<sizeof(struct amd64_efi_memory_descriptor)||stride%8||bytes%stride||
         in->physical_bits<32||in->physical_bits>52||!in->table_copy||!in->table_pages||in->table_pages>AMD64_LOADER_MAX_TABLES||
         !in->kernel_copy||!in->kernel_phys||!in->table_phys||((in->kernel_phys|in->table_phys|(uintptr_t)in->table_copy)&(PAGE-1))||
         in->module_count>MINIX_AMD64_MAX_MODULES||in->kernel_index>=in->module_count||
@@ -132,15 +142,15 @@ int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native
     size_t vmbytes=(in->vm_table_pages+in->vm_payload_pages)*PAGE;
     /* Validate every descriptor, not just conventional RAM. Firmware map
      * order is arbitrary; no overlapping physical descriptions allowed. */
-    for(size_t i=0;i<in->efi_bytes/in->efi_stride;++i) {
-        struct amd64_efi_memory_descriptor d; descriptor(in,i,&d);
+    for(size_t i=0;i<bytes/stride;++i) {
+        struct amd64_efi_memory_descriptor d; descriptor(&view,i,&d);
         if (!d.pages||d.physical_start%PAGE||d.physical_start>=limit||d.pages>(limit-d.physical_start)/PAGE) return -1;
-        for(size_t j=0;j<i;++j) { struct amd64_efi_memory_descriptor x; descriptor(in,j,&x); if(overlap(d.physical_start,d.pages*PAGE,x.physical_start,x.pages*PAGE)) return -1; }
+        for(size_t j=0;j<i;++j) { struct amd64_efi_memory_descriptor x; descriptor(&view,j,&x); if(overlap(d.physical_start,d.pages*PAGE,x.physical_start,x.pages*PAGE)) return -1; }
     }
     memset(&h,0,sizeof(h));
-    if (!owned(in,in->kernel_phys,in->kernel_bytes,AMD64_EFI_LOADER_DATA)||
-        !owned(in,in->table_phys,table_bytes,AMD64_EFI_LOADER_DATA)||
-        amd64_bootstrap_inventory(in->efi_map,in->efi_bytes,in->efi_stride,in->transition_phys,in->transition_bytes,in->table_phys,table_bytes,&h.inventory)) return -1;
+    if (!owned(&view,in->kernel_phys,in->kernel_bytes,AMD64_EFI_LOADER_DATA)||
+        !owned(&view,in->table_phys,table_bytes,AMD64_EFI_LOADER_DATA)||
+        amd64_bootstrap_inventory(map,bytes,stride,in->transition_phys,in->transition_bytes,in->table_phys,table_bytes,&h.inventory)) return -1;
     for(unsigned i=0;i<AMD64_KERNEL_LOAD_SEGMENTS;++i) {
         const struct amd64_kernel_load_segment *s=&plan.segment[i];
         if(append(&h,(struct amd64_kernel_root_span){s->va,in->kernel_phys+(s->va-AMD64_KERNEL_LOAD_BASE),s->mapped_bytes,s->prot})) return -1;
@@ -149,7 +159,7 @@ int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native
     for(size_t i=0;i<in->extra_count;++i) {
         const struct amd64_kernel_root_span *s=&in->extra[i];
         if(!interval(s->phys,s->bytes)||overlap(s->phys,s->bytes,in->kernel_phys,in->kernel_bytes)) return -1;
-        if(!owned(in,s->phys,s->bytes,s->prot==AMD64_ROOT_EXEC?AMD64_EFI_LOADER_CODE:AMD64_EFI_LOADER_DATA)||append(&h,*s)) return -1;
+        if(!owned(&view,s->phys,s->bytes,s->prot==AMD64_ROOT_EXEC?AMD64_EFI_LOADER_CODE:AMD64_EFI_LOADER_DATA)||append(&h,*s)) return -1;
     }
     int transition_owned=0;
     for(size_t i=0;i<h.supervisor_count;++i) {
@@ -162,7 +172,7 @@ int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native
     for(size_t i=0;i<in->module_count;++i) {
         const struct minix_amd64_boot_module *m=&in->modules[i];
         uint64_t base=m->mod_start&~(PAGE-1), n=((m->mod_end+PAGE-1)&~(PAGE-1))-base;
-        if(!owned(in,base,n,AMD64_EFI_LOADER_DATA)) return -1;
+        if(!owned(&view,base,n,AMD64_EFI_LOADER_DATA)) return -1;
         if(overlap(base,n,in->kernel_phys,in->kernel_bytes)) return -1;
         for(size_t j=0;j<h.supervisor_count;++j) if(overlap(base,n,h.supervisor[j].phys,h.supervisor[j].bytes)) return -1;
     }
@@ -187,7 +197,7 @@ int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native
         overlap((uintptr_t)in->table_copy,table_bytes,(uintptr_t)in,sizeof(*in))||overlap((uintptr_t)in->kernel_copy,in->kernel_bytes,(uintptr_t)in,sizeof(*in))||
         overlap((uintptr_t)in->table_copy,table_bytes,(uintptr_t)entry,sizeof(*entry))||overlap((uintptr_t)in->kernel_copy,in->kernel_bytes,(uintptr_t)entry,sizeof(*entry))||
         overlap((uintptr_t)out,sizeof(*out),(uintptr_t)entry,sizeof(*entry))||overlap((uintptr_t)out,sizeof(*out),(uintptr_t)in,sizeof(*in))||
-        overlap((uintptr_t)in->table_copy,table_bytes,(uintptr_t)in->efi_map,in->efi_bytes)||overlap((uintptr_t)in->kernel_copy,in->kernel_bytes,(uintptr_t)in->efi_map,in->efi_bytes)) return -1;
+        overlap((uintptr_t)in->table_copy,table_bytes,(uintptr_t)map,bytes)||overlap((uintptr_t)in->kernel_copy,in->kernel_bytes,(uintptr_t)map,bytes)) return -1;
     memset(in->table_copy,0,table_bytes);
     size_t supervisor_pages=0;
     for(size_t i=0;i<h.supervisor_count;++i) {

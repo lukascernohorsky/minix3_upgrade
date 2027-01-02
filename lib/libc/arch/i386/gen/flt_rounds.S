@@ -20,3 +20,8 @@ ENTRY(__flt_rounds)
 	andl	$3, %eax
 	ret
 END(__flt_rounds)
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

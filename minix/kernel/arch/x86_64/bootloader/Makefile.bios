@@ -1,0 +1,27 @@
+# Native BIOS shim: the only ELF32 artifact is its Multiboot transport
+# envelope. Link code and real NetBSD memory routines as AMD64 first.
+# Called by the qualification build in a separate external object directory.
+ARCH=${SRCTOP}/minix/kernel/arch/x86_64
+LOADER=${ARCH}/bootloader
+COMMON=${SRCTOP}/common/lib/libc/string
+SOURCES=${LOADER}/native_bios_entry.S ${LOADER}/native_bios_main.c \
+    ${LOADER}/native_bios_map.c ${LOADER}/native_loader.c \
+    ${LOADER}/native_transfer.S ${ARCH}/boot_memory.c \
+    ${ARCH}/experimental/bootstrap_memory.c \
+    ${COMMON}/memcpy.c ${COMMON}/memset.c ${COMMON}/memcmp.c
+OBJECTS=${SOURCES:T:R:S/$/.o/}
+
+all: native-bios.elf
+
+native-bios.elf: native-bios64.elf
+	${OBJCOPY} -O elf32-i386 ${.ALLSRC} ${.TARGET}
+
+native-bios64.elf: ${OBJECTS} ${LOADER}/native_bios.lds
+	${LD} -m elf_x86_64 -z max-page-size=4096 --fatal-warnings \
+	    -T ${LOADER}/native_bios.lds -o ${.TARGET} ${OBJECTS}
+
+.for source in ${SOURCES}
+${source:T:R}.o: ${source}
+	${CC} ${CPPFLAGS} ${CFLAGS} -MMD -MP -MF ${.TARGET:R}.d -c ${source} -o ${.TARGET}
+.sinclude "${source:T:R}.d"
+.endfor

@@ -31,6 +31,7 @@ compile -c releasetools/amd64_native_loader_layout.S -o "$work/layout.o"
 test "$(grep -c '^  LOAD ' "$work/layout")" -eq 3
 # Compile true producer and CPU transfer; independently retain known unresolved libc providers.
 compile -Wall -Wextra -Wmissing-field-initializers -c "$arch/bootloader/native_loader.c" -o "$work/native_loader.o"
+compile -Wall -Wextra -Wmissing-field-initializers -c "$arch/bootloader/native_bios_map.c" -o "$work/native_bios_map.o"
 compile -Wall -Wextra -Wmissing-field-initializers -c "$arch/bootloader/native_efi_finish.c" -fshort-wchar -DGNU_EFI_USE_MS_ABI -I sys/external/bsd/gnu-efi/dist/inc -o "$work/native_efi_finish.o"
 compile -c "$arch/bootloader/native_transfer.S" -o "$work/native_transfer.o"
 for unit in native_vm_lookup native_cr3 process boot_vm boot_stack boot_memory boot_memory_publish native_pre_entry; do
@@ -52,25 +53,29 @@ ASM
 compile -c "$work/embed.S" -o "$work/embed.o"
 compile -Wall -Wextra -Wmissing-field-initializers -c releasetools/test_x86_native_loader.c -o "$work/client.o"
 compile -Wall -Wextra -Wmissing-field-initializers -fshort-wchar -DGNU_EFI_USE_MS_ABI -I sys/external/bsd/gnu-efi/dist/inc -c releasetools/test_x86_native_efi_finish.c -o "$work/efi-client.o"
-"$target_ld" -m "$mode" -r "$work/native_loader.o" "$work/native_efi_finish.o" "$work/native_transfer.o" "$work/boot_memory.o" "$work/bootstrap_memory.o" -o "$work/loader.rel"
+"$target_ld" -m "$mode" -r "$work/native_loader.o" "$work/native_bios_map.o" "$work/native_efi_finish.o" "$work/native_transfer.o" "$work/boot_memory.o" "$work/bootstrap_memory.o" -o "$work/loader.rel"
 "${NM:-nm}" -u "$work/loader.rel" > "$work/imports"
-if grep -E ' (amd64_loader_|amd64_native_loader_|amd64_bootstrap_inventory|amd64_boot_memory_plan)' "$work/imports"; then exit 1; fi
+if grep -E ' (amd64_loader_|amd64_native_loader_|amd64_bios_|amd64_bootstrap_inventory|amd64_boot_memory_plan)' "$work/imports"; then exit 1; fi
 "${NM:-nm}" --defined-only "$work/loader.rel" > "$work/symbols"
-for symbol in amd64_native_efi_finish amd64_native_loader_transfer amd64_loader_prepare amd64_loader_copy_kernel; do
+for symbol in amd64_native_efi_finish amd64_native_loader_transfer amd64_loader_prepare amd64_loader_prepare_bios amd64_bios_owned_map amd64_loader_copy_kernel; do
     test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/symbols")" -eq 1
 done
-echo "PASS: $label ELF64 actual high-half linker contract and EFI map/exit/transfer producer, no privileged execution"
+echo "PASS: $label ELF64 actual high-half linker contract, EFI map/exit/transfer and BIOS map adapter, no privileged execution"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie "$work/native_loader.o" "$work/boot_memory.o" "$work/bootstrap_memory.o" \
       "$work/native_efi_finish.o" "$work/native_transfer.o" "$work/efi-client.o" -o "$work/efi-client"
     "$work/efi-client"
+    echo "PASS: actual EFI ACPI root checksum, XSDT/RSDT, absent/unreadable inventory (ordinary owned fixtures)"
+    echo "PASS: actual EFI child catalog FADT/MADT, optional MCFG, checksums and ownership (ordinary owned fixtures)"
+    echo "PASS: actual read-only ACPI FADT/MADT/MCFG resource table layouts (ordinary owned fixtures)"
     echo "PASS: actual EFI preparation rejects bad capacity/map/version or invalid input before ExitBootServices"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch \
       -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/native_loader.o" \
       "$work/boot_memory.o" "$work/bootstrap_memory.o" "$work/boot_memory_publish.o" "$work/native_pre_entry.o" \
       "$work/boot_vm.o" "$work/boot_stack.o" "$work/native_vm_lookup.o" "$work/native_cr3.o" "$work/process.o" \
       "$work/pt64_core.o" "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_boot_image.o" \
-      "$work/exec_elf.o" "$work/client.o" "$work/embed.o" -o "$work/client"
+      "$work/exec_elf.o" "$work/native_bios_map.o" "$work/client.o" "$work/embed.o" -o "$work/client"
     "$work/client"
     echo 'PASS: actual linked ELF bytes/BSS, malformed segment and EFI bounds controls, supervisor aliases and real pre-entry through inhibited VM construction'
+    echo 'PASS: actual Multiboot E820 ownership adapter, malformed and ambiguous map/claim controls, native high-half loader using BIOS memory inventory (no CPU transition)'
 fi

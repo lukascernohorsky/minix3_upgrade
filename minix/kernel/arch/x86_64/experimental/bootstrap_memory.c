@@ -21,6 +21,8 @@ amd64_bootstrap_inventory(const void *map, uint64_t map_bytes,
 {
     uint64_t descriptor_count = 0, conventional_count = 0, conventional_pages = 0;
     size_t nr = 0;
+    size_t acpi_nr = 0;
+    struct amd64_bootstrap_acpi_region acpi[AMD64_BOOTSTRAP_MAX_ACPI_REGIONS];
     struct amd64_bootstrap_region regions[AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS];
     int code_owned = 0, data_owned = 0;
     if (!map || !result || !map_bytes || map_bytes > AMD64_BOOTSTRAP_MAX_MAP_BYTES ||
@@ -39,6 +41,25 @@ amd64_bootstrap_inventory(const void *map, uint64_t map_bytes,
         ++descriptor_count;
         code_owned |= contains(&d, AMD64_EFI_LOADER_CODE, code, code_bytes);
         data_owned |= contains(&d, AMD64_EFI_LOADER_DATA, data, data_bytes);
+        if (d.type == AMD64_EFI_ACPI_RECLAIM_MEMORY ||
+            d.type == AMD64_EFI_ACPI_MEMORY_NVS) {
+            if (!d.pages || (d.physical_start & (AMD64_BOOTSTRAP_PAGE_SIZE - 1)) ||
+                d.pages > (UINT64_MAX - d.physical_start) / AMD64_BOOTSTRAP_PAGE_SIZE ||
+                acpi_nr == AMD64_BOOTSTRAP_MAX_ACPI_REGIONS)
+                return -1;
+            const uint64_t end = d.physical_start + d.pages * AMD64_BOOTSTRAP_PAGE_SIZE;
+            if ((d.physical_start < code + code_bytes && code < end) ||
+                (d.physical_start < data + data_bytes && data < end))
+                return -1;
+            size_t pos = acpi_nr++;
+            while (pos && acpi[pos - 1].base > d.physical_start) {
+                acpi[pos] = acpi[pos - 1];
+                --pos;
+            }
+            acpi[pos] = (struct amd64_bootstrap_acpi_region){
+                d.physical_start, end, d.attributes, d.type};
+            continue;
+        }
         if (d.type != AMD64_EFI_CONVENTIONAL_MEMORY)
             continue;
         if (!d.pages || (d.physical_start & (AMD64_BOOTSTRAP_PAGE_SIZE - 1)) ||
@@ -84,11 +105,23 @@ amd64_bootstrap_inventory(const void *map, uint64_t map_bytes,
         pages += (regions[i].end - regions[i].base) / AMD64_BOOTSTRAP_PAGE_SIZE;
     if (pages != conventional_pages)
         return -1;
+    /* Validate the metadata before publishing either inventory. */
+    for (size_t i = 0; i < acpi_nr; ++i) {
+        if (i && acpi[i - 1].end > acpi[i].base)
+            return -1;
+        for (size_t j = 0; j < merged; ++j)
+            if (acpi[i].base < regions[j].end && regions[j].base < acpi[i].end)
+                return -1;
+    }
     result->descriptor_count = descriptor_count;
     result->conventional_count = conventional_count;
     result->conventional_pages = conventional_pages;
     result->region_count = merged;
     for (size_t i = 0; i < merged; ++i)
         result->regions[i] = regions[i];
+    result->acpi_region_count = acpi_nr;
+    for (size_t i = 0; i < AMD64_BOOTSTRAP_MAX_ACPI_REGIONS; ++i)
+        result->acpi_regions[i] = i < acpi_nr ? acpi[i] :
+            (struct amd64_bootstrap_acpi_region){0, 0, 0, 0};
     return 0;
 }

@@ -195,7 +195,8 @@ class RuntimeTests(unittest.TestCase):
                  and node.name == "command_timeout"]
         for check, seconds in [("service-refresh-repeat", 540), ("service-refresh", 300),
                                ("cc-version", 300)]:
-            scope = {"args": type("Args", (), {"runtime_check": check})(),
+            scope = {"args": type("Args", (), {"runtime_check": check,
+                                                "virtio_net_functional": False})(),
                      "nonce": "n", "positive_timeout": lambda name, default: default}
             exec(compile(ast.Module(body=[func], type_ignores=[]), "<timeout>", "exec"), scope)
             self.assertEqual(scope["command_timeout"](("cmd", "n-runtime", None)), seconds)

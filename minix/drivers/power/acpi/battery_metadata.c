@@ -22,7 +22,7 @@ battery_value(uint32_t raw, bool unit_known)
 struct acpi_battery_metadata
 acpi_battery_normalize(const struct acpi_battery_observations *observations)
 {
-    struct acpi_battery_metadata value = {0};
+    struct acpi_battery_metadata value = { .unit = ACPI_BATTERY_UNIT_UNKNOWN };
     bool unit_known;
 
     if (!observations)

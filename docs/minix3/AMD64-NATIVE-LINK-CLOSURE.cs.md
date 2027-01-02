@@ -685,3 +685,76 @@ rezervu paměti za běhu či ověřený boot.
 
 Skutečný testovací firmware kernel s rozšířeným rootem se slinkoval
 pro oba profily; v této hostitelské etapě se nespouštěl.
+
+### Statické slinkování služby ACPI (2026-12-30)
+
+Stávající kvalifikace úložišť navíc slinkuje skutečných 151 produkčních
+překladových jednotek ACPICA do statické služby ELF64 ACPI, v původním
+pořadí knihoven MINIX a se skutečným CSU. Kontroluje třídu a typ ELF,
+absenci silných nevyřešených symbolů a dynamického loaderu a nepřítomnost
+současně zapisovatelných a spustitelných segmentů. Používá výhradně
+kombinovaný objekt čerstvě vytvořený stávající kontrolou inventáře ACPICA;
+službu neinstaluje ani nespouští. Testy PCI a AHCI zůstávají. Úplná kontrola
+linkování úložišť je součástí stávajícího workflow AMD64 runcom.
+Přístup k firmwaru ACPI, přerušení, autorizace prostředků, přenos SATA,
+instalační médium a boot z nainstalovaného disku čekají na samostatné
+provozní ověření.
+
+[Runcom CI #50](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52755538645)
+se zastavilo před spuštěním hostovaného systému při sestavení ACPICA
+s posílenými kontrolami GCC. Šestibajtové OEM ID a osmibajtové OEM Table ID
+jsou pevně široká bajtová pole, nikoli řetězce C. Normalizace kopíruje
+nejvýše šířku pole a kratší vstup doplní nulami; zachovává porovnání,
+signaturu i validaci tabulek. Hostitelská kontrola objektů výslovně
+zapíná fortifikaci, nativní zkouška ověřuje 18 běžných kombinací
+identifikátorů a délek polí bez přístupu k firmwaru. Žádné varování,
+validace ani oprávnění služby nejsou oslabeny.
+
+### Běžné úložné požadavky AHCI
+
+Stávající ovladač AHCI využívá dostupnou kapacitu fyzických deskriptorů
+stávajícího autorizovaného mapovacího volání a rezervuje prostor pro obě
+sektorové výplně. Před předáním příkazu ověří úplný počet bajtů, původní
+zarovnání a původní 32bitový DMA rozsah. Běžný souvislý i fragmentovaný
+buffer přijme pouze při úplném mapování. Neexistující nebo mimo disk ležící
+oddíl odmítne před změnou počtu otevření a vláken. Poslední close vrací
+skutečnou chybu podporované operace FLUSH, zachovává kontrolu ukončení a
+předchozí sémantiku zařízení bez této schopnosti. Autorizace PCI/VM,
+aktivace zařízení ani vlastnictví se nemění. Nativní objekty a inertní
+hostitelské zkoušky ověřují zdroj pro oba IPC profily, nikoli skutečné SATA I/O.
+
+### Samostatná kvalifikace SATA a flush
+
+Testovací zdroj `releasetools/amd64_ahci_data_probe.c` má oddělený režim
+hostitele a MINIXu. Host vytvoří nový výhradní 16MiB běžný soubor
+s jedinečným 32znakovým hexadecimálním identifikátorem běhu a po ukončení
+hostovaného systému ověří každý bajt. Nativní sonda před zápisem požaduje
+uzel celého blokového zařízení, přesnou velikost a nulový začátek oddílu
+a zkontroluje celý obsah testovacího disku. Zapíše dva sektory, použije
+existující `DIOCFLUSH`, znovu přečte celý obsah a ověří uzavření.
+Úspěch vyžaduje skutečný výsledek hostovaného systému i kontrolu hostitele;
+samotné sestavení ani test běžného souboru nejsou důkazem provozu AHCI.
+
+Volitelná sonda `X86_AHCI_DATA_PROBE=yes` je slinkována vedle nativních
+startovacích nástrojů, ale záměrně není v běžném RAM rootu. Spuštění
+vyžaduje bezpečné zprovoznění stávající infrastruktury PCI/ACPI/AHCI a
+životního cyklu VM, DMA a přerušení v izolovaném virtuálním stroji.
+Poté se ověřuje skutečný root na SATA a instalace včetně restartu.
+Pojistka sestavení release i existující oprávnění zůstávají zachovány.
+
+### Přidělování a uvolňování prostředků úložiště
+
+AMD64 před spuštěním úložných služeb výslovně odmítá historické plošné
+oprávnění ACPI k fyzické paměti. Jde o konzervativní stav kvalifikace,
+nikoli o již dokončenou náhradu správou prostředků firmwaru. Chování i386
+zůstává beze změny. Pro spuštění je stále nutný ověřený inventář tabulek
+a přidělených prostředků a nezávislé vynucení vlastnictví.
+
+AHCI po rezervaci nezávisle ověřuje nakonfigurovanou třídu PCI SATA/AHCI
+a zarovnání BAR. Kontroluje také zarovnání DMA i v release buildu při
+zachování dosavadního 32bitového adresního rozsahu. Registrace IRQ může sama odmaskovat linku; registrace i povolení proto
+následují až po resetu, ověřeném zamaskování přerušení řadiče a přípravě
+a aktivaci prostředků portů. Při ukončení musí být odregistrování IRQ
+potvrzeno před uvolněním paměti a odmapováním registrů. Pokud potvrzeno
+není, paměť zůstane zachována. Tyto kontroly stávajících rozhraní nejsou
+důkazem nezávislé izolace DMA ani skutečného spuštění ovladače.

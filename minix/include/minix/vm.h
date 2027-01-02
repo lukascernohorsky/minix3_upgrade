@@ -77,6 +77,8 @@ int vm_set_cacheblock(void *block, dev_t dev, off_t dev_offset,
         int setflags);
 void *vm_map_cacheblock(dev_t dev, off_t dev_offset,
         ino_t ino, off_t ino_offset, u32_t *flags, int blocksize);
+int vm_map_cacheblock_status(dev_t dev, off_t dev_offset,
+        ino_t ino, off_t ino_offset, u32_t *flags, int blocksize, void **result);
 int vm_forget_cacheblock(dev_t dev, off_t dev_offset, int blocksize);
 int vm_clear_cache(dev_t dev);
 
