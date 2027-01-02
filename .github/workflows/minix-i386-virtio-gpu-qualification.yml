@@ -69,7 +69,7 @@ jobs:
           test "$(wc -l < gpu-sha256)" -eq 1
           gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
           sha256sum --strict -c gpu-sha256
-      - name: Verify exact guest pixels and QEMU scanout twice
+      - name: Verify cross-row guest pixels and QEMU scanout twice
         shell: bash
         run: |
           set -euo pipefail
@@ -90,7 +90,7 @@ jobs:
           if (result.get("login") is not True or
               result.get("virtio_gpu_resolution") != expected or
               captures != [{"attempt": 1, "size": expected}, {"attempt": 2, "size": expected}] or
-              result.get("virtio_gpu") != "two private VirtIO GPU pixel transfers, exact guest and scanout readback, clean restart"):
+              result.get("virtio_gpu") != "two private VirtIO GPU cross-row pixel transfers, exact guest and scanout readback, clean restart"):
               raise SystemExit("Missing completed guest GPU qualification")
           PY
           (cd "$fixture" && sha256sum --strict -c gpu-sha256)

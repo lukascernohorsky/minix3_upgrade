@@ -1370,3 +1370,12 @@ The seven host tests passed, including all four generated shell exchanges
 through a real local PTY and a sequential private socketpair. The same
 exact CI161 image and both transport lanes are retained; actual four-round
 trip QEMU results are pending.
+
+Console CI #4 (53220113294; legacy 164808450058, modern 164808450350)
+qualified four private exchanges, two per service start, with all 18
+console commands completed in each guest and the raw source unchanged.
+The next GPU qualification transfers 2048 alternating red/blue or
+green/yellow pixels using two 4096-byte writes and reads, crosses the
+scanline at both supported resolutions and requires exact guest and full
+scanout comparison. Six host tests passed; the new isolated FullHD guest
+run remains pending.

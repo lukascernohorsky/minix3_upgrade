@@ -1118,3 +1118,11 @@ hostitelských testů prošlo, včetně čtyř skutečných výměn generovaným
 shell příkazy přes lokální PTY a postupné výměny přes soukromý socketpair.
 Zůstává přesný obraz CI161 a oba PCI transporty. Čtyřnásobný průchod
 v QEMU dosud není ověřen.
+
+Console CI #4 (53220113294) ověřilo oba transporty, čtyři soukromé
+výměny, dvě na každý start služby, všech 18 příkazů a nezměněný
+zdrojový obraz. GPU kvalifikace nově přenáší 2048 střídajících se
+pixelů červená/modrá nebo zelená/žlutá ve dvou blocích po 4096 bajtech.
+Přechází přes hranici řádku při obou rozlišeních a vyžaduje přesnou
+shodu guestu i celého obrazu. Šest hostitelských testů prošlo; nový
+izolovaný FullHD běh v QEMU zatím čeká.
