@@ -198,3 +198,49 @@ and staged bmake/pkgconf/Tcl path passed these tests on the host. Native
 qualification remains pending, as do the threaded/shared profile, Tk, full
 package registration, and C17 gate. The serial formatter remains bounded;
 the host plan covers 72 full checks, at most 210 bytes including receipts.
+
+Targeted [CI #8](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53269128231),
+job `164965406241`, source `305834f458648f9b5b4dee47c25b0e01cc1bc19a`,
+confirmed the actual native Tcl 8.6.18 staged core. Configure and build,
+core installation, selected static/unthreaded profile, staged pkgconf
+metadata, actual independent interpreter, SDK source/flags/build/run all
+passed (`MINIX_TCL_CORE_STAGED_PREFIX_OK`). The bmake and pkgconf native
+checks also repeated successfully, with medium unmount and final guest
+liveness. Native Tcl configure found `zlib.h` and `deflateSetHeader` in
+`-lz`. The overall installed-prerequisite gate still correctly failed;
+this was not Tk, full pkgsrc or C17 qualification.
+
+The next independent core prerequisite uses curl 8.24.0 from the locked
+`www/curl` recipe tree `40065ba7a1db15c9327b5f7d2fe9fadee7da8eca`.
+The host fetches the exact upstream 3,043,492-byte `.tar.xz` and verifies
+its locked SHA-512/BLAKE2s and the SHA-256 of the decompressed tar. The
+ordinary SDK test source is also checksummed. The archive is unchanged.
+Upstream curl still targets C89, so a supported core profile is tractable
+with the current native compiler. The locked OpenSSL 3.6.5 recipe, in
+contrast, requires GNU make and Perl; the legacy MINIX source tree still
+contains the older OpenSSL 1.0.1p headers. An additional read-only executable
+inventory records the actual guest OpenSSL version and Perl/GNU make
+availability without confusing it with the original installed gate.
+
+This candidate explicitly configures static curl **without TLS**, with
+real system zlib, no threaded resolver and no optional external protocol
+libraries. It uses the actual staged bmake and pkgconf, preserves the
+scratch-space and private-prefix checks, and builds/installs the upstream
+SDK and CLI. Metadata/version checks are separate from TLS or pkgsrc
+qualification. The actual CLI copies a binary fixture through a `file://`
+URL (only the file protocol permitted, no user curlrc), and compares exact
+bytes. A separate C consumer links the exact installed static archive using
+the upstream `curl-config` flags and checks the version, zlib and absence
+of SSL. Its URL API and one easy handle perform full/range/full transfers
+of the exact binary fixture, restricted to file URLs. No guest network
+request is issued. This is deliberately not a functional HTTPS/OpenSSL 3
+or complete libai prerequisite claim.
+
+The exact host bmake/pkgconf/curl build and staged local CLI/C SDK tests
+passed, also for a file path containing spaces. The staged pkgconf version
+query works, but an isolated host search without `zlib.pc` could not resolve
+the full static dependency closure. The native check records that closure
+separately after the core receipt, without inventing a dependency metadata
+file. Native curl remains pending; original installed C17, SSL, Tk, and
+package prerequisites remain mandatory. The host serial regression now
+covers 99 full commands, still no longer than 210 bytes including receipts.

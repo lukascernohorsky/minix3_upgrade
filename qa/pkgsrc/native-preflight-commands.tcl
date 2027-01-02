@@ -131,6 +131,55 @@ proc native_checks {media} {
         if {$ready} {set ready [check tcl-sdk-build {cc -I"$prefix/include" tcl-core-sdk.c "$prefix/lib/$TCL_LIB_FILE" "$@" -o tcl-core-sdk}]}
         if {$ready} {set ready [check tcl-sdk-run {./tcl-core-sdk "$prefix/lib/tcl8.6"}]}
         if {$ready} {native_receipt "MINIX_TCL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or Tk)"}
+        # Inventory real TLS-toolchain executables without asserting that
+        # OpenSSL 3, Perl or GNU make are present or changing their setup.
+        check tls-tool-inventory {for tool in openssl perl gmake; do command -v "$tool" || echo "$tool absent"; done}
+        check base-openssl-inventory {if command -v openssl >/dev/null 2>&1; then openssl version; else echo 'openssl CLI absent'; fi}
+        # Independent curl core build. OpenSSL 3 is not yet a qualified
+        # dependency; select the supported no-TLS profile explicitly. The
+        # tests only use the private local file fixture, never the network.
+        if {$ready} {set ready [check curl-source-id {grep -qx 'curl_version=8.24.0' "$qa/media/CURL.txt"}]}
+        if {$ready} {set ready [check curl-recipe-id {grep -qx 'curl_recipe=40065ba7a1db15c9327b5f7d2fe9fadee7da8eca' "$qa/media/CURL.txt"}]}
+        if {$ready} {set ready [check curl-workdir {curlqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" curl) && test -d "$curlqa"}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check curl-unpack {cd "$curlqa" && tar xf "$qa/media/curl.tar" && mkdir build && cd build}]
+        }
+        if {$ready} {set ready [check curl-configure-core {set -- --prefix="$prefix" --disable-shared --enable-static --without-ssl}]}
+        if {$ready} {set ready [check curl-configure-resolver {set -- "$@" --disable-threaded-resolver --disable-ares --with-zlib=/usr}]}
+        if {$ready} {set ready [check curl-configure-compression {set -- "$@" --without-brotli --without-zstd --without-libpsl --without-libidn2}]}
+        if {$ready} {set ready [check curl-configure-http {set -- "$@" --without-nghttp2 --without-nghttp3 --without-ngtcp2}]}
+        if {$ready} {set ready [check curl-configure-optional {set -- "$@" --without-libssh --without-libssh2 --without-gssapi --without-libgsasl}]}
+        if {$ready} {set ready [check curl-configure-docs {set -- "$@" --disable-ldap --disable-ldaps --without-libuv --disable-manual --disable-docs}]}
+        if {$ready} {
+            set timeout 900
+            set ready [check curl-configure {CC=cc MAKE="$prefix/bin/bmake" PKG_CONFIG="$prefix/bin/pkg-config" sh ../curl-8.24.0/configure "$@"}]
+        }
+        if {$ready} {
+            set timeout 3600
+            set ready [check curl-native-build {"$prefix/bin/bmake"}]
+        }
+        if {$ready} {
+            set timeout 600
+            set ready [check curl-stage {"$prefix/bin/bmake" install}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check curl-stage-version {cd "$qa/consumer" && test "$("$prefix/bin/curl-config" --version)" = 'libcurl 8.24.0'}]}
+        if {$ready} {set ready [check curl-stage-pc-file {grep -qx 'Version: 8.24.0' "$prefix/lib/pkgconfig/libcurl.pc"}]}
+        if {$ready} {set ready [check curl-cli-fixture {printf 'MINIX\000\200\377\n' > curl-smoke.bin}]}
+        if {$ready} {set ready [check curl-cli-run {"$prefix/bin/curl" -q --proto '=file' --proto-redir '=file' -sS -o curl-cli.bin "file://$qa/consumer/curl-smoke.bin"}]}
+        if {$ready} {set ready [check curl-cli-compare {cmp curl-smoke.bin curl-cli.bin}]}
+        if {$ready} {set ready [check curl-sdk-source {cp "$qa/media/curl-core-sdk.c" curl-core-sdk.c}]}
+        if {$ready} {set ready [check curl-sdk-flags {curl_libs=$("$prefix/bin/curl-config" --static-libs) && test -n "$curl_libs"}]}
+        if {$ready} {set ready [check curl-sdk-args {set -- $curl_libs; test "$1" = "$prefix/lib/libcurl.a"}]}
+        if {$ready} {set ready [check curl-sdk-build {cc -DCURL_STATICLIB -I"$prefix/include" curl-core-sdk.c "$@" -o curl-core-sdk}]}
+        if {$ready} {set ready [check curl-sdk-run {./curl-core-sdk "$qa/consumer/curl-smoke.bin"}]}
+        if {$ready} {native_receipt "MINIX_CURL_CORE_STAGED_PREFIX_OK (not TLS or installed pkgsrc)"}
+        # A missing zlib.pc can still prevent pkgconf from following the
+        # upstream dependency metadata even when the real SDK works. Record
+        # this separate check, never invent a pkg-config dependency file.
+        if {$ready} {check curl-stage-pkgconf {test "$("$prefix/bin/pkg-config" --modversion libcurl)" = 8.24.0}}
+        if {$ready} {check curl-stage-pkgconf-closure {"$prefix/bin/pkg-config" --static --libs libcurl && "$prefix/bin/pkg-config" --exists 'libcurl >= 7.62'}}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}

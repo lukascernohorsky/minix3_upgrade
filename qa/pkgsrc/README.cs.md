@@ -166,3 +166,46 @@ Na hostiteli prošly přesné upstream zdroje, bmake, pkgconf i celý tento
 Tcl test. Nativní ověření, vláknový a sdílený profil, Tk, registrace balíčků
 i C17 zatím čekají. Hostitelská regrese sériového plánu zahrnuje 72 úplných
 kontrol, nejvýše 210 bajtů včetně potvrzení.
+
+Cílená [CI #8](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53269128231),
+úloha `164965406241`, commit `305834f458648f9b5b4dee47c25b0e01cc1bc19a`,
+potvrdila skutečný nativní dočasný prefix jádra Tcl 8.6.18. Konfigurace,
+sestavení, instalace jádra, statický bezvláknový profil, metadata dočasného
+pkgconf, nezávislý interpret i zdroj/příznaky/překlad/spuštění C SDK prošly
+(`MINIX_TCL_CORE_STAGED_PREFIX_OK`). Opakovaně prošly i bmake a pkgconf,
+odpojení média a závěrečná kontrola systému. Configure Tcl našlo `zlib.h`
+a `deflateSetHeader` v `-lz`. Celá kontrola instalovaných předpokladů
+správně stále neprošla: nešlo o Tk, plné pkgsrc ani C17.
+
+Dalším nezávislým jádrem je curl 8.24.0 z připnutého stromu receptu
+`www/curl` (`40065ba7a1db15c9327b5f7d2fe9fadee7da8eca`). Hostitel stáhne
+přesný upstream `.tar.xz` o 3 043 492 bajtech; ověří zamčený SHA-512,
+BLAKE2s a SHA-256 rozbaleného taru. Kontrolní součet má i běžná zkouška C
+SDK. Archiv zůstává beze změny. Upstream curl stále cílí na C89, takže
+podporovaný základní profil je dosažitelný se stávajícím překladačem.
+Připnutý recept OpenSSL 3.6.5 naopak vyžaduje GNU make a Perl a historický
+strom MINIX stále obsahuje hlavičky OpenSSL 1.0.1p. Pouze čtecí inventura
+zaznamená skutečnou verzi OpenSSL v guestu a dostupnost Perlu/GNU make,
+aniž by ji vydávala za splnění původních povinných předpokladů.
+
+Kandidát explicitně sestaví statický curl **bez TLS**, se skutečnou
+systémovou zlib, bez vláknového resolveru a volitelných externích knihoven
+protokolů. Použije nativní dočasný bmake a pkgconf, zachová kontroly volného
+místa a izolovaný prefix; nainstaluje upstream SDK a CLI. Metadata a verze
+neprokazují TLS ani pkgsrc. Skutečné CLI přenese binární zkušební soubor
+přes `file://` (povolen pouze souborový protokol, bez uživatelského curlrc)
+a porovná přesné bajty. Oddělený C program se slinkuje s přesnou
+instalovanou statickou knihovnou a příznaky `curl-config`; ověří verzi,
+zlib a nepřítomnost SSL. URL API a jeden easy handle přenesou celý soubor,
+část a opět celý soubor s kontrolou přesných bajtů a pouze souborovým URL.
+Žádný síťový požadavek z guestu se neprovádí. Není to HTTPS/OpenSSL 3 ani
+kompletní předpoklad libai.
+
+Na hostiteli prošlo přesné sestavení bmake/pkgconf/curl i instalovaný
+lokální CLI/C SDK test, také pro soubor s mezerami v cestě. Dotaz na verzi
+pomocí dočasného pkgconf funguje; izolovaný hostitelský test bez `zlib.pc`
+ale nemohl vyřešit úplnou statickou závislost. Nativní kontrola ji
+zaznamená odděleně po potvrzení jádra, bez vymyšleného souboru metadat.
+Nativní curl zatím čeká; původní povinné předpoklady C17, SSL, Tk a balíčků
+zůstávají. Hostitelská regrese sériového plánu zahrnuje 99 úplných příkazů,
+nejvýše 210 bajtů včetně potvrzení.
