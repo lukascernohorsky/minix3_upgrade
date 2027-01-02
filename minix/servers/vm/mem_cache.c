@@ -165,10 +165,12 @@ do_mapcache(message *msg)
 	if (caller->vm_pt.state == PT64_VM_SEALED) {
 		/* Do not allocate an unreachable common mmap-region in a
 		 * sealed root. Only ordinary root MFS's bounded cache arena
-		 * can reuse a frame which VM's cache alone references. */
+		 * can reuse a frame which VM's cache alone references. Keep
+		 * the arena limit in widened page units: the wire page count
+		 * is currently eight bits in both IPC profiles. */
 		if (caller != &vmproc[MFS_PROC_NR] ||
 		    msg->m_source != MFS_PROC_NR ||
-		    !msg->m_vmmcp.pages || msg->m_vmmcp.pages > 1024 ||
+		    !msg->m_vmmcp.pages || bytes/VM_PAGE_SIZE > 1024 ||
 		    bytes/VM_PAGE_SIZE != msg->m_vmmcp.pages)
 			return ENOTSUP;
 		native_mfs = 1;

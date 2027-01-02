@@ -413,3 +413,22 @@ Omezené mapování uzavřeného nativního kořene stále odmítá výměnu
 přítomného listu i uživatelský alias cache; autorizované vlastnictví
 více listů a přesná obnovitelná transakce kernelového kopírování
 zůstávají podmínkami otevření bran nativního mmap.
+
+## Meze IPC požadavku cache a kvalifikace pomocí Clang
+
+Kandidátní cross-toolchain [#30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53223760341)
+na df9d1574 selhal ve skutečném překladu Clang: `mem_cache.c` za
+`-Werror` porovnával osmibitové IPC pole stránek s hodnotou 1024.
+Server nyní ověřuje stejný 1024stránkový limit v rozšířeném typu,
+beze změny kontrol endpointu a vlastnictví cache. Společný libsys
+encoder map/set/forget odmítne nekladné, nezarovnané a více než
+255stránkové velikosti před uložením do osmibitového pole. Uspořádání
+IPC ani limit jádra se nemění; dříve se 257 stránek mohlo tiše
+změnit na jednostránkový požadavek. Host fixture se skutečnou deklarací
+IPC a encoderem ověří každý platný počet stránek (1–255) pro všechny
+tři příkazy a 30 chybných požadavků bez IPC; běžně i s UBSan.
+Obě skutečné jednotky se přeložily do ELF32 IPC56 a ELF64 IPC56/120
+s `-Wtype-limits -Werror` v hostitelském GCC modelu. Ještě je nutná
+následná skutečná kvalifikace cross-toolchainu Clang.
+Kandidátní workflow nově sleduje i tyto dvě přesné cesty, aby opravený
+cache ABI znovu ověřil skutečný cross překladač.

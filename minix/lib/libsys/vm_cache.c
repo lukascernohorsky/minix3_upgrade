@@ -3,6 +3,8 @@
 
 #include <string.h>
 #include <assert.h>
+#include <errno.h>
+#include <stdint.h>
 
 #include <sys/mman.h>
 
@@ -16,9 +18,12 @@ static int vm_cachecall(message *m, int call, void *addr, dev_t dev,
 	off_t dev_offset, ino_t ino, off_t ino_offset, u32_t *flags,
 	int blocksize, int setflags)
 {
-    if(blocksize % PAGE_SIZE)
-    	panic("blocksize %d should be a multiple of pagesize %d\n",
-		blocksize, PAGE_SIZE);
+    /* The cache request ABI has an eight-bit count in all IPC profiles.
+     * Validate before narrowing: 256 pages used to wrap to zero and 257
+     * pages could silently map or forget only one page. */
+    if (blocksize <= 0 || blocksize % PAGE_SIZE ||
+        blocksize / PAGE_SIZE > UINT8_MAX)
+        return EINVAL;
 
     if(ino_offset % PAGE_SIZE)
     	panic("inode offset %lld should be a multiple of pagesize %d\n",

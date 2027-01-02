@@ -24,6 +24,8 @@ on:
       - 'minix/kernel/arch/x86_64/include/native_pm_runctl.h'
       - 'minix/servers/vfs/exec.c'
       - 'minix/servers/vm/arch/x86_64/pagetable.c'
+      - 'minix/servers/vm/mem_cache.c'
+      - 'minix/lib/libsys/vm_cache.c'
       - 'releasetools/test_native_host_compat.sh'
       - 'releasetools/test_x86_native_mthread_archive.sh'
       - 'releasetools/test_x86_native_staged_sdk.sh'

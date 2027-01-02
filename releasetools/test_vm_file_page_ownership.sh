@@ -227,3 +227,82 @@ for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
     ${CC:-cc} -std=c17 -Wall -Wextra -Werror -Wno-unused-parameter -O2 $flags "$work/test.c" -o "$work/test"
     "$work/test"
 done
+
+# Exercise the real client encoder and all three public block operations.
+# The production declaration is used for the wire fields, with a stub
+# transport solely to observe whether a request would have been sent.
+cat > "$work/wire.c" <<'C'
+#include <assert.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+typedef uint32_t u32_t;
+typedef uint8_t u8_t;
+#define PAGE_SIZE 4096
+#define VM_PROC_NR 8
+#define VM_MAPCACHEPAGE 1
+#define VM_SETCACHEPAGE 2
+#define VM_FORGETCACHEPAGE 3
+#define VM_CLEARCACHE 4
+#define VMC_NO_INODE 0
+#define NO_DEV 0
+#define OK 0
+#define MAP_FAILED ((void *)-1)
+#define panic(...) abort()
+#define _ASSERT_MSG_SIZE(x)
+C
+awk '/^typedef struct \{/{hold=$0 ORS;active=1;next} active{hold=hold $0 ORS} /^} mess_vmmcp;/{printf "%s",hold;found=1;exit} /^} /{active=0} END{if(!found)exit 1}' "$root/minix/include/minix/ipc.h" >> "$work/wire.c"
+cat >> "$work/wire.c" <<'C'
+typedef struct {mess_vmmcp m_vmmcp;struct {void *addr;} m_vmmcp_reply;} message;
+static unsigned calls,expected_pages;
+static int expected_call;
+static int _taskcall(int dst,int call,message *m)
+{
+    assert(dst==VM_PROC_NR && call==expected_call);
+    assert(m->m_vmmcp.pages==expected_pages);
+    assert(m->m_vmmcp.dev==2 && m->m_vmmcp.dev_offset==PAGE_SIZE);
+    if(call!=VM_FORGETCACHEPAGE) {
+        assert(m->m_vmmcp.ino==3 && m->m_vmmcp.ino_offset==2*PAGE_SIZE);
+        assert(m->m_vmmcp.flags_ptr!=NULL);
+    }
+    ++calls;
+    m->m_vmmcp_reply.addr=(void *)(uintptr_t)0x40000000;
+    return OK;
+}
+C
+awk '/^static int vm_cachecall\(/{p=1;n++} /^int$/{p=0} p{print} END{if(n!=1)exit 1}' "$root/minix/lib/libsys/vm_cache.c" >> "$work/wire.c"
+cat >> "$work/wire.c" <<'C'
+int main(void)
+{
+    u32_t flags=0;
+    int bad[]={INT_MIN,-PAGE_SIZE,0,1,PAGE_SIZE-1,PAGE_SIZE+1,
+        256*PAGE_SIZE,257*PAGE_SIZE,1024*PAGE_SIZE,INT_MAX};
+    for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++) {
+        assert(vm_map_cacheblock(2,PAGE_SIZE,3,2*PAGE_SIZE,&flags,bad[i])==MAP_FAILED);
+        assert(vm_set_cacheblock((void *)1,2,PAGE_SIZE,3,2*PAGE_SIZE,&flags,bad[i],0)==EINVAL);
+        assert(vm_forget_cacheblock(2,PAGE_SIZE,bad[i])==EINVAL);
+        assert(calls==0);
+    }
+    for(unsigned pages=1;pages<=255;pages++) {
+        expected_pages=pages;
+        int bytes=pages*PAGE_SIZE;
+        expected_call=VM_MAPCACHEPAGE;
+        assert(vm_map_cacheblock(2,PAGE_SIZE,3,2*PAGE_SIZE,&flags,bytes)==(void *)(uintptr_t)0x40000000);
+        expected_call=VM_SETCACHEPAGE;
+        assert(vm_set_cacheblock((void *)1,2,PAGE_SIZE,3,2*PAGE_SIZE,&flags,bytes,0)==OK);
+        expected_call=VM_FORGETCACHEPAGE;
+        assert(vm_forget_cacheblock(2,PAGE_SIZE,bytes)==OK);
+    }
+    assert(calls==3*255);
+    puts("PASS: actual cache IPC encoder preserves all 255 valid page counts and rejects 30 invalid requests without IPC");
+    return 0;
+}
+C
+for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
+    ${CC:-cc} -std=c17 -Wall -Wextra -Werror -O2 $flags "$work/wire.c" -o "$work/wire"
+    "$work/wire"
+done

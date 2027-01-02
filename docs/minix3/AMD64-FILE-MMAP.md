@@ -426,3 +426,22 @@ implied by these host tests. The native kernel's restricted sealed-root
 mapping still refuses a present leaf replacement and user cache alias;
 its authorized multi-leaf ownership and exact resumable kernel-copy
 transaction are prerequisites for opening the native mmap gates.
+
+## Cache request wire bounds and Clang qualification
+
+Candidate cross-toolchain [#30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53223760341)
+on df9d1574 failed in the real Clang build: `mem_cache.c` compared its
+8-bit IPC page field to 1024 under `-Werror`. The server now checks the
+same 1024-page arena cap in widened page units without changing
+endpoint or cache ownership checks. The shared libsys map/set/forget
+encoder now rejects nonpositive, unaligned and over-255-page sizes
+before assigning the 8-bit wire field. No IPC layout or kernel cap
+changes; formerly 257 pages could silently become a one-page request.
+The host fixture uses the actual IPC structure declaration and encoder
+and observes every valid page count (1–255) for all three commands and
+30 malformed requests with no IPC, normally and under UBSan. Both
+actual changed units compile for ELF32 IPC56 and ELF64 IPC56/120 with
+`-Wtype-limits -Werror` under the host GCC model. A subsequent actual
+Clang cross-toolchain qualification is still required.
+The candidate workflow now also watches these two exact source paths,
+so the repaired cache ABI is requalified by its actual cross compiler.
