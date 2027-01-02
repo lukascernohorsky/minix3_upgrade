@@ -998,7 +998,21 @@ C
         check_object "$work/acpi.o"
         "$target_ar" rcs "$work/libacpi.a" "$work/acpi.o"
         "$target_ranlib" "$work/libacpi.a"
-        for name in pci ahci; do
+        # devman provides the ordinary device-event filesystem consumed by
+        # devmand. Compile and link its actual filesystem dependency, not a stub.
+        directory=minix/lib/libvtreefs
+        mkdir "$work/vtreefs"
+        source_list "$directory" "$work/vtreefs.sources"
+        test "$(wc -l < "$work/vtreefs.sources")" = 10
+        set --
+        while IFS= read -r file; do
+            obj="$work/vtreefs/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/$file" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/vtreefs.sources"
+        "$target_ar" rcs "$work/libvtreefs.a" "$@"
+        "$target_ranlib" "$work/libvtreefs.a"
+        for name in pci ahci devman; do
             mkdir "$work/storage-$name"
             case "$name" in
             pci)
@@ -1010,6 +1024,11 @@ C
                 directory=minix/drivers/storage/ahci
                 count=1
                 order='-nodefaultlibs -lblockdriver -lsys -ltimers -lmthread -lsys -lminc'
+                ;;
+            devman)
+                directory=minix/servers/devman
+                count=4
+                order='-nodefaultlibs -lvtreefs -lfsdriver -lsys -lsys -lminc'
                 ;;
             esac
             test "$(query "$directory" -V '${LDADD}')" = "$order"
@@ -1032,6 +1051,7 @@ C
             case "$name" in
             pci) set -- "$work/libchardriver.a" "$work/libacpi.a" "$work/libsys.a" "$work/libminc-partial.a";;
             ahci) set -- "$work/libblockdriver.a" "$work/libsys.a" "$work/libtimers.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            devman) set -- "$work/libvtreefs.a" "$work/libfsdriver.a" "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a";;
             esac
             "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
                 -z max-page-size=4096 -z common-page-size=4096 \
@@ -1070,6 +1090,25 @@ C
         "${READELF:-readelf}" -lW "$work/acpi-link/acpi.elf" > "$work/acpi-link/phdr"
         check_static_service_headers "$work/acpi-link/phdr"
         echo 'PASS: actual host-linked static ELF64 ACPI executable, 151 production units and ordered support libraries; no strong imports (not executed)'
+        # Optional separate storage artifact: no additions to either
+        # boot service plan or RAM-root startup. Do not overwrite any
+        # existing output or publish a partial set.
+        if [ -n "${X86_STORAGE_LINK_EXPORT_DIR:-}" ]; then
+            export_dir=$X86_STORAGE_LINK_EXPORT_DIR
+            test ! -e "$export_dir" && test ! -L "$export_dir" || exit 2
+            mkdir "$work/storage-export"
+            for name in pci ahci devman; do
+                cp "$work/storage-$name.elf" "$work/storage-export/$name.elf"
+            done
+            cp "$work/acpi-link/acpi.elf" "$work/storage-export/acpi.elf"
+            (cd "$work/storage-export" && sha256sum acpi.elf ahci.elf devman.elf pci.elf > SHA256SUMS)
+            # Use a new directory and verified inventory. This artifact
+            # contains native executables only, no configuration or privileges.
+            mkdir "$export_dir"
+            cp "$work/storage-export/"* "$export_dir/"
+            (cd "$export_dir" && sha256sum -c SHA256SUMS)
+            echo 'PASS: separate native storage service artifact; no service enrollment or execution'
+        fi
         ;;
     *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
     esac

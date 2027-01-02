@@ -40,6 +40,12 @@ case "${AMD64_BIOS_ARCHIVE_CHECK:-no}" in
     yes|installer) test "$auth" = yes || exit 2; archive=${AMD64_BIOS_ARCHIVE_CHECK};;
     *) exit 2;;
 esac
+sata_scratch=${AMD64_BIOS_SATA_SCRATCH:-no}
+case "$sata_scratch" in
+    no) ;;
+    yes) test "$real" = yes && test "$auth" = yes || exit 2;;
+    *) exit 2;;
+esac
 "$nbmake" -r -C "$work" -f "$loader/Makefile.bios" SRCTOP="$root" \
     CC="$cc" LD="$ld" OBJCOPY="$objcopy" CPPFLAGS="$cppflags" CFLAGS="$cflags" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
 for executable in native-bios64.elf native-bios.elf; do
@@ -85,6 +91,17 @@ if [ "$archive" != no ]; then cpu=qemu64,+rdrand; fi
 set -- -machine pc,accel=tcg -cpu "$cpu" -m 512 -smp 1 -no-reboot \
     -display none -net none -monitor none -serial "file:$work/kernel.log" \
     -kernel "$work/native-bios.elf" -initrd "$modules"
+if [ "$sata_scratch" = yes ]; then
+    # The fixture creates its own exclusive regular disk; no caller-provided
+    # path or host block device can be attached. This is a RAM-root boot with
+    # a real emulated AHCI controller, not an installed SATA or I/O test.
+    "$cc" -std=c17 -Wall -Wextra -Werror "$root/releasetools/amd64_ahci_data_probe.c" -o "$work/sata-probe"
+    scratch_nonce=0123456789abcdef0123456789abcdef
+    "$work/sata-probe" create "$work/sata-scratch.img" "$scratch_nonce"
+    set -- "$@" -device ich9-ahci,id=sataqual \
+        -drive "if=none,id=sataqualdisk,file=$work/sata-scratch.img,format=raw" \
+        -device ide-hd,drive=sataqualdisk,bus=sataqual.0
+fi
 if [ "$auth" = yes ]; then
     # Separate physical UARTs; ordinary named pipes rather than an AF_UNIX
     # listener. Raw post-password data stays out of retained logs.
@@ -175,6 +192,11 @@ else
 fi
 if grep -Eq 'NATIVE: BIOS REJECTED|NATIVE: PANIC|NATIVE: CPU EXCEPTION' "$work/kernel-text"; then exit 1; fi
 echo 'PASS: QEMU/SeaBIOS direct Multiboot native AMD64 transfer (not an installation or disk boot)'
+if [ "$sata_scratch" = yes ]; then
+    # QEMU was stopped above; verify the entire original host file.
+    "$work/sata-probe" verify-empty "$work/sata-scratch.img" "$scratch_nonce"
+    echo 'PASS: RAM-root boot with private QEMU SATA scratch attached; host image unchanged (guest AHCI activation not established)'
+fi
 if [ "$real" = no ]; then
     # A missing real service/module list must stop at the firmware
     # boundary; never transfer execution to a kernel with fake services.

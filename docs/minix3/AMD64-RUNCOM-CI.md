@@ -1841,3 +1841,49 @@ policies. Host tests use real ELF32 and ELF64 ordinary static objects,
 and reject missing or duplicate stack receipts as text only.
 No service image permissions, runtime admission or install gates are
 changed by this build qualification.
+
+### SATA stage 1: independent initial read and host attachment
+
+CI #153 at ecb6b852 passed both IPC56 and IPC120 native file mmap and
+the installer RAM-image MFS fixture. Its ordinary service startup still
+reports a completed detached release followed by ENOTSUP (-86); it
+does not show an available AHCI disk. The native scratch probe now has
+an explicit `--check-only` mode for the exact initial disposable 16 MiB
+image. It opens read-only, checks the whole-device capacity and every
+initial byte, closes successfully, and reports MINIX_AHCI_INITIAL_READ_OK.
+It never writes or flushes. Existing write/flush and persisted-read
+tests retain their distinct success markers; no one receipt substitutes
+for another. Open, device type and geometry ioctl diagnostics are
+separate. Host and guest-adapter fixtures passed normal and UBSan,
+including unchanged bytes and mandatory failure when the drive is absent
+or geometry cannot be read. They are not actual guest SATA tests.
+
+An explicit AMD64_BIOS_SATA_SCRATCH=yes BIOS RAM-root test creates a
+private regular scratch image, attaches a QEMU ICH9 AHCI controller
+and disk, and verifies all host image bytes after QEMU stops. It
+requires the existing authenticated real-kernel path. It neither accepts
+a caller-selected disk nor changes guest service authorization. Successful
+host attachment or RAM-root authentication alone does not establish
+guest AHCI activation, writes, flush or installation.
+
+The actual native IPC56 BIOS trial with this disk attached completed
+successfully (authenticated bootqa, ARCHIVEQA_FILE_MMAP_OK and
+ARCHIVEQA_INSTALL_MFS_OK). The entire disposable host disk remained
+unchanged after QEMU stopped. The same guest reported the native RS
+transaction stopping with -86 and devmand could not open /sys/events.
+The virtual hardware attachment is therefore independent of the still
+unfinished service startup. Native device-event service preparation
+builds the actual devman source and libvtreefs in addition to the prior
+PCI, AHCI and ACPI links, without adding any of them to the boot
+service plan or changing service admission.
+
+Independent host-native SDK56 and SDK120 full service-link runs both
+exited zero. They verified actual ELF64 DEVMan (four units, ten
+libvtreefs units) as well as ACPI, PCI and AHCI, no strong undefined
+imports and the existing executable segment checks. Each profile has a
+separate four-image artifact with SHA-256 manifest. The existing runcom
+produces and verifies this artifact separately from its boot service
+plan, and attaches the private SATA fixture to its existing installer
+BIOS run rather than adding another boot. The artifacts must still be
+integrated into an authorized service lifecycle before claiming guest
+storage I/O.

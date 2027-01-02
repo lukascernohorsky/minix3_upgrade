@@ -88,11 +88,14 @@ int main(int argc, char **argv)
     struct part_geom geom;
     const char *device;
     const char *nonce;
-    int rc = 1, verify_only = 0;
-    /* A fresh guest can independently verify the already-written fixture
-     * without opening the device for writing or issuing a flush. */
-    if (argc == 4 && !strcmp(argv[1], "--verify-only")) {
-        verify_only = 1;
+    int rc = 1, verify_only = 0, check_only = 0;
+    /* An initial read-only check distinguishes device readiness from actual
+     * write/flush qualification. A fresh guest may also verify persisted
+     * contents using the same read-only path. */
+    if (argc == 4) {
+        verify_only = !strcmp(argv[1], "--verify-only");
+        check_only = !strcmp(argv[1], "--check-only");
+        if (!verify_only && !check_only) return 2;
         ++argv;
         --argc;
     }
@@ -102,22 +105,34 @@ int main(int argc, char **argv)
     nonce = argv[2];
     if (strlen(device) != 9 || memcmp(device, "/dev/c0d", 8) ||
         device[8] < '0' || device[8] > '7') return 2;
-    fd = open(device, (verify_only ? O_RDONLY : O_RDWR) | O_NOFOLLOW);
+    fd = open(device, ((verify_only || check_only) ? O_RDONLY : O_RDWR) | O_NOFOLLOW);
     if (fd < 0) { perror("AHCI scratch open"); return 1; }
-    if (fstat(fd, &st) < 0 || !S_ISBLK(st.st_mode) ||
-        ioctl(fd, DIOCGETP, &geom) < 0 || geom.base != 0 ||
-        geom.size != (u64_t)DISK_BYTES) {
+    if (fstat(fd, &st) < 0) {
+        perror("AHCI scratch fstat");
+        return finish(fd, 1);
+    }
+    if (!S_ISBLK(st.st_mode)) {
+        fputs("AHCI scratch is not a block device\n", stderr);
+        return finish(fd, 1);
+    }
+    if (ioctl(fd, DIOCGETP, &geom) < 0) {
+        perror("AHCI scratch DIOCGETP");
+        return finish(fd, 1);
+    }
+    if (geom.base != 0 || geom.size != (u64_t)DISK_BYTES) {
         fputs("AHCI scratch geometry not verified\n", stderr);
         return finish(fd, 1);
     }
-    if (verify_only) {
-        if (check_contents(fd, 1, nonce)) {
-            fputs("AHCI persisted scratch bytes not verified\n", stderr);
+    if (verify_only || check_only) {
+        if (check_contents(fd, verify_only, nonce)) {
+            fputs(verify_only ? "AHCI persisted scratch bytes not verified\n" :
+                "AHCI scratch initial bytes not verified\n", stderr);
             return finish(fd, 1);
         }
         rc = finish(fd, 0);
-        if (!rc && (puts("MINIX_AHCI_PERSISTED_READ_OK") == EOF ||
-            fflush(stdout) == EOF)) rc = 1;
+        if (!rc && (puts(verify_only ? "MINIX_AHCI_PERSISTED_READ_OK" :
+            "MINIX_AHCI_INITIAL_READ_OK") == EOF || fflush(stdout) == EOF))
+            rc = 1;
         return rc;
     }
     if (check_contents(fd, 0, nonce)) {

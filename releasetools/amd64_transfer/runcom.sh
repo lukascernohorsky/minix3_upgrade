@@ -208,6 +208,7 @@ test -s "$init/ahci_data_probe.elf"
 for sym in pread pwrite ioctl; do
     grep -Eq "^$sym [TW] " "$work/ahci-probe-symbols"
 done
+grep -aFq 'MINIX_AHCI_INITIAL_READ_OK' "$init/ahci_data_probe.elf"
 grep -aFq 'MINIX_AHCI_READ_WRITE_FLUSH_OK' "$init/ahci_data_probe.elf"
 grep -aFq 'MINIX_AHCI_PERSISTED_READ_OK' "$init/ahci_data_probe.elf"
 if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; then
@@ -239,7 +240,13 @@ case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
     *) exit 2;;
 esac
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
-X86_STORAGE_LINK=yes X86_RANDOM_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
+X86_STORAGE_LINK=yes X86_STORAGE_LINK_EXPORT_DIR="$work/storage-services-$X86_IPC_PAYLOAD" \
+    X86_RANDOM_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" \
+    sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
+(cd "$work/storage-services-$X86_IPC_PAYLOAD" && sha256sum -c SHA256SUMS)
+for app in acpi ahci devman pci; do
+    test ! -e "$vm/$app.elf"
+done
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
 media_status=0
 if [ "${AMD64_DEV_MEDIA_CHECK:-no}" = yes ]; then
@@ -268,7 +275,7 @@ if [ "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes ]; then
     AMD64_BIOS_TRANSFER_KERNEL="$work/kernel/kernel" \
         AMD64_BIOS_TRANSFER_SERVICES="$X86_VM_INSTALL_EXPORT_DIR" AMD64_BIOS_TRANSFER_INIT="$init/init.elf" \
         AMD64_BIOS_TRANSFER_PASSWORD_FILE="$AMD64_TRANSFER_AUTH_SECRET_FILE" \
-        AMD64_BIOS_ARCHIVE_CHECK=installer \
+        AMD64_BIOS_ARCHIVE_CHECK=installer AMD64_BIOS_SATA_SCRATCH=yes \
         sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || installer_status=$?
 fi
 export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes

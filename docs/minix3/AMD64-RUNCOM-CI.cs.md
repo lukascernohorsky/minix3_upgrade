@@ -1819,3 +1819,48 @@ GNU_STACK. Kernel a firmware si zachovávají vlastní pravidla zavádění.
 Hostitelské testy využívají skutečné běžné statické ELF32/ELF64;
 chybějící či zdvojený doklad o zásobníku odmítají pouze v textové
 podobě. Oprávnění obrazů služeb, runtime brány ani instalaci neměníme.
+
+### SATA etapa 1: samostatné prvotní čtení a připojení hostitele
+
+CI #153 pro ecb6b852 prošlo v IPC56 i IPC120 včetně nativního mmap a
+instalačního testu MFS v RAM. Běžný start služeb však stále hlásí úplné
+uvolnění odděleného obrazu a ENOTSUP (-86); dostupnost AHCI disku
+nepotvrzuje. Nativní zkušební program má výslovný režim `--check-only`
+pro přesný jednorázový počáteční obraz 16 MiB. Otevře disk pouze ke
+čtení, ověří kapacitu celého zařízení a všechny počáteční bajty, zavře
+soubor a vydá MINIX_AHCI_INITIAL_READ_OK. Nezapisuje ani neprovádí
+flush. Stávající zkoušky zápisu/flush a čtení po restartu si zachovávají
+samostatná potvrzení; jedno nemůže nahradit druhé. Diagnostika odlišuje
+otevření, typ zařízení a ioctl geometrie. Hostitelské a adaptované
+guest testy prošly normálně i s UBSan, včetně zachování bajtů a odmítnutí
+nedostupného zařízení nebo nečitelné geometrie. Nejde o skutečný guest
+SATA test.
+
+Výslovná volba AMD64_BIOS_SATA_SCRATCH=yes pro BIOS test kořene v RAM
+vytváří soukromý běžný zkušební soubor, připojí QEMU ICH9 AHCI a po
+zastavení QEMU ověřuje všechny bajty hostitelského obrazu. Vyžaduje
+stávající ověřené přihlášení ve skutečném jádře. Nepřijímá disk zadaný
+volajícím a nemění autorizaci služeb. Úspěšné připojení hostitele a
+přihlášení z RAM samo neprokazuje aktivaci AHCI v guestu, zápis, flush
+ani instalaci.
+
+Skutečná nativní zkouška IPC56 z BIOS s připojeným diskem skončila
+úspěšně (přihlášení bootqa, ARCHIVEQA_FILE_MMAP_OK a
+ARCHIVEQA_INSTALL_MFS_OK). Celý dočasný hostitelský disk zůstal po
+zastavení QEMU nezměněný. Stejný guest hlásil ukončení nativní
+transakce RS s -86 a devmand nedokázal otevřít /sys/events.
+Připojení virtuálního hardware je tedy oddělené od dosud nedokončeného
+startu služeb. Příprava nativní služby událostí zařízení sestavuje
+skutečný devman a libvtreefs vedle předchozích linků PCI, AHCI a ACPI,
+bez přidávání těchto obrazů do bootovacího seznamu či změny přijímání
+služeb.
+
+Samostatné úplné linkové zkoušky s nativními SDK56 a SDK120 skončily
+obě s návratovým kódem nula. Ověřily skutečné ELF64 DEVMan (čtyři
+jednotky, deset jednotek libvtreefs), ACPI, PCI a AHCI bez nevyřešených
+silných symbolů a se stávající kontrolou segmentů. Každý profil má
+samostatný čtyřobrazový artefakt s manifestem SHA-256. Stávající runcom
+vytváří a ověřuje artefakt odděleně od seznamu bootovacích služeb a
+připojuje privátní SATA obraz k již existujícímu instalačnímu BIOS
+testu, místo přidání dalšího startu. Pro skutečné I/O v guestu je
+nutné dokončit autorizovaný životní cyklus služeb.

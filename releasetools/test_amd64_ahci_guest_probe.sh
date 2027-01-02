@@ -43,6 +43,7 @@ static int fixture_open(const char *path, int flags, ...)
         errno = EINVAL;
         return -1;
     }
+    if (getenv("NO_DEVICE")) { errno = ENXIO; return -1; }
     return open(getenv("FIXTURE_IMAGE"), flags);
 }
 static int fixture_stat(int fd, struct stat *st)
@@ -64,6 +65,7 @@ static int fixture_ioctl(int fd, unsigned long req, ...)
         struct part_geom *g;
         struct stat st;
         ++geometry;
+        if (getenv("FAIL_GEOMETRY")) { errno = EIO; return -1; }
         va_start(ap, req);
         g = va_arg(ap, struct part_geom *);
         va_end(ap);
@@ -94,7 +96,8 @@ static int fixture_ioctl(int fd, unsigned long req, ...)
 int main(int argc, char **argv)
 {
     int rc;
-    read_only = argc == 4 && !strcmp(argv[1], "--verify-only");
+    read_only = argc == 4 && (!strcmp(argv[1], "--verify-only") ||
+        !strcmp(argv[1], "--check-only"));
     rc = actual_probe(argc, argv);
     if (!rc && (opened != 1 || geometry != 1 ||
         writes != (read_only ? 0 : 2) ||
@@ -116,7 +119,7 @@ reject() {
     rc=0
     guest "$@" > "$work/log" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] ||
-        grep -Eq '^MINIX_AHCI_(PERSISTED_READ|READ_WRITE_FLUSH)_OK$' "$work/log"; then
+        grep -Eq '^MINIX_AHCI_(INITIAL_READ|PERSISTED_READ|READ_WRITE_FLUSH)_OK$' "$work/log"; then
         echo "Unexpected guest probe success: $*" >&2
         exit 1
     fi
@@ -124,6 +127,16 @@ reject() {
 fresh
 reject --verify-only
 host verify-empty
+cp "$FIXTURE_IMAGE" "$work/empty.img"
+NO_DEVICE=1 reject --check-only
+grep -Fq 'AHCI scratch open:' "$work/log"
+FAIL_GEOMETRY=1 reject --check-only
+grep -Fq 'AHCI scratch DIOCGETP:' "$work/log"
+BAD_GEOMETRY=1 reject --check-only
+grep -Fq 'AHCI scratch geometry not verified' "$work/log"
+guest --check-only > "$work/log"
+grep -Fxq MINIX_AHCI_INITIAL_READ_OK "$work/log"
+cmp "$FIXTURE_IMAGE" "$work/empty.img"
 BAD_GEOMETRY=1 reject
 host verify-empty
 guest > "$work/log"
@@ -133,11 +146,13 @@ cp "$FIXTURE_IMAGE" "$work/before.img"
 guest --verify-only > "$work/log"
 grep -Fxq MINIX_AHCI_PERSISTED_READ_OK "$work/log"
 cmp "$FIXTURE_IMAGE" "$work/before.img"
+reject --check-only
+cmp "$FIXTURE_IMAGE" "$work/before.img"
 BAD_GEOMETRY=1 reject --verify-only
 rc=0
 "$work/guest" --verify-only /dev/c0d0 fedcba9876543210fedcba9876543210 > "$work/log" 2>&1 || rc=$?
 test "$rc" -eq 1
-if grep -Eq '^MINIX_AHCI_(PERSISTED_READ|READ_WRITE_FLUSH)_OK$' "$work/log"; then exit 1; fi
+if grep -Eq '^MINIX_AHCI_(INITIAL_READ|PERSISTED_READ|READ_WRITE_FLUSH)_OK$' "$work/log"; then exit 1; fi
 reject
 cmp "$FIXTURE_IMAGE" "$work/before.img"
 printf X | dd of="$FIXTURE_IMAGE" bs=1 seek=9000 conv=notrunc 2>/dev/null
