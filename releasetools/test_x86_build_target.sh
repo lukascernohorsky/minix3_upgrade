@@ -1462,6 +1462,7 @@ sh releasetools/test_amd64_vm_boot_supervisor.sh
 sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh
 sh releasetools/test_amd64_mfs_grant_direction.sh
+sh releasetools/test_amd64_native_frame_roles.sh
 sh releasetools/test_amd64_init_anon.sh
 sh releasetools/test_amd64_exec_retirement.sh
 sh releasetools/test_amd64_exec_vm_reap.sh

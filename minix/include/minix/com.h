@@ -458,6 +458,12 @@
 /* VM only: check (value 0) or acknowledge (value 1) a retired dynamic
  * endpoint and its exact previous kernel root. No memory access granted. */
 #define VMCTL_AMD64_EXIT_RECEIPT 46
+/* Native root MFS cache pin: exact existing MFS mapping, VM only.
+ * Unpin does not remove a live mapping; remap is only for a cache-only
+ * frame returned to root MFS's bounded anonymous arena. */
+#define VMCTL_AMD64_PIN_MFS_CACHE 47
+#define VMCTL_AMD64_UNPIN_MFS_CACHE 48
+#define VMCTL_AMD64_MAP_MFS_CACHE 49
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL

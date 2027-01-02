@@ -55,9 +55,9 @@ static struct priv *priv_addr(int id) {assert(id==USER_PRIV_ID);return &user_pri
 static struct proc *proc_addr(int nr) {return &procs[nr];}
 static int amd64_boot_copy_ready(struct proc *p) {return p->ready;}
 static int map_calls;
-static int root_anon_map(struct proc *p,struct service_root *slot,uint64_t va,uint64_t pa,int pages,int remove,int user)
+static int root_anon_map(struct proc *p,struct service_root *slot,uint64_t va,uint64_t pa,int pages,int remove,int user,int cache_remap)
 {
-    assert(p==proc_addr(p->p_nr)&&slot->owner==p&&va==0x1000&&pa==0x2000&&pages==1&&remove==0&&user==1);
+    assert(p==proc_addr(p->p_nr)&&slot->owner==p&&va==0x1000&&pa==0x2000&&pages==1&&remove==0&&user==1&&cache_remap==0);
     ++map_calls;
     return OK;
 }

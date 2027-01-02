@@ -33,6 +33,7 @@ struct phys_block {
 };
 
 #define PBF_INCACHE		0x01
+#define PBF_NATIVE_CACHE	0x02 /* independent native kernel cache pin */
 
 /* Cache membership owns precisely one reference, separate from the
  * mapping list. Verify the count without modifying the observation. */

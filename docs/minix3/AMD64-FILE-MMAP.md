@@ -150,3 +150,23 @@ This is not yet a live native fault-resume receipt. The file-backed mapping
 admission remains closed pending shared leaf ownership, COW and lazy
 fork/exec/unmap integration; the next CI must verify the real boot and
 existing file mapping acceptance without relaxing any gate.
+
+## Independent native MFS cache pins
+
+Native frame ownership now records an independent cache pin in addition to
+the exclusive live mapping bit. The initial VM may pin only a frame already
+mapped by the admitted root MFS in its bounded anonymous/heap region, while
+MFS is awaiting VM. The kernel checks the actual writable, non-executable
+leaf. Unmapping the MFS leaf leaves the cache pin in place, and the same
+single cache-only frame may later be remapped into MFS's anonymous arena.
+Other allocation, clearing, private root binding and retirement paths cannot
+reclaim a pinned frame. Cache eviction removes the pin before returning
+the frame to VM's allocator, and failed cache publication removes the pin
+and restores the previous memory type.
+
+The host regression exercises 64 ordinary cache lifecycles in each of
+the normal and UBSan builds. The existing grant/cache, INIT and predecessor
+retirement fixtures are adapted to the independent pin and continue to
+pass. Actual changed VM/kernel units compile as ELF32 (legacy) and ELF64
+(IPC56/120). This does not yet verify native MFS cache recycling in QEMU,
+nor enable shared user mappings, COW or file-backed mmap in sealed roots.

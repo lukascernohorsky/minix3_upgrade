@@ -32,6 +32,7 @@ typedef struct {
 #define VMUM_LEN m_mmap.len
 #define VMSF_ONCE 1
 #define PBF_INCACHE 1
+#define PBF_NATIVE_CACHE 2
 #define MAP_NONE UINT64_MAX
 typedef uint32_t u32_t;
 struct phys_block { uint64_t phys; u32_t refcount; int flags; void *firstregion; };
@@ -95,13 +96,15 @@ int main(void)
     assert(boot_mfs_nested_vm_reply(VM_MAPCACHEPAGE,ENOENT));
     assert(boot_mfs_nested_vm_reply(VM_MMAP,ENOMEM));
     assert(!boot_mfs_nested_vm_reply(VM_MAPCACHEPAGE,EPERM));
-    struct phys_block block={.phys=4096,.refcount=1,.flags=PBF_INCACHE};
+    struct phys_block block={.phys=4096,.refcount=1,.flags=PBF_INCACHE|PBF_NATIVE_CACHE};
     struct cached_page cache={.page=&block};
     assert(native_mfs_cache_reusable(&cache));
     assert(!native_mfs_cache_reusable(NULL));
     block.flags=0;
     assert(!native_mfs_cache_reusable(&cache));
     block.flags=PBF_INCACHE;
+    assert(!native_mfs_cache_reusable(&cache));
+    block.flags=PBF_INCACHE|PBF_NATIVE_CACHE;
     cache.flags=VMSF_ONCE;
     assert(!native_mfs_cache_reusable(&cache));
     cache.flags=0; block.refcount=2;

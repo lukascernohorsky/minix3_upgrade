@@ -464,6 +464,16 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_UNMAP_USER_ANON : VMCTL_AMD64_UNMAP_BOOT_ANON;
         } else if (pa!=MAP_NONE && flags==(PTF_PRESENT|PTF_USER|PTF_WRITE)) {
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_MAP_USER_ANON : VMCTL_AMD64_MAP_BOOT_ANON;
+            /* Cache recycling has a distinct kernel operation. Only an
+             * actual single-page MFS cache region referencing its pinned
+             * block may request the remap; ordinary anon cannot use it. */
+            if (vmp==&vmproc[MFS_PROC_NR] && bytes==VM_PAGE_SIZE) {
+                struct phys_region *pr=NULL;
+                struct vir_region *vr=map_lookup(vmp,va,&pr);
+                if (vr && pr && vr->def_memtype==&mem_type_cache && pr->ph &&
+                    pr->ph->phys==pa && (pr->ph->flags&PBF_NATIVE_CACHE))
+                    m.SVMCTL_PARAM=VMCTL_AMD64_MAP_MFS_CACHE;
+            }
             m.SVMCTL_PTROOT=pa;
         } else return ENOTSUP;
         return _kernel_call(SYS_VMCTL,&m);

@@ -2,6 +2,7 @@
 #include "native_boot_vm.h"
 #include "native_handoff.h"
 #include "native_root_pool.h"
+#include "native_frame_roles.h"
 #include "bootstrap_paging.h"
 #include <limits.h>
 #include <sys/exec.h>
@@ -487,6 +488,11 @@ amd64_boot_kernel_active(void)
  * A non-PCID switch flushed the VM translations before entry. The next
  * switch reloads the edited root before replying in userspace. */
 static unsigned char self_frames[LIMIT/PAGE/8];
+/* A cache-only frame must remain unavailable even after MFS unmaps it.
+ * Keep the existing exclusive mapping bits and an independent cache pin
+ * bit per physical frame. No shared user mappings are admitted yet. */
+static unsigned char cache_frames[LIMIT/PAGE/8];
+static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE};
 static struct pt64_vm_boot_page fork_copied[PT64_BOOT_BIND_PAGES];
 static size_t fork_count;
 static phys_bytes exec_frames[PT64_BOOT_BIND_PAGES];
@@ -552,7 +558,8 @@ amd64_boot_vm_self_owned_page(struct proc *p, vir_bytes va)
         leaf.prot!=(VM_PT64_USER|VM_PT64_WRITE) || !leaf.phys ||
         leaf.phys>=LIMIT || (leaf.phys&(PAGE-1))) return EFAULT;
     uint64_t n=leaf.phys/PAGE;
-    return ((self_frames[n/8]>>(n%8))&1) ? OK : EPERM;
+    return amd64_frame_mapped(&frame_roles,n) &&
+        !amd64_frame_cached(&frame_roles,n) ? OK : EPERM;
 }
 
 int
@@ -584,9 +591,11 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         struct vm_pt64_mapping old;
         int status=vm_pt64_lookup(pt,va+off,&old);
         if (remove) {
-            if (!used || status!=VM_PT64_OK || old.phys!=pa+off ||
+            if (!used || amd64_frame_cached(&frame_roles,n) ||
+                status!=VM_PT64_OK || old.phys!=pa+off ||
                 old.prot!=prot) return EFAULT;
-        } else if (used || status!=VM_PT64_MISSING) return EEXIST;
+        } else if (!amd64_frame_available(&frame_roles,n) ||
+            status!=VM_PT64_MISSING) return EEXIST;
     }
     if (remove) {
         if (vm_pt64_unmap_range(pt,va,(size_t)pages,0)!=VM_PT64_OK)
@@ -669,7 +678,7 @@ amd64_boot_vm_phys_memset(struct proc *caller, phys_bytes start, int pattern,
     if (!covered) return EPERM;
     uint64_t first=start/PAGE, last=(start+bytes-1)/PAGE;
     for (uint64_t bit=first;bit<=last;++bit) {
-        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        if (!amd64_frame_available(&frame_roles,bit)) return EBUSY;
     }
     struct vm_pt64 *pt=&configured->work->arena.pt.pt_tree;
     struct vm_pt64_mapping old;
@@ -831,7 +840,8 @@ private_root_retire_preflight(struct service_root *slot,
         phys_bytes pa=leaves[i].phys;
         uint64_t bit=pa/PAGE;
         if (!pa || pa>=LIMIT || (pa&(PAGE-1)) || pa==pub->phys ||
-            !(self_frames[bit/8]&(1u<<(bit%8)))) return EFAULT;
+            !amd64_frame_mapped(&frame_roles,bit) ||
+            amd64_frame_cached(&frame_roles,bit)) return EFAULT;
         for (size_t j=0;j<i;++j)
             if (leaves[j].phys==pa) return EFAULT;
     }
@@ -933,7 +943,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
             q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
             q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
         uint64_t bit=q->phys/PAGE;
-        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        if (!amd64_frame_available(&frame_roles,bit)) return EBUSY;
         int valid=0;
         for (int j=0;j<kinfo.mmap_size;j++) {
             const struct minix_amd64_boot_memory *m=&kinfo.memmap[j];
@@ -1085,7 +1095,7 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
             (q->prot!=AMD64_ROOT_USER && q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
              q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
         uint64_t bit=q->phys/PAGE;
-        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        if (!amd64_frame_available(&frame_roles,bit)) return EBUSY;
         for (size_t j=0;j<n;++j)
             if (q->phys==snapshot[j].phys || (j<i && q->phys==req->pages[j].phys))
                 return EEXIST;
@@ -1244,7 +1254,7 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
         for (size_t j=0;j<exec_count;++j) receipt+=exec_frames[j]==q->phys;
         if (receipt!=1) return EPERM;
         uint64_t bit=q->phys/PAGE;
-        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        if (!amd64_frame_available(&frame_roles,bit)) return EBUSY;
         for (size_t j=0;j<old_count;++j)
             if (q->phys==snapshot[j].phys) return EEXIST;
         for (size_t j=0;j<i;++j)
@@ -1417,7 +1427,7 @@ service_matches(struct proc *p)
  * intentionally separate from unqualified general process lifecycles. */
 static int
 root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
-    uint64_t pa, int pages, int remove, int user)
+    uint64_t pa, int pages, int remove, int user, int cache_remap)
 {
     static phys_bytes retired[1024];
     if (!p || !slot || p!=proc_addr(p->p_nr) || slot!=service_slot(p) ||
@@ -1439,6 +1449,8 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
     uint64_t bytes=(uint64_t)pages*PAGE;
     if (bytes>limit-va || va>=kinfo.user_end ||
         bytes>kinfo.user_end-va) return EFAULT;
+    if (cache_remap && (p!=proc_addr(MFS_PROC_NR) || user || heap || remove))
+        return EINVAL;
     if (remove) {
         if (pa) return EINVAL;
     } else {
@@ -1464,12 +1476,15 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
             if (r!=VM_PT64_OK || old.prot!=prot || !old.phys ||
                 old.phys>=LIMIT) return EFAULT;
             uint64_t n=old.phys/PAGE;
-            if (!(self_frames[n/8]&(1u<<(n%8)))) return EFAULT;
+            if (!amd64_frame_mapped(&frame_roles,n) ||
+                (amd64_frame_cached(&frame_roles,n) && p!=proc_addr(MFS_PROC_NR)))
+                return EFAULT;
             retired[i]=old.phys;
         } else {
             uint64_t n=pa/PAGE+i;
-            if (r!=VM_PT64_MISSING || (self_frames[n/8]&(1u<<(n%8))))
-                return EEXIST;
+            if (r!=VM_PT64_MISSING || (cache_remap ?
+                !amd64_frame_cache_only(&frame_roles,n) :
+                !amd64_frame_available(&frame_roles,n))) return EEXIST;
         }
     }
     if (remove) {
@@ -1507,7 +1522,49 @@ amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     int remove)
 {
     if (!p || !MINIX_AMD64_BOOT_ALLOC_SERVICE(p->p_nr)) return EINVAL;
-    return root_anon_map(p,service_slot(p),va,pa,pages,remove,0);
+    return root_anon_map(p,service_slot(p),va,pa,pages,remove,0,0);
+}
+
+/* Pin a page only from a real existing root MFS mapping. The initial
+ * VM remains the sole caller of these bookkeeping operations; a pin
+ * neither installs an alias nor grants any user access. */
+int
+amd64_boot_mfs_cache_pin(struct proc *p,uint64_t va,uint64_t pa)
+{
+    if (p!=proc_addr(MFS_PROC_NR) || p->p_endpoint!=MFS_PROC_NR ||
+        !amd64_boot_kernel_active() || get_cpulocal_var(proc_ptr)!=initial_vm ||
+        !amd64_boot_copy_ready(p) || !RTS_ISSET(p,RTS_RECEIVING) ||
+        p->p_getfrom_e!=VM_PROC_NR || !pa || pa>=LIMIT || ((va|pa)&(PAGE-1)))
+        return EPERM;
+    struct service_root *slot=service_slot(p);
+    if (!((va>=MINIX_AMD64_BOOT_ANON_BASE && va<MINIX_AMD64_BOOT_ANON_END) ||
+        (va>=slot->service_heap_limit && va<slot->service_heap_end))) return EINVAL;
+    phys_bytes actual;
+    uint64_t leaf;
+    if (vm_lookup(p,va,&actual,&leaf)!=OK || actual!=pa ||
+        !(leaf&AMD64_BOOTSTRAP_PTE_WRITE) || !(leaf&AMD64_BOOTSTRAP_PTE_NX))
+        return EFAULT;
+    return amd64_frame_pin(&frame_roles,pa/PAGE) ? OK : EBUSY;
+}
+
+/* Cache eviction may happen when MFS has no live mapping. VM must
+ * release the independent pin before returning the frame to its bitmap.
+ * The exclusive mapping bit, if still set, is not touched. */
+int
+amd64_boot_mfs_cache_unpin(struct proc *p,uint64_t pa)
+{
+    if (p!=initial_vm || !amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm || !pa || pa>=LIMIT ||
+        (pa&(PAGE-1))) return EPERM;
+    return amd64_frame_unpin(&frame_roles,pa/PAGE) ? OK : EINVAL;
+}
+
+int
+amd64_boot_mfs_cache_map(struct proc *p,uint64_t va,uint64_t pa,int pages)
+{
+    if (p!=proc_addr(MFS_PROC_NR) || p->p_endpoint!=MFS_PROC_NR) return EPERM;
+    if (pages!=1) return EINVAL;
+    return root_anon_map(p,service_slot(p),va,pa,pages,0,0,1);
 }
 
 /* Native ordinary post-exec private anonymous memory. The original boot
@@ -1527,13 +1584,13 @@ amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
             priv(p)!=priv_addr(USER_PRIV_ID) ||
             (priv(p)->s_flags&SYS_PROC) || priv(p)->s_sig_mgr!=PM_PROC_NR)
             return EPERM;
-        return root_anon_map(p,service_slot(p),va,pa,pages,remove,1);
+        return root_anon_map(p,service_slot(p),va,pa,pages,remove,1,0);
     }
     if (p->p_nr<NR_BOOT_MODULES) return EINVAL;
     struct service_root *slot=service_slot(p);
     if (slot->owner!=p || slot->endpoint!=p->p_endpoint ||
         !slot->exec_image || !amd64_boot_copy_ready(p)) return EINVAL;
-    return root_anon_map(p,slot,va,pa,pages,remove,1);
+    return root_anon_map(p,slot,va,pa,pages,remove,1,0);
 }
 
 /* Root identity is pinned by admission; the presence of a CR3 value alone

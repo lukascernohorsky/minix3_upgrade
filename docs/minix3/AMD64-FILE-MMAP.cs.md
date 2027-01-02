@@ -134,3 +134,23 @@ skutečný dispatcher. Nejde zatím o ověřený skutečný nativní návrat po
 page faultu. Kontrola souborového mmap zůstává uzavřená, než se dokončí
 vlastnictví sdílených listů, COW a lazy fork/exec/unmap. Nové testy jsou
 součástí stávajícího runcom CI.
+
+## Nezávislé připnutí nativní cache MFS
+
+Evidence fyzických stránek nyní odlišuje připnutí cache od výhradního
+živého mapování. Počáteční VM smí připnout pouze stránku skutečně
+mapovanou přijatou kořenovou službou MFS v jejím omezeném anonymním
+prostoru nebo heapu, pokud MFS čeká na VM. Jádro kontroluje skutečný
+zapisovatelný a nespustitelný list. Po odmapování listu MFS zůstává stránka
+připnutá pro cache a později ji lze jako jedinou stránku opět mapovat
+do anonymního prostoru MFS. Ostatní cesty alokace, nulování, vazby a
+uvolňování soukromých kořenů nesmějí připnutou stránku převzít.
+Při vyřazení z cache VM nejprve zruší připnutí; při selhání zveřejnění
+cache zruší připnutí a obnoví předchozí typ paměti.
+
+Host regrese pokrývá 64 běžných cyklů cache s UBSan i bez něj. Upravené
+regrese grantů/cache, INIT a uvolnění předchozího kořene stále procházejí.
+Změněné skutečné jednotky VM/jádra se přeložily do ELF32 (legacy)
+a ELF64 (IPC56/120). Recyklace cache nativní MFS zatím není ověřená
+v QEMU; sdílené uživatelské mapování, COW ani souborové mmap uzavřených
+kořenů tím ještě nejsou povoleny.

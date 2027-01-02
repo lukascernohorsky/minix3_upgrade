@@ -92,14 +92,44 @@ static int cache_lowshrink(struct vir_region *vr, vir_bytes len)
 }
 
 #if defined(__x86_64__) && defined(__LP64__)
-/* The native kernel's anonymous arena owns one mapping per frame.
- * A cache-only page (no live mappings) can be returned to MFS without
- * creating a second physical alias. The general shared file-cache leaf
- * mechanism must later use explicit per-frame alias accounting. */
+/* The native kernel tracks the MFS cache owner independently from
+ * the single live RW/NX frame mapping. The first pin must come from
+ * the actual MFS region, not a physical address supplied by VFS. */
+static int native_mfs_cache_pin(struct vmproc *caller, vir_bytes va,
+    struct phys_block *pb)
+{
+    message m;
+    if (caller!=&vmproc[MFS_PROC_NR] || !pb || (pb->flags&PBF_NATIVE_CACHE))
+        return EINVAL;
+    memset(&m,0,sizeof(m));
+    m.SVMCTL_WHO=caller->vm_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_PIN_MFS_CACHE;
+    m.SVMCTL_PTROOT_V=(void *)va;
+    m.SVMCTL_PTROOT=pb->phys;
+    int r=_kernel_call(SYS_VMCTL,&m);
+    if (r==OK) pb->flags|=PBF_NATIVE_CACHE;
+    return r;
+}
+
+void vm_native_mfs_cache_unpin(struct phys_block *pb)
+{
+    message m;
+    assert(pb && (pb->flags&PBF_NATIVE_CACHE) && pb->phys!=MAP_NONE);
+    memset(&m,0,sizeof(m));
+    m.SVMCTL_WHO=SELF;
+    m.SVMCTL_PARAM=VMCTL_AMD64_UNPIN_MFS_CACHE;
+    m.SVMCTL_PTROOT=pb->phys;
+    if (_kernel_call(SYS_VMCTL,&m)!=OK)
+        panic("VM: native cache pin retirement failed");
+    pb->flags&=~PBF_NATIVE_CACHE;
+}
+
+/* A cache-only page (no live mappings) can be returned to MFS without
+ * creating a second physical alias. Shared user leaves remain guarded. */
 static int native_mfs_cache_reusable(const struct cached_page *hb)
 {
 	return hb && !(hb->flags & VMSF_ONCE) && hb->page &&
-	    pb_cache_only(hb->page) &&
+	    pb_cache_only(hb->page) && (hb->page->flags&PBF_NATIVE_CACHE) &&
 	    hb->page->phys != MAP_NONE;
 }
 #endif
@@ -299,10 +329,24 @@ do_setcache(message *msg)
 			return EFAULT;
 		}
 
+		mem_type_t *previous_type=phys_region->memtype;
+#if defined(__x86_64__) && defined(__LP64__)
+		int pinned=0;
+		if (caller==&vmproc[MFS_PROC_NR] && caller->vm_pt.state==PT64_VM_SEALED) {
+			if (!pb_exclusive_mapping(phys_region)) return EFAULT;
+			r=native_mfs_cache_pin(caller,v,phys_region->ph);
+			if (r!=OK) return r;
+			pinned=1;
+		}
+#endif
 		phys_region->memtype = &mem_type_cache;
 
 		if((r=addcache(dev, dev_off + offset, msg->m_vmmcp.ino,
 		    ino_off + offset, flags, phys_region->ph)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+			if (pinned) vm_native_mfs_cache_unpin(phys_region->ph);
+#endif
+			phys_region->memtype=previous_type;
 			printf("VM: addcache failed\n");
 			return r;
 		}

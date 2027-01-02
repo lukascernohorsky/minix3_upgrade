@@ -265,6 +265,11 @@ void rmcache(struct cached_page *cp)
 
 	assert(cp->page->flags & PBF_INCACHE);
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	/* Retire the independent kernel cache pin before the last cache
+	 * reference can release a frame to VM's allocator. */
+	if (pb->flags&PBF_NATIVE_CACHE) vm_native_mfs_cache_unpin(pb);
+#endif
 	cp->page->flags &= ~PBF_INCACHE;
 
 	rmhash_bydev(cp, &cache_hash_bydev[hv_dev]);

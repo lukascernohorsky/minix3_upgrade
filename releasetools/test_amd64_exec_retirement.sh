@@ -12,6 +12,7 @@ cat > "$tmp/test.c" <<'C'
 #include <string.h>
 #include <setjmp.h>
 #include "native_root_pool.h"
+#include "native_frame_roles.h"
 #define PAGE 4096
 #define LIMIT (64*PAGE)
 #define SERVICE_TABLES 2
@@ -46,7 +47,8 @@ struct service_root { struct arena arena; struct proc *owner; int endpoint,retir
 static struct service_root services[NR_PROCS],exec_replacements[NR_PROCS];
 static struct proc procs[NR_PROCS],*proc_ptr,*ptproc;
 static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; } exec_start;
-static unsigned char self_frames[LIMIT/PAGE/8];
+static unsigned char self_frames[LIMIT/PAGE/8],cache_frames[LIMIT/PAGE/8];
+static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE};
 static size_t offsets[4];
 static struct amd64_native_root_pool released_roots={offsets,0,4};
 static uint64_t tables[16*PAGE/sizeof(uint64_t)];
@@ -97,6 +99,7 @@ static struct service_root *setup(int reverse)
 {
     memset(services,0,sizeof(services));memset(exec_replacements,0,sizeof(exec_replacements));
     memset(procs,0,sizeof(procs));memset(self_frames,0,sizeof(self_frames));
+    memset(cache_frames,0,sizeof(cache_frames));
     memset(tables,0xa5,sizeof(tables));memset(offsets,0,sizeof(offsets));released_roots.count=0;
     boot=(struct amd64_boot_vm){.base=16*PAGE,.alias=(uintptr_t)tables,
         .table_pages=2,.next_payload=12,.payload_pages=14,.current={32},
