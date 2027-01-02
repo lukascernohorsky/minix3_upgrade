@@ -232,23 +232,52 @@ int main(void)
         addr=va+123;
         self_frames[0]|=1u<<2;
         assert(amd64_frame_pin(&frame_roles,2));
-        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM); /* no request */
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==EPERM); /* no request */
+        assert(amd64_boot_user_cache_map(&process,va,pa,1)==ENOENT);
+        assert(!mapped && !amd64_frame_readers(&frame_roles,2));
         boot_publish_pagefault(&process,addr,4);
-        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==EPERM);
-        assert(amd64_boot_user_cache_map(&process,va,3*PAGE)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa,0)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va,3*PAGE,0)==EPERM);
         map_nomem=1;
-        assert(amd64_boot_user_cache_map(&process,va,pa)==ENOMEM);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==ENOMEM);
         assert(!mapped && !amd64_frame_readers(&frame_roles,2));
         map_nomem=0;
-        assert(amd64_boot_user_cache_map(&process,va,pa)==OK);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==OK);
         assert(mapped==1 && !writable && amd64_frame_readers(&frame_roles,2)==1);
         assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
             actual.phys==pa && actual.prot==VM_PT64_USER);
-        assert(amd64_boot_user_cache_map(&process,va,pa)==EEXIST);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==EEXIST);
         assert(amd64_boot_complete_pagefault(&process,OK)==OK);
+        /* A later read-only memory check needs no fault receipt and
+         * must prove the live leaf without incrementing its references. */
+        for (unsigned repeat=0;repeat<4;repeat++)
+            assert(amd64_boot_user_cache_map(&process,va,pa,1)==OK);
+        assert(amd64_boot_user_cache_map(&process,va,3*PAGE,1)==EFAULT);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa,1)==ENOENT);
+        process.ready=0;
+        assert(amd64_boot_user_cache_map(&process,va,pa,1)==EPERM);
+        process.ready=1;
+        process.p_seg.p_cr3=0x2000;
+        assert(amd64_boot_user_cache_map(&process,va,pa,1)==EPERM);
+        process.p_seg.p_cr3=0x1000;
+        process.p_endpoint++;
+        assert(amd64_boot_user_cache_map(&process,va,pa,1)==EPERM);
+        process.p_endpoint--;
+        proc_ptr=&process;
+        assert(amd64_boot_user_cache_map(&process,va,pa,1)==EPERM);
+        proc_ptr=initial_vm;
+        /* An existing leaf with the wrong protections cannot be accepted
+         * merely because its PA belongs to the cache. */
+        for (unsigned j=0;j<8;j++) {
+            if (service.arena.pt.pt_tree.entries[j].va!=va) continue;
+            service.arena.pt.pt_tree.entries[j].leaf.prot|=VM_PT64_WRITE;
+            assert(amd64_boot_user_cache_map(&process,va,pa,1)==EFAULT);
+            service.arena.pt.pt_tree.entries[j].leaf.prot=VM_PT64_USER;
+        }
+        assert(mapped==1 && amd64_frame_readers(&frame_roles,2)==1);
         /* Two ordinary views of the same cache frame. */
         process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
-        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==OK);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa,0)==OK);
         assert(mapped==2 && amd64_frame_readers(&frame_roles,2)==2);
         assert(amd64_boot_user_anon_map(&process,va+2*PAGE,pa,1,0)==EEXIST);
         assert(amd64_boot_user_anon_map(&process,va,0,1,1)==OK);
@@ -258,23 +287,25 @@ int main(void)
         self_frames[0]&=~(1u<<2);
         assert(amd64_frame_unpin(&frame_roles,2));
         assert(!amd64_frame_available(&frame_roles,2));
-        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa,1)==OK);
+        assert(amd64_frame_readers(&frame_roles,2)==1);
         assert(amd64_boot_user_anon_map(&process,va+PAGE,0,1,1)==OK);
         assert(!mapped && amd64_frame_available(&frame_roles,2));
         /* One unmap request may retire two aliases of the same PA. */
         reset();process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
         self_frames[0]|=1u<<2;assert(amd64_frame_pin(&frame_roles,2));
-        assert(amd64_boot_user_cache_map(&process,va,pa)==OK);
-        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==OK);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==OK);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa,0)==OK);
         assert(amd64_boot_user_anon_map(&process,va,0,2,1)==OK);
         assert(!mapped && !amd64_frame_readers(&frame_roles,2));
         assert(amd64_frame_mapped(&frame_roles,2) && amd64_frame_cached(&frame_roles,2));
         reset();addr=va+123;boot_publish_pagefault(&process,addr,6);
         self_frames[0]|=1u<<2;assert(amd64_frame_pin(&frame_roles,2));
-        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va,pa,0)==EPERM);
         assert(!mapped && !amd64_frame_readers(&frame_roles,2));
     }
-    puts("PASS: actual native RO cache map/unmap, two aliases, allocation and admission failures (32 lifecycles)");
+    puts("PASS: actual native RO cache map/unmap, two aliases, exact resident verification, allocation and admission failures (32 lifecycles)");
     puts("PASS: native private missing-page publication, normal unmap and allocation failure (64 lifecycles)");
     puts("PASS: native saved data-fault frame, kernel-origin ordinary queue, effective mapping and exact completion (160 lifecycles)");
     return 0;

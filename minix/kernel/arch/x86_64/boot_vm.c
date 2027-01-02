@@ -1639,9 +1639,11 @@ amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
 /* Publish one read-only/NX cache alias in a live, ordinary user root.
  * The VM must first authenticate the file mapping and own a reference to
  * the pinned filesystem cache page. No physical alias may be installed
- * without a genuine VM-receive or exact delivered read-fault receipt. */
+ * without a genuine VM-receive or exact delivered read-fault receipt.
+ * Verification is observational only: an existing exact RO/NX leaf
+ * has its own live reference, even if the original cache pin is gone. */
 int
-amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa)
+amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa,int verify)
 {
     if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
         p!=proc_addr(p->p_nr) || exec_start.pending ||
@@ -1653,15 +1655,23 @@ amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa)
     if ((!slot->exec_image && !slot->fork_image) ||
         ((va|pa)&(PAGE-1)) || va<MINIX_AMD64_USER_ANON_BASE ||
         va>=MINIX_AMD64_USER_ANON_END || va>=kinfo.user_end ||
-        PAGE>kinfo.user_end-va || !pa || pa>=LIMIT) return EINVAL;
+        PAGE>kinfo.user_end-va || !pa || pa>=LIMIT ||
+        (verify!=0 && verify!=1)) return EINVAL;
+    uint64_t bit=pa/PAGE;
+    struct vm_pt64 *pt=&slot->arena.pt.pt_tree;
+    struct vm_pt64_mapping old;
+    if (verify) {
+        int status=vm_pt64_lookup(pt,va,&old);
+        if (status==VM_PT64_MISSING) return ENOENT;
+        return status==VM_PT64_OK && old.phys==pa &&
+            old.prot==VM_PT64_USER && amd64_frame_readers(&frame_roles,bit) ?
+            OK : EFAULT;
+    }
     if (!(RTS_ISSET(p,RTS_RECEIVING) && p->p_getfrom_e==VM_PROC_NR &&
             !RTS_ISSET(p,RTS_PAGEFAULT)) &&
         !amd64_boot_fault_allows_cache_map(p,va)) return EPERM;
-    uint64_t bit=pa/PAGE;
     if (!amd64_frame_cached(&frame_roles,bit)) return EPERM;
     if (!amd64_frame_can_share(&frame_roles,bit)) return ENOMEM;
-    struct vm_pt64 *pt=&slot->arena.pt.pt_tree;
-    struct vm_pt64_mapping old;
     if (vm_pt64_lookup(pt,va,&old)!=VM_PT64_MISSING) return EEXIST;
     int r=vm_pt64_map(pt,va,pa,VM_PT64_USER);
     if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;

@@ -493,3 +493,35 @@ resumption of deferred kernel memory operations is also outstanding.
 These are required before opening the public file mapping and SATA
 installation gates. No clean SATA installation or disk-only reboot
 has been demonstrated by this change.
+
+## Runcom #137: independent EFI fixture link and resident cache verification
+
+Runcom [#137](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53269979156)
+on c09de3cc868e4faf231548ddc8fac48473ddcf21 failed in both IPC
+profiles. Native login, UID, RAM-file and archive home checks passed;
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED` and the unqualified installer MFS
+marker remain. Both jobs separately failed to link the isolated EFI
+boot-only VM fixture: `pt_writemap` references `mem_type_cache` and
+`mem_type_mappedfile`, whereas this fixture has no filesystem or file
+regions. The first missing symbol already occurred in runcom #136.
+The fixture now defines distinct identity-only memory types with no
+callbacks or backing memory; production links still use the actual
+`mem_cache.c` and `mem_file.c` definitions. No guest checks are removed.
+The existing `AMD64_TRANSFER_BUILD_ONLY=yes` path reproduced the linker
+failure locally in both profiles before the fix and now successfully
+links the real firmware-test kernel, VM and EFI application. This is
+not a QEMU result.
+
+The native RO/NX cache-leaf writer also now first verifies an existing
+exact user leaf against the admitted kernel root, physical address,
+protection and nonzero reader count. Verification does not mutate a
+page table, create a reference, or require a new page-fault receipt.
+This supports repeated resident reads, including after the independent
+cache pin is retired. A genuinely absent leaf still requires a pinned
+VM cache block and the original authenticated publication operation;
+wrong backing or protections cannot trigger overwrite. Local normal
+and UBSan tests exercise repeated verification, absent/wrong-frame,
+wrong-permission, wrong-caller and stale-root rejection, and identity
+after independent unpin. New file mappings remain gated pending actual
+coherence, fork/COW, deferred kernel operation resume and full
+qualification. No SATA installation success is claimed.

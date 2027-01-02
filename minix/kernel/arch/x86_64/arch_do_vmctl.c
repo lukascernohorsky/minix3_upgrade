@@ -87,10 +87,11 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         return amd64_boot_mfs_cache_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
             m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE);
     case VMCTL_AMD64_MAP_USER_CACHE:
+    case VMCTL_AMD64_VERIFY_USER_CACHE:
         if (m_ptr->SVMCTL_VALUE!=1 || m_ptr->m_vmctl_request.reserved)
             return EINVAL;
         return amd64_boot_user_cache_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
-            m_ptr->SVMCTL_PTROOT);
+            m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_PARAM==VMCTL_AMD64_VERIFY_USER_CACHE);
     case VMCTL_AMD64_CHECK_PAGE: {
         vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
         phys_bytes pa;

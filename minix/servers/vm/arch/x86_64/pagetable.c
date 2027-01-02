@@ -483,14 +483,22 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
              * read-only physical memory as a cache-backed leaf. */
             struct phys_region *pr=NULL;
             struct vir_region *vr=map_lookup(vmp,va,&pr);
-            if (!vr || !pr || !pr->ph || pr->parent!=vr ||
-                vr->def_memtype!=&mem_type_mappedfile ||
+            if (!vr || !pr || !pr->ph || vr->parent!=vmp || pr->parent!=vr ||
+                pr->offset!=va-vr->vaddr || vr->def_memtype!=&mem_type_mappedfile ||
                 pr->memtype!=&mem_type_mappedfile ||
                 !vr->param.file.inited || !vr->param.file.fdref ||
-                vr->param.file.clearend || pr->ph->phys!=pa ||
-                !(pr->ph->flags&PBF_NATIVE_CACHE)) return ENOTSUP;
-            m.SVMCTL_PARAM=VMCTL_AMD64_MAP_USER_CACHE;
+                vr->param.file.clearend || pr->ph->phys!=pa) return ENOTSUP;
+            /* Reading an already-published leaf must not establish a
+             * second reference or require another fault receipt. Prove
+             * its physical identity and exact RO/NX protection in the
+             * live kernel root. Only a genuinely absent leaf may map. */
             m.SVMCTL_PTROOT=pa;
+            message verify=m;
+            verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
+            int r=_kernel_call(SYS_VMCTL,&verify);
+            if (r!=ENOENT) return r;
+            if (!(pr->ph->flags&PBF_NATIVE_CACHE)) return ENOTSUP;
+            m.SVMCTL_PARAM=VMCTL_AMD64_MAP_USER_CACHE;
         } else return ENOTSUP;
         return _kernel_call(SYS_VMCTL,&m);
     }

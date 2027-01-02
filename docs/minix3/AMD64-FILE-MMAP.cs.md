@@ -479,3 +479,33 @@ zápis změněných stránek. Zbývá i přesné obnovení odložených kernelov
 paměťových operací. To jsou podmínky otevření veřejné brány mmap a
 instalace na SATA. Změna nedokládá čistou SATA instalaci ani restart
 pouze z disku.
+
+## Runcom #137: nezávislé linkování EFI fixture a ověřování rezidentní cache
+
+Runcom [#137](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53269979156)
+na c09de3cc868e4faf231548ddc8fac48473ddcf21 selhal v obou IPC
+profilech. Nativní login, UID, práce s RAM soubory i domovský adresář
+archivního testu prošly; `ARCHIVEQA_FILE_MMAP_FAILED_SHARED` a marker
+nekvalifikovaného instalačního MFS zůstávají. Oba běhy navíc samostatně
+selhaly při linkování izolovaného EFI boot-only VM fixture: `pt_writemap`
+odkazuje na `mem_type_cache` a `mem_type_mappedfile`, ale tento fixture
+nemá filesystem ani souborové regiony. První chybějící symbol se objevil
+již v runcom #136. Fixture nyní definuje rozdílné identity typů bez
+callbacků či backing paměti; produkční link dál používá skutečné
+`mem_cache.c` a `mem_file.c`. Žádný guest test není odstraněn.
+Stávající cesta `AMD64_TRANSFER_BUILD_ONLY=yes` před opravou lokálně
+reprodukovala linkovací chybu v obou profilech a nyní úspěšně linkuje
+skutečné firmware-test jádro, VM i EFI aplikaci. Nejde o výsledek QEMU.
+
+Nativní zápis RO/NX cache listu nově nejprve ověřuje přesný existující
+uživatelský list podle přijatého kořene jádra, fyzické adresy, ochrany
+a nenulového čítače čtenářů. Ověření nemění stránkovou tabulku,
+nevytváří referenci ani nevyžaduje nový fault. Podporuje tak opakované
+rezidentní čtení i po zániku nezávislého pinu cache. Skutečně nepřítomný
+list dál vyžaduje připnutý blok cache VM a původní autorizované
+zveřejnění; jiný backing či ochrana neumožní přepsání listu. Lokální
+běžné a UBSan testy ověřují opakované ověřování, odmítnutí nepřítomného
+listu, nesprávného rámce, ochrany, volajícího a neplatného kořene i
+identitu po nezávislém unpin. Brána nových souborových mapování zůstává
+uzavřena do dokončení skutečné koherence, fork/COW, obnovení odložených
+operací kernelu a plné kvalifikace. Úspěch SATA instalace není doložen.

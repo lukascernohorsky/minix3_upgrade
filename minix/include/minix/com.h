@@ -466,6 +466,8 @@
 #define VMCTL_AMD64_MAP_MFS_CACHE 49
 /* VM only: read-only NX alias of an already pinned MFS cache page. */
 #define VMCTL_AMD64_MAP_USER_CACHE 50
+/* VM only: prove an existing exact read-only cache alias, without mutation. */
+#define VMCTL_AMD64_VERIFY_USER_CACHE 51
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL
