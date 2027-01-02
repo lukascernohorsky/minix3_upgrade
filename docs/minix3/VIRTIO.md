@@ -1359,3 +1359,14 @@ now also verify ordinary fragmented and coalesced JSON/CRLF streams and
 local anonymous socketpair exchange for keyboard, mouse and tablet.
 All 14 host tests pass; no physical hardware or new driver/authorization
 change is claimed.
+
+### Repeated console exchange within one service lifetime
+
+The next targeted console qualification requires four distinct guest/PTY
+round trips, two per live adapter start, including a line containing a
+space. The second exchange checks that the original adapter remains live;
+only after both exchanges does the existing clean stop/restart occur.
+The seven host tests passed, including all four generated shell exchanges
+through a real local PTY and a sequential private socketpair. The same
+exact CI161 image and both transport lanes are retained; actual four-round
+trip QEMU results are pending.

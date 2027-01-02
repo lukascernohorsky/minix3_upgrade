@@ -3,7 +3,7 @@ import re
 import socket
 import time
 
-RECEIPT = "two guest console and PTY round trips, restart and cleanup"
+RECEIPT = "four guest console and PTY round trips, two per start, restart and cleanup"
 MAX_REPLY_BYTES = 4096
 
 
@@ -26,8 +26,6 @@ def guest_plan(nonce):
         "mknod /dev/vconsole c 135 0 && chmod 600 /dev/vconsole")
     for attempt in (1, 2):
         prefix = str(attempt) + "-"
-        challenge = f"{nonce}-input-{attempt}"
-        reply = f"{nonce}-output-{attempt}"
         add(prefix + "start", "minix-service up /service/virtio_console -dev /dev/vconsole")
         # NetBSD sh represents a background parenthesized subshell as an
         # additional job process. Start a simple asynchronous command so $!
@@ -45,11 +43,22 @@ def guest_plan(nonce):
         marker = add(prefix + "ready",
             'vc_tty=$(cat "$vcpath") && '
             'test -c "$vc_tty" && stty icanon echo < "$vc_tty"')
-        ready[marker] = challenge.encode("ascii") + b"\n"
-        marker = add(prefix + "exchange",
-            f'IFS= read -r line < "$vc_tty" && test "$line" = {challenge} && '
-            f"printf '%s\\n' {reply} > \"$vc_tty\"")
-        replies[marker] = (attempt, challenge.encode("ascii"), reply.encode("ascii"))
+        for exchange in (1, 2):
+            # Keep the second exchange on the same live adapter. Distinct
+            # ordinary lines (including a space) distinguish it from restart.
+            number = (attempt - 1) * 2 + exchange
+            challenge = f"{nonce}-input-{number}"
+            reply = f"{nonce}-output-{number}"
+            if exchange == 2:
+                challenge += " again"
+                reply += " again"
+                marker = add(prefix + "ready-again",
+                    'kill -0 "$vc_pid" && test -c "$vc_tty"')
+            ready[marker] = challenge.encode("ascii") + b"\n"
+            marker = add(prefix + f"exchange-{exchange}",
+                f'IFS= read -r line < "$vc_tty" && test "$line" = \'{challenge}\' && '
+                f"printf '%s\\n' '{reply}' > \"$vc_tty\"")
+            replies[marker] = (number, challenge.encode("ascii"), reply.encode("ascii"))
         add(prefix + "stop",
             'kill "$vc_pid" && wait "$vc_pid" && '
             'minix-service down virtio_console && rm "$vcpath" "$vcpath.err"')

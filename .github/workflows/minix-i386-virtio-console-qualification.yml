@@ -65,7 +65,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
-      - name: Verify the guest console and isolated private socket twice
+      - name: Verify two console exchanges per start, across two service starts
         shell: bash
         run: |
           set -euo pipefail
@@ -88,8 +88,8 @@ jobs:
           with open(sys.argv[1]) as f:
               result = json.load(f)
           if (result.get("login") is not True or
-              result.get("virtio_console_roundtrips") != [1, 2] or
-              result.get("virtio_console") != "two guest console and PTY round trips, restart and cleanup"):
+              result.get("virtio_console_roundtrips") != [1, 2, 3, 4] or
+              result.get("virtio_console") != "four guest console and PTY round trips, two per start, restart and cleanup"):
               raise SystemExit("Missing completed guest console qualification")
           PY
           (cd "$fixture" && sha256sum --strict -c console-sha256)

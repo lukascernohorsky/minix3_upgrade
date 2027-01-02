@@ -29,10 +29,16 @@ class FakeChannel:
 class ConsoleProbeTest(unittest.TestCase):
     def test_guest_plan(self):
         checks, ready, replies = guest_plan("uefi1234abcd")
-        self.assertEqual(len(checks), 14)
-        self.assertEqual(list(ready), [checks[4][1], checks[10][1]])
-        self.assertEqual(list(replies), [checks[5][1], checks[11][1]])
-        self.assertEqual([x[0] for x in replies.values()], [1, 2])
+        self.assertEqual(len(checks), 18)
+        self.assertEqual(list(ready), [checks[4][1], checks[6][1], checks[12][1], checks[14][1]])
+        self.assertEqual(list(replies), [checks[5][1], checks[7][1], checks[13][1], checks[15][1]])
+        self.assertEqual([x[0] for x in replies.values()], [1, 2, 3, 4])
+        self.assertEqual(len(set(ready.values())), 4)
+        self.assertEqual(len({entry[2] for entry in replies.values()}), 4)
+        for i in (6, 14):
+            self.assertIn('kill -0 "$vc_pid" && test -c "$vc_tty"', checks[i][0])
+        for i in (7, 15):
+            self.assertIn(" again'", checks[i][0])
         for command, marker, _ in checks:
             self.assertLessEqual(len(command.encode("ascii")), 240)
             self.assertTrue(command.endswith(" && echo " + marker))
@@ -84,8 +90,50 @@ class ConsoleProbeTest(unittest.TestCase):
     def test_real_private_socket(self):
         left, right = socket.socketpair()
         with left, right:
-            right.sendall(b"input\r\nreply\r\n")
-            read_reply(left, b"input", b"reply")
+            for challenge, reply in ((b"input-1", b"reply-1"),
+                                     (b"input-2 again", b"reply-2 again")):
+                right.sendall(challenge + b"\r\n" + reply + b"\r\n")
+                read_reply(left, challenge, reply)
+
+
+    def test_real_private_pty_plan(self):
+        # Execute the generated guest read/printf shell commands on one real
+        # local PTY, preserving the ordinary line containing a space.
+        import os
+        import pty
+        import select
+        import termios
+        import time
+
+        checks, _, replies = guest_plan("uefi1234abcd")
+        master, slave = pty.openpty()
+        try:
+            tty = os.ttyname(slave)
+            attrs = termios.tcgetattr(slave)
+            attrs[3] |= termios.ICANON | termios.ECHO
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            for command, marker, _ in checks:
+                if marker not in replies:
+                    continue
+                number, challenge, reply = replies[marker]
+                with self.subTest(exchange=number):
+                    os.write(master, challenge + b"\n")
+                    result = subprocess.run(
+                        ["sh", "-c", command], env=dict(os.environ, vc_tty=tty),
+                        capture_output=True, timeout=2)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), marker.encode())
+                    received = b""
+                    deadline = time.monotonic() + 2
+                    while received.count(b"\n") < 2 and len(received) < 4096:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                            break
+                        received += os.read(master, 1024)
+                    self.assertEqual(received.splitlines(), [challenge, reply])
+        finally:
+            os.close(master)
+            os.close(slave)
 
     def test_exact_workflow_guest_result_gate(self):
         # Exercise the actual CI receipt check, not a copied model of it.
@@ -98,11 +146,11 @@ class ConsoleProbeTest(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         verifier = "\n".join(line[10:] for line in matches[0].splitlines())
         ordinary = {"login": True,
-                    "virtio_console_roundtrips": [1, 2],
+                    "virtio_console_roundtrips": [1, 2, 3, 4],
                     "virtio_console": RECEIPT}
         variants = [ordinary, dict(ordinary, login=False),
-                    dict(ordinary, virtio_console_roundtrips=[1]),
-                    dict(ordinary, virtio_console_roundtrips=[2, 1]),
+                    dict(ordinary, virtio_console_roundtrips=[1, 2]),
+                    dict(ordinary, virtio_console_roundtrips=[1, 3, 2, 4]),
                     dict(ordinary, virtio_console=""),
                     {}]
         with tempfile.TemporaryDirectory() as tmp:

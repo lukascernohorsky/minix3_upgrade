@@ -1360,9 +1360,9 @@ if args.virtio_fs and status["login"]:
 if vc_socket is not None and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     mode = "modern" if args.virtio_modern else "legacy"
-    if (status.get("virtio_console_roundtrips") != [1, 2] or
+    if (status.get("virtio_console_roundtrips") != [1, 2, 3, 4] or
             whole_console.count(f"virtio_console: ready ({mode} PCI)") < 2):
-        status.update(login=False, reason="VirtIO console restart and both private socket replies not observed")
+        status.update(login=False, reason="VirtIO console restart and all four private socket replies not observed")
     else:
         status["virtio_console"] = CONSOLE_RECEIPT
 if args.virtio_input and status["login"]:

@@ -1107,3 +1107,14 @@ nezměněný. Hostitelské testy QMP nově ověřují fragmentovaný a slučovan
 JSON/CRLF stream i skutečnou výměnu přes lokální anonymní socketpair pro
 klávesnici, myš a tablet. Všech 14 hostitelských testů prošlo; fyzický
 hardware, ovladač ani oprávnění se nemění.
+
+### Opakovaná výměna konzoly během jednoho spuštění služby
+
+Navazující cílená kvalifikace vyžaduje čtyři samostatné výměny mezi
+hostem a PTY, dvě při každém živém spuštění adaptéru, včetně řádku
+s mezerou. Druhá výměna ověřuje, že původní adaptér stále běží;
+teprve poté následuje dosavadní čisté ukončení a restart. Všech sedm
+hostitelských testů prošlo, včetně čtyř skutečných výměn generovanými
+shell příkazy přes lokální PTY a postupné výměny přes soukromý socketpair.
+Zůstává přesný obraz CI161 a oba PCI transporty. Čtyřnásobný průchod
+v QEMU dosud není ověřen.
