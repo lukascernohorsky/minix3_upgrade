@@ -16,6 +16,8 @@ cat > "$tmp/test.c" <<'C'
 #define VM_PAGE_SIZE UINT64_C(4096)
 #define MINIX_AMD64_BOOT_ALLOC_LIMIT UINT64_C(0x80000000)
 #define ENOMEM (-12)
+#define VMCTL_AMD64_EXEC_RECEIPT 54
+#define SYS_VMCTL 1
 #define VM_PT64_OK 0
 #define PT64_VM_SEALED 3
 #define PT64_VM_INACTIVE 2
@@ -44,7 +46,7 @@ struct vmproc {
     pt_t vm_pt;
 };
 static struct vmproc vmproc[NR_PROCS];
-static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root;} retired_execs[NR_PROCS];
+static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root,journal_new_root;uint64_t journal_transaction;} retired_execs[NR_PROCS];
 static struct private_pt oldslot,newslot,stagedslot;
 static struct {
     struct vmproc vmp;
@@ -59,6 +61,8 @@ static struct private_pt *inventory_fail_slot;
 static unsigned live_preflight,prior_preflight,abort_calls;
 static int abort_result,alias_mode,exit_receipt_result;
 static unsigned exit_checks,exit_acks,expected_release_count;
+static unsigned exec_checks,exec_acks;
+typedef struct {int SVMCTL_WHO,SVMCTL_PARAM,SVMCTL_VALUE;void *SVMCTL_PTROOT_V;phys_bytes SVMCTL_PTROOT;} message;
 #define panic(...) assert(0)
 static struct private_pt *private_slot(pt_t *pt) {return pt->slot;}
 static int vm_dma_has_owner(int ep) {(void)ep;return dma_owner;}
@@ -122,7 +126,20 @@ extract() {
 sed -n '/^enum vm_native_predecessor_kind {/,/^};/p; /^struct vm_native_predecessor_page {/,/^};/p' "$root/minix/servers/vm/region.h" >> "$tmp/test.c"
 awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+sed -n '/^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
 cat >> "$tmp/test.c" <<'C'
+static int _kernel_call(int call,message *m)
+{
+    const struct pt64_exec_retirement_receipt_request *req=m->SVMCTL_PTROOT_V;
+    assert(call==SYS_VMCTL&&m->SVMCTL_PARAM==VMCTL_AMD64_EXEC_RECEIPT&&
+        m->SVMCTL_WHO==42&&!m->SVMCTL_PTROOT&&m->SVMCTL_VALUE==sizeof(*req));
+    assert(req->transaction==7&&req->old_root==0x200000&&req->new_root==0x300000&&
+        req->resident_count==2&&req->owned_count==2&&!req->borrowed_count);
+    if(!req->ack) {assert(!release_tree);++exec_checks;return OK;}
+    assert(req->ack==1&&exec_checks&&!exec_acks&&
+        release_tree==((vmproc[2].vm_flags&VMF_EXITING)?2:1));
+    ++exec_acks;return OK;
+}
 /* The fixture's inert region producer mirrors its two known ordinary
  * owner records. The actual journal reservation/comparison/release and
  * the actual release coordinator are extracted from production source. */
@@ -148,9 +165,12 @@ static void fixture_reserve(int slot)
     assert(map_native_predecessor_inventory(old,&pinned,1,pages,&count,2)==OK&&count==2);
     assert(native_retired_journal_reserve(slot,old->vm_endpoint,
         old->vm_pt.slot->kernel_root,pages,count)==OK);
+    retired_execs[slot].journal_transaction=7;
+    retired_execs[slot].journal_new_root=0x300000;
     retired_execs[slot].valid=1;
 }
 C
+sed -n '/^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 extract pt_release_image_preflight 'static int'
 extract pt_release_image 'static void'
 extract pt_reap_native_exec 'void'
@@ -174,6 +194,7 @@ static void reset(int fork)
     release_pinned=release_anon=release_tree=release_staged=0;
     inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=exit_checks=exit_acks=0;
     abort_result=exit_receipt_result=OK;expected_release_count=2;
+    exec_checks=exec_acks=0;
 }
 int main(void)
 {
@@ -192,6 +213,7 @@ int main(void)
         vmproc[2].vm_endpoint--;
         pt_reap_native_exec();
         assert(!retired_execs[2].valid&&release_tree==1&&release_pinned==fork&&release_anon==1);
+        assert(exec_checks==1&&exec_acks==1);
         assert(!retired_execs[2].journal_count);
         for(size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)assert(!retired_journal_owner[i]);
         assert(oldslot.kernel_root==0&&newslot.kernel_root==0x300000&&vmproc[2].vm_total==8192);
@@ -223,6 +245,7 @@ int main(void)
         assert(!retired_execs[2].journal_count);
         for(size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)assert(!retired_journal_owner[i]);
         assert(!oldslot.kernel_root&&!newslot.kernel_root&&exit_checks==2&&exit_acks==1);
+        assert(exec_checks==1&&exec_acks==1);
         assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
     }
     puts("PASS: exit validates both inventories and exact kernel retirement receipt before release; acknowledgement follows release");
@@ -237,6 +260,7 @@ int main(void)
     exec_pending.target=43; /* unrelated transaction is not this owner */
     assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==1&&exit_acks==1);
     assert(exec_pending.prepared&&exec_pending.target==43);
+    assert(!exec_checks&&!exec_acks);
     puts("PASS: single-image exit refuses its own pending stage and preserves an unrelated stage");
     for (int fork=0;fork<2;++fork) {
         for (int alias=1;alias<=(fork?2:4);++alias) {
@@ -312,6 +336,7 @@ static struct proc slots[NR_PROCS];
 static struct proc *initial_vm=&slots[1], *current;
 static int active=1;
 static struct native_exit_receipt { endpoint_t endpoint; phys_bytes root; int checked; } exit_receipts[NR_PROCS];
+static struct {struct {uint64_t transaction;} identity;} exec_receipts[NR_PROCS];
 #define get_cpulocal_var(x) current
 #define proc_addr(n) (&slots[n])
 #define isemptyp(p) ((p)->empty)

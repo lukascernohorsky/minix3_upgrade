@@ -748,6 +748,14 @@ static struct native_exit_receipt {
     phys_bytes root;
     int checked;
 } exit_receipts[NR_PROCS];
+/* Per-generation completion survives the final register transaction and
+ * the later SYS_CLEAR, until the VM acknowledges the detached image. */
+static struct native_exec_receipt {
+    struct pt64_exec_retirement_receipt_request identity;
+    endpoint_t endpoint;
+    int completed,checked;
+} exec_receipts[NR_PROCS];
+static uint64_t last_exec_transaction;
 
 static size_t released_root_offsets[2*NR_PROCS];
 static struct amd64_native_root_pool released_roots={
@@ -804,14 +812,15 @@ private_root_commit(struct amd64_boot_vm *b, struct service_root *slot,size_t of
 /* Independent kernel classification of the previous image. Keep the
  * role with its checked VA/PA/protection identity across final exec. */
 enum native_retire_role {
-    NATIVE_RETIRE_OWNED,
-    NATIVE_RETIRE_BORROWED
+    NATIVE_RETIRE_OWNED=PT64_EXEC_PREVIOUS_OWNED,
+    NATIVE_RETIRE_BORROWED=PT64_EXEC_PREVIOUS_BORROWED
 };
 static struct {
     endpoint_t endpoint;
     vir_bytes pc, sp, ps;
     struct service_root *prior;
     size_t previous_count;
+    uint64_t transaction;
     struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES];
     unsigned char previous_role[PT64_BOOT_BIND_PAGES];
     int pending;
@@ -1105,6 +1114,7 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     struct service_root *slot=&services[req->child_slot];
     struct service_root *replacement=&exec_replacements[req->child_slot];
     if (exit_receipts[req->child_slot].root ||
+        exec_receipts[req->child_slot].identity.transaction ||
         slot->owner || slot->retired || slot->private_offset ||
         replacement->owner || replacement->retired || replacement->private_offset ||
         !p->p_seg.fpu_state) return EBUSY;
@@ -1261,6 +1271,9 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     struct service_root *slot=prior==&services[p->p_nr] ?
         &exec_replacements[p->p_nr] : &services[p->p_nr];
     if (slot->owner || slot->retired || slot->private_offset) return EPERM;
+    struct native_exec_receipt *receipt=&exec_receipts[p->p_nr];
+    if (receipt->identity.transaction || !req->transaction ||
+        req->transaction<=last_exec_transaction) return EBUSY;
     const struct pt64_vm_boot_service *svc=&req->service;
     size_t n=svc->image.page_count, count=b->supervisor_count;
     if (!n || n>PT64_BOOT_BIND_PAGES || n!=exec_count ||
@@ -1274,13 +1287,15 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
         p->p_seg.p_cr3_pages,p->p_seg.p_cr3_phys_bits};
     static unsigned char previous_role[PT64_BOOT_BIND_PAGES];
     size_t old_count;
-    if (!service_matches(p)) return EFAULT;
+    if (!service_matches(p) || req->previous_root!=prior->arena.base ||
+        req->previous_root!=p->p_seg.p_cr3) return EFAULT;
     int r=private_root_retire_preflight(prior,snapshot,previous_role,&old_count);
     if (r!=OK) return r;
     /* Cross-check the VM's accounting with the kernel-owned live root.
      * The old image must remain untouched for any mismatch. */
     if (!private_root_inventory_matches(snapshot,old_count,req->previous,
-        req->previous_count)) return EFAULT;
+        req->previous_count) || memcmp(previous_role,req->previous_role,old_count))
+        return EFAULT;
     /* The existing request is exclusive. A typed borrowed predecessor
      * request requires an independently designed VM retirement receipt. */
     for (size_t i=0;i<old_count;++i)
@@ -1388,6 +1403,14 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     slot->exec_image=1;
     exec_start.prior=prior;
     exec_start.previous_count=old_count;
+    exec_start.transaction=req->transaction;
+    *receipt=(struct native_exec_receipt){
+        .identity={.transaction=req->transaction,
+            .old_root=prior->arena.base,.new_root=slot->arena.base,
+            .resident_count=old_count,.owned_count=old_count},
+        .endpoint=p->p_endpoint
+    };
+    last_exec_transaction=req->transaction;
     memcpy(exec_start.previous,req->previous,old_count*sizeof(req->previous[0]));
     memcpy(exec_start.previous_role,previous_role,old_count);
     exec_start.endpoint=p->p_endpoint;
@@ -1452,7 +1475,17 @@ amd64_boot_exec_finish(struct proc *p)
     if (!private_root_inventory_matches(leaves,count,exec_start.previous,
         exec_start.previous_count) || memcmp(roles,exec_start.previous_role,count))
         panic("native exec predecessor inventory changed");
+    struct native_exec_receipt *receipt=&exec_receipts[p->p_nr];
+    if (receipt->completed || receipt->checked ||
+        receipt->endpoint!=p->p_endpoint || !exec_start.transaction ||
+        receipt->identity.transaction!=exec_start.transaction ||
+        receipt->identity.old_root!=prior->arena.base ||
+        receipt->identity.new_root!=slot->arena.base ||
+        receipt->identity.resident_count!=count ||
+        receipt->identity.owned_count!=count || receipt->identity.borrowed_count)
+        panic("native exec completion receipt invariant");
     private_root_retire(prior,leaves,roles,count);
+    receipt->completed=1;
     memset(&exec_start,0,sizeof(exec_start));
     RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
 }
@@ -1853,6 +1886,45 @@ amd64_boot_switch_copy(struct proc *p, int enter)
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }
 
+/* A completed receipt verifies only an already retired ordinary image.
+ * It carries no mapping authority, nor a pointer into retired tables.
+ * A subsequent SYS_CLEAR may precede VM's acknowledgment; its separate
+ * exit receipt then proves the exact current root's dead generation. */
+int
+amd64_boot_exec_receipt(endpoint_t endpoint,
+    const struct pt64_exec_retirement_receipt_request *req)
+{
+    int slot=_ENDPOINT_P(endpoint);
+    if (!req || !amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm ||
+        slot<NR_BOOT_MODULES || slot>=NR_PROCS || !req->transaction ||
+        !req->old_root || !req->new_root || req->old_root==req->new_root ||
+        !req->resident_count || req->resident_count>PT64_BOOT_BIND_PAGES ||
+        req->ack>1) return EPERM;
+    struct native_exec_receipt *receipt=&exec_receipts[slot];
+    const struct pt64_exec_retirement_receipt_request *id=&receipt->identity;
+    struct proc *p=proc_addr(slot);
+    if (!receipt->completed || receipt->endpoint!=endpoint ||
+        p->p_endpoint!=endpoint || id->transaction!=req->transaction ||
+        id->old_root!=req->old_root || id->new_root!=req->new_root ||
+        id->resident_count!=req->resident_count ||
+        id->owned_count!=req->owned_count || id->borrowed_count!=req->borrowed_count)
+        return EBUSY;
+    if (isemptyp(p)) {
+        const struct native_exit_receipt *exit=&exit_receipts[slot];
+        if (p->p_seg.p_cr3 || p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages ||
+            p->p_seg.p_cr3_phys_bits || exit->endpoint!=endpoint ||
+            exit->root!=id->new_root) return EBUSY;
+    } else if (!service_matches(p) || p->p_seg.p_cr3!=id->new_root) {
+        return EBUSY;
+    }
+    if (req->ack) {
+        if (!receipt->checked) return EPERM;
+        memset(receipt,0,sizeof(*receipt));
+    } else receipt->checked=1;
+    return OK;
+}
+
 /* Only the actual VM may confirm an exact empty dynamic slot. This does
  * not make a process runnable, permit a copy, or return a physical address.
  * A failed check or acknowledgment leaves the receipt and slot reuse
@@ -1872,7 +1944,8 @@ amd64_boot_exit_receipt(endpoint_t endpoint, phys_bytes root, int ack)
         p->p_seg.p_cr3_phys_bits ||
         receipt->endpoint!=endpoint || receipt->root!=root) return EBUSY;
     if (ack) {
-        if (!receipt->checked) return EPERM;
+        if (!receipt->checked || exec_receipts[slot].identity.transaction)
+            return EPERM;
         memset(receipt,0,sizeof(*receipt));
     } else receipt->checked=1;
     return OK;
@@ -1903,6 +1976,10 @@ release_address_space(struct proc *p)
         struct service_root *other=slot==&services[p->p_nr] ?
             &exec_replacements[p->p_nr] : &services[p->p_nr];
         struct native_exit_receipt *receipt=&exit_receipts[p->p_nr];
+        const struct native_exec_receipt *predecessor=&exec_receipts[p->p_nr];
+        if (predecessor->identity.transaction &&
+            (!predecessor->completed || predecessor->endpoint!=p->p_endpoint ||
+             predecessor->identity.new_root!=slot->arena.base)) return EBUSY;
         if (receipt->root || slot->retired || other->owner || other->retired ||
             other->private_offset || exec_start.pending ||
             get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||

@@ -568,3 +568,16 @@ suspended calls. Ordinary and UBSan tests pass; full hosted instrumentation
 is still required. The guest fixture now independently requires existing
 empty-file truncation, append with exact length and overwrite with exact
 readback. This is not yet a confirmed root cause of the guest write failure.
+
+#### Bounded native boot pool after the retirement journal
+
+CI148 (`4efb84f9`) measured 5029/5120 aggregate login-root pages in IPC56
+and an actual 5152-page requirement in IPC120, where the 5120-page reservation
+correctly rejected the twelve-image plan. IPC56 installer-only required 4968
+pages and reached the unchanged file-mmap acceptance gate. The production
+BIOS and EFI loaders now request a bounded 5376-page (21 MiB) payload pool,
+1 MiB above the former 20 MiB reservation. The loader's independent
+physical reservation, overlap and 16384-page maximum and the exact aggregate
+and individual image preflights remain enforced. The new receipt structures
+and exact IPC120 installation layout still require live qualification; the
+larger real reservation is not a claim that the file mmap or SATA gate passed.

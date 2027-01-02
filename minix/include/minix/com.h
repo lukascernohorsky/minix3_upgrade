@@ -475,6 +475,8 @@
 /* VM only: exact delivered user write fault, replace its existing RO/NX
  * cache leaf with an independently owned private RW/NX page. */
 #define VMCTL_AMD64_COW_USER_CACHE 53
+/* VM only: check/acknowledge a completed ordinary exec predecessor. */
+#define VMCTL_AMD64_EXEC_RECEIPT 54
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL

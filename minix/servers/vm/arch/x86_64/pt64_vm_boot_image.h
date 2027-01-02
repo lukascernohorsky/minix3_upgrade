@@ -120,10 +120,22 @@ struct pt64_boot_bind {
 struct pt64_exec_bind {
     struct pt64_vm_boot_service service;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
-    /* Exact independently enumerated old user leaves, not a root pointer.
-     * Kernel compares this complete inventory before any replacement. */
+    /* Scalar identity and independently enumerated old user leaves.
+     * Kernel compares the exact root, leaves and roles before replacement. */
+    phys_bytes previous_root;
+    uint64_t transaction;
     uint32_t previous_count;
     struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES];
+    unsigned char previous_role[PT64_BOOT_BIND_PAGES];
+};
+enum pt64_exec_previous_role {
+    PT64_EXEC_PREVIOUS_OWNED,
+    PT64_EXEC_PREVIOUS_BORROWED
+};
+struct pt64_exec_retirement_receipt_request {
+    uint64_t transaction;
+    phys_bytes old_root,new_root;
+    uint32_t resident_count,owned_count,borrowed_count,ack;
 };
 struct pt64_fork_bind {
     int child_slot;

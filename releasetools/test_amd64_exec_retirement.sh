@@ -23,6 +23,11 @@ cat > "$tmp/test.c" <<'C'
 #define MINIX_AMD64_USER_ANON_BASE UINT64_C(0x52000000)
 #define MINIX_AMD64_USER_ANON_END UINT64_C(0x53000000)
 #define PM_PROC_NR 0
+#define VM_PROC_NR 1
+#define USER_PRIV_ID 0
+#define RTS_PROC_STOP 16
+#define EPERM (-1)
+#define _ENDPOINT_P(e) ((e)==19?2:-1)
 #define NONE (-1)
 #define OK 0
 #define EFAULT (-14)
@@ -40,15 +45,19 @@ struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
 struct amd64_kernel_root { uint64_t base,*words; size_t pages; unsigned physical_bits; };
 struct arena { uint64_t base,*words; };
 struct proc {
-    int p_nr,p_endpoint,p_rts_flags,p_getfrom_e;
+    int p_nr,p_endpoint,p_rts_flags,p_getfrom_e,empty;
     struct { unsigned s_flags; } priv;
-    struct { uint64_t p_cr3; } p_seg;
+    struct { uint64_t p_cr3,*p_cr3_v; size_t p_cr3_pages; unsigned p_cr3_phys_bits; } p_seg;
     struct { uint64_t pc,sp,bx; } p_reg;
 };
 struct service_root { struct arena arena; struct proc *owner; int endpoint,retired,exec_image,fork_image; size_t private_offset; };
 static struct service_root services[NR_PROCS],exec_replacements[NR_PROCS];
 static struct proc procs[NR_PROCS],*proc_ptr,*ptproc;
-static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; unsigned char previous_role[PT64_BOOT_BIND_PAGES]; } exec_start;
+static struct proc *initial_vm=&procs[VM_PROC_NR];
+#define isemptyp(p) ((p)->empty)
+#define priv_addr(i) (&procs[2].priv)
+#define proc_ptr_ok(p) ((p)==&procs[2])
+static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; uint64_t transaction; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; unsigned char previous_role[PT64_BOOT_BIND_PAGES]; } exec_start;
 static unsigned char self_frames[LIMIT/PAGE/8],cache_frames[LIMIT/PAGE/8];
 static uint16_t cache_readers[LIMIT/PAGE];
 static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE,cache_readers};
@@ -88,7 +97,8 @@ C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 }
-sed -n '/^enum native_retire_role {/,/^};/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
+sed -n '/^enum pt64_exec_previous_role {/,/^};/p; /^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
+sed -n '/^static struct native_exit_receipt {/,/^} exit_receipts\[NR_PROCS\];/p; /^static struct native_exec_receipt {/,/^} exec_receipts\[NR_PROCS\];/p; /^enum native_retire_role {/,/^};/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 extract private_root_offset_valid 'static int'
 extract service_slot 'static struct service_root *'
 extract private_root_retire_preflight 'static int'
@@ -96,6 +106,10 @@ extract private_root_inventory_matches 'static int'
 extract private_root_retire 'static void'
 extract amd64_boot_exec_ready 'int'
 extract amd64_boot_exec_finish 'void'
+extract service_matches 'static int'
+extract amd64_boot_exec_receipt 'int'
+extract amd64_boot_exit_receipt 'int'
+extract release_address_space 'int'
 cat >> "$tmp/test.c" <<'C'
 static void mark(uint64_t pa) {self_frames[pa/PAGE/8]|=1u<<((pa/PAGE)%8);}
 static int marked(uint64_t pa) {return !!(self_frames[pa/PAGE/8]&(1u<<((pa/PAGE)%8)));}
@@ -103,6 +117,7 @@ static struct service_root *setup(int reverse)
 {
     memset(services,0,sizeof(services));memset(exec_replacements,0,sizeof(exec_replacements));
     memset(procs,0,sizeof(procs));memset(self_frames,0,sizeof(self_frames));
+    memset(exec_receipts,0,sizeof(exec_receipts));memset(exit_receipts,0,sizeof(exit_receipts));
     memset(cache_frames,0,sizeof(cache_frames));memset(cache_readers,0,sizeof(cache_readers));
     memset(tables,0xa5,sizeof(tables));memset(offsets,0,sizeof(offsets));released_roots.count=0;
     boot=(struct amd64_boot_vm){.base=16*PAGE,.alias=(uintptr_t)tables,
@@ -119,6 +134,8 @@ static struct service_root *setup(int reverse)
     *live=(struct service_root){.arena={boot.base+4*PAGE,tables+4*PAGE/sizeof(uint64_t)},
         .endpoint=p->p_endpoint,.owner=p,.exec_image=1,.private_offset=4*PAGE};
     p->p_seg.p_cr3=live->arena.base;
+    p->p_seg.p_cr3_v=live->arena.words;p->p_seg.p_cr3_pages=SERVICE_TABLES;
+    p->p_seg.p_cr3_phys_bits=boot.current.physical_bits;
     exec_start.endpoint=p->p_endpoint;exec_start.pc=p->p_reg.pc;
     exec_start.sp=p->p_reg.sp;exec_start.ps=p->p_reg.bx;exec_start.pending=1;exec_start.prior=prior;
     fixture[0]=(struct amd64_kernel_user_leaf){0x400000,10*PAGE,AMD64_ROOT_USER};
@@ -131,6 +148,12 @@ static struct service_root *setup(int reverse)
     assert(private_root_retire_preflight(prior,observed,exec_start.previous_role,&n)==OK&&n==2);
     assert(exec_start.previous_role[0]==NATIVE_RETIRE_OWNED &&
         exec_start.previous_role[1]==NATIVE_RETIRE_OWNED);
+    exec_start.transaction=1;
+    exec_receipts[2]=(struct native_exec_receipt){
+        .identity={.transaction=1,.old_root=prior->arena.base,
+            .new_root=live->arena.base,.resident_count=n,.owned_count=n},
+        .endpoint=p->p_endpoint
+    };
     return prior;
 }
 int main(void)
@@ -167,6 +190,13 @@ int main(void)
         assert(p->p_seg.p_cr3==live->arena.base&&service_slot(p)==live&&!p->p_rts_flags);
         for(size_t i=2*PAGE/sizeof(uint64_t);i<4*PAGE/sizeof(uint64_t);++i)assert(tables[i]==0);
         assert(tables[4*PAGE/sizeof(uint64_t)]!=0);
+        assert(exec_receipts[2].completed&&!exec_receipts[2].checked);
+        struct pt64_exec_retirement_receipt_request receipt=exec_receipts[2].identity;
+        proc_ptr=initial_vm;
+        assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
+        receipt.ack=1;
+        assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
+        assert(!exec_receipts[2].identity.transaction);
         puts("PASS: actual final exec retires only predecessor in alternating slots");
     }
     for(int bad=0;bad<6;++bad) {
@@ -235,6 +265,33 @@ int main(void)
         assert(amd64_frame_unpin(&frame_roles,11));
     }
     puts("PASS: typed root retirement preserves independent owned and borrowed lifetimes (32 lifecycles)");
+    for (unsigned i=0;i<32;++i) {
+        struct service_root *prior=setup(i%2);
+        struct proc *p=&procs[2];
+        uint64_t old_root=prior->arena.base,current_root=p->p_seg.p_cr3;
+        amd64_boot_exec_finish(p);
+        assert(exec_receipts[2].completed);
+        /* The normal successor exits before VM reaps the predecessor. */
+        fixture[0]=(struct amd64_kernel_user_leaf){0x400000,12*PAGE,AMD64_ROOT_USER};
+        fixture[1]=(struct amd64_kernel_user_leaf){boot.public_page.user_va,boot.public_page.phys,AMD64_ROOT_USER};
+        fixture_count=2;p->p_rts_flags=RTS_PROC_STOP;
+        assert(release_address_space(p)==OK);
+        p->empty=1; /* do_clear's ordinary free-slot publication */
+        assert(exec_receipts[2].identity.old_root==old_root&&
+            exec_receipts[2].identity.new_root==current_root&&
+            exit_receipts[2].root==current_root);
+        assert(!marked(10*PAGE)&&!marked(11*PAGE)&&!marked(12*PAGE));
+        proc_ptr=initial_vm;
+        struct pt64_exec_retirement_receipt_request receipt=exec_receipts[2].identity;
+        assert(amd64_boot_exit_receipt(p->p_endpoint,current_root,0)==OK);
+        assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
+        receipt.ack=1;
+        assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
+        assert(amd64_boot_exit_receipt(p->p_endpoint,current_root,1)==OK);
+        assert(!exec_receipts[2].identity.transaction&&!exit_receipts[2].root);
+        assert(released_roots.count==2);
+    }
+    puts("PASS: completed predecessor receipt survives ordinary SYS_CLEAR and VM acknowledges both generations (32 lifecycles)");
     return 0;
 }
 C

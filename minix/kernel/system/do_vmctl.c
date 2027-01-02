@@ -22,6 +22,18 @@ int do_vmctl(struct proc * caller, message * m_ptr)
   int proc_nr;
 #if defined(__x86_64__) && defined(__LP64__)
   if (!caller || caller->p_nr != VM_PROC_NR) return EPERM;
+  /* A completed exec receipt may outlive the current endpoint. Copy only
+   * the exact scalar request from the trusted VM; never map a retired root. */
+  if (m_ptr->SVMCTL_PARAM == VMCTL_AMD64_EXEC_RECEIPT) {
+      struct pt64_exec_retirement_receipt_request request;
+      if (caller != proc_addr(VM_PROC_NR) || m_ptr->SVMCTL_PTROOT ||
+          m_ptr->m_vmctl_request.reserved || !m_ptr->SVMCTL_PTROOT_V ||
+          m_ptr->SVMCTL_VALUE != sizeof(request)) return EPERM;
+      int r=data_copy(VM_PROC_NR,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+          KERNEL,(vir_bytes)&request,sizeof(request));
+      if (r!=OK) return r;
+      return amd64_boot_exec_receipt(m_ptr->SVMCTL_WHO,&request);
+  }
   /* A receipt refers to an already cleared endpoint. Never pass it
    * through the live endpoint lookup or accept a virtual root pointer. */
   if (m_ptr->SVMCTL_PARAM == VMCTL_AMD64_EXIT_RECEIPT) {

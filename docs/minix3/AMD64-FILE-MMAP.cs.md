@@ -810,3 +810,18 @@ ověřuje 64 cyklů rezervace, rollbacku, opakovaného použití a nezávislé
 souběžné záznamy, včetně běžného vyčerpání kapacity. ELF64 objekt pagetable
 zvětšuje BSS přibližně o 254 KiB. Samostatné potvrzení dokončeného vyřazení
 kernelem a souborové fork/exec/exit zůstávají podmínkou povolení mmap.
+
+Výhradní transakce exec nyní předává přesný původní kořen, monotónní
+identifikátor transakce a očekávané role stránek. Kernel stále nezávisle
+kontroluje vlastní snímek a žurnál rolí před publikací. Omezené skalární
+potvrzení dokončení pro konkrétní slot přetrvá finální SYS_EXEC i následné
+SYS_CLEAR; důvěryhodný VM ověřuje oba kořeny, přesnou generaci endpointu,
+transakci a počty rezidentních rolí. Běžný úklid potvrzuje až po uvolnění
+ověřeného původního obrazu; při ukončení VM zkontroluje obě potvrzení
+před uvolněním kteréhokoli obrazu a potvrdí nejprve dokončený exec, potom
+exit. Žádné potvrzení nedává přístup k paměti ani právo mapovat.
+Výhradní inventura i omezení souborového mmap zůstávají beze změny.
+Testy skutečných hostitelských zdrojových funkcí ověřují běžné potvrzení
+a 32 běžných ukončení s nevyřízeným dokončeným předchůdcem exec, včetně
+VM žurnálu a pořadí uvolnění, běžně i pod UBSan. Nativní QEMU mmap a SATA
+zatím nejsou ověřeny.

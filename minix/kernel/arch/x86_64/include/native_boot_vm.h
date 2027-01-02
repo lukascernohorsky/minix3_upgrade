@@ -71,6 +71,7 @@ int amd64_boot_exec_detach(struct proc *, vir_bytes, phys_bytes);
 int amd64_boot_commit_exec(struct proc *, const struct pt64_exec_bind *);
 int amd64_boot_exec_ready(struct proc *, vir_bytes, vir_bytes, vir_bytes);
 void amd64_boot_exec_finish(struct proc *);
+int amd64_boot_exec_receipt(endpoint_t, const struct pt64_exec_retirement_receipt_request *);
 int amd64_boot_exit_receipt(endpoint_t, phys_bytes, int);
 int amd64_boot_service_anon_map(struct proc *, uint64_t, uint64_t, int, int);
 int amd64_boot_user_anon_map(struct proc *, uint64_t, uint64_t, int, int);

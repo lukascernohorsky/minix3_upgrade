@@ -1047,8 +1047,10 @@ static struct retired_exec_slot {
     int valid;
     size_t journal_count;
     endpoint_t journal_endpoint;
-    phys_bytes journal_root;
+    phys_bytes journal_root,journal_new_root;
+    uint64_t journal_transaction;
 } retired_execs[NR_PROCS];
+static uint64_t native_exec_transaction;
 
 /* A bounded, process-shared journal. Independent retired images consume
  * only their actual record count; no allocation is needed after commit.
@@ -1127,6 +1129,8 @@ static int native_retired_journal_release(int slot)
     record->journal_count=0;
     record->journal_endpoint=NONE;
     record->journal_root=0;
+    record->journal_new_root=0;
+    record->journal_transaction=0;
     return OK;
 }
 
@@ -1283,12 +1287,34 @@ pt_release_image(struct vmproc *image,struct pt64_vm_boot_page *pages,
     slot->fork_root=0;
 }
 
-/* Reap a predecessor only after the current sealed image has become
- * usable. CHECK_PAGE requires the exact admitted root and no VM/boot
- * inhibit. Final SYS_EXEC clears that inhibit only after the kernel
- * has retired the old root and cleared its payload ownership bits.
- * No new privileged operation, root pointer or frame ID is accepted.
- * A VM without further traffic can keep one predecessor until exit. */
+/* Natively completed predecessor receipt, separate from the exit receipt.
+ * It contains only the scalar identities already bound by the journal. */
+static int native_exec_receipt(const struct retired_exec_slot *record,
+    phys_bytes current_root,int ack)
+{
+    if (!record->valid || !record->journal_transaction ||
+        !record->journal_count || record->journal_count>PT64_BOOT_BIND_PAGES ||
+        !record->journal_root || record->journal_new_root!=current_root)
+        return EFAULT;
+    struct pt64_exec_retirement_receipt_request request={
+        .transaction=record->journal_transaction,
+        .old_root=record->journal_root,.new_root=record->journal_new_root,
+        .resident_count=record->journal_count,
+        .owned_count=record->journal_count,.ack=ack
+    };
+    message m;
+    memset(&m,0,sizeof(m));
+    m.SVMCTL_WHO=record->journal_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_RECEIPT;
+    m.SVMCTL_PTROOT_V=&request;
+    m.SVMCTL_VALUE=sizeof(request);
+    return _kernel_call(SYS_VMCTL,&m);
+}
+
+/* Reap only after the sealed successor is usable and the kernel confirms
+ * the completed predecessor transaction. The old root is a scalar
+ * identity, never a pointer into retired tables. A VM without further
+ * traffic can keep one predecessor until exit. */
 void
 pt_reap_native_exec(void)
 {
@@ -1313,9 +1339,13 @@ pt_reap_native_exec(void)
         if (pt_release_image_preflight(vmp,vmp->vm_endpoint,pages,&count,
                 frames,&frame_count,0)!=OK ||
             pt_release_image_preflight(old,vmp->vm_endpoint,pages,&count,
-                frames,&frame_count,1)!=OK)
+                frames,&frame_count,1)!=OK ||
+            native_exec_receipt(retired,live->kernel_root,0)!=OK)
             continue;
+        const phys_bytes current_root=live->kernel_root;
         pt_release_image(old,pages,count);
+        if (native_exec_receipt(retired,current_root,1)!=OK)
+            panic("VM: native predecessor receipt acknowledgment");
         if (native_retired_journal_release(i)!=OK)
             panic("VM: native predecessor journal release");
         memset(retired,0,sizeof(*retired));
@@ -1367,9 +1397,13 @@ pt_release_user_root(struct vmproc *vmp)
     const endpoint_t endpoint=vmp->vm_endpoint;
     int r=native_exit_receipt(endpoint,root,0);
     if (r!=OK) return r;
+    if (retired->valid && (r=native_exec_receipt(retired,root,0))!=OK)
+        return r;
     for (size_t j=0;j<n;j++)
         pt_release_image(images[j],pages[j],count[j]);
     if (retired->valid) {
+        if (native_exec_receipt(retired,root,1)!=OK)
+            panic("VM: native predecessor receipt exit acknowledgment");
         if (native_retired_journal_release(vmp->vm_slot)!=OK)
             panic("VM: native predecessor journal exit release");
         memset(retired,0,sizeof(*retired));
@@ -1630,9 +1664,12 @@ pt_commit_native_exec(struct vmproc *vmp)
     if (pt_native_predecessor_matches_exclusive(predecessor,predecessor_count,
             old_pages,old_count)!=OK) return EFAULT;
     exec_pending.bind.previous_count=old_count;
-    for (size_t i=0;i<old_count;++i)
+    exec_pending.bind.previous_root=oldslot->kernel_root;
+    for (size_t i=0;i<old_count;++i) {
         exec_pending.bind.previous[i]=(struct pt64_vm_boot_page){old_pages[i].va,
             old_pages[i].phys,old_pages[i].prot};
+        exec_pending.bind.previous_role[i]=PT64_EXEC_PREVIOUS_OWNED;
+    }
     struct vmproc *child=&exec_pending.vmp;
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot || slot->kernel_root || child->vm_pt.state!=PT64_VM_INACTIVE)
@@ -1643,9 +1680,13 @@ pt_commit_native_exec(struct vmproc *vmp)
     m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_COMMIT;
     m.SVMCTL_PTROOT_V=&exec_pending.bind;
     m.SVMCTL_VALUE=sizeof(exec_pending.bind);
+    if (native_exec_transaction==UINT64_MAX) return EOVERFLOW;
     int r=native_retired_journal_reserve(vmp->vm_slot,vmp->vm_endpoint,
         oldslot->kernel_root,predecessor,predecessor_count);
     if (r!=OK) return r;
+    exec_pending.bind.transaction=++native_exec_transaction;
+    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
+    retired->journal_transaction=exec_pending.bind.transaction;
     r=_kernel_call(SYS_VMCTL,&m);
     if (r!=OK) {
         if (native_retired_journal_release(vmp->vm_slot)!=OK)
@@ -1664,7 +1705,7 @@ pt_commit_native_exec(struct vmproc *vmp)
     slot->kernel_endpoint=vmp->vm_endpoint;
     /* Keep all old metadata and private tables until the final register
      * publication is independently proven by the existing root checks. */
-    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
+    retired->journal_new_root=root;
     retired->image=*vmp;
     map_exec_regions_reparent(&retired->image);
     *vmp=*child;

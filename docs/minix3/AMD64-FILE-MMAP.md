@@ -830,3 +830,18 @@ lifecycles and independent interleaved records, plus normal capacity
 exhaustion and reuse; the ELF64 pagetable object adds roughly 254 KiB BSS.
 The explicit completed kernel receipt and full file-backed fork/exec/exit
 transaction still require qualification before changing admission.
+
+The owned-only exec bind now includes the exact previous root, a monotone
+transaction identifier and expected leaf roles. The kernel still checks
+its own snapshot and independent role journal before publication.
+A bounded per-slot scalar completion receipt survives final SYS_EXEC and
+a later SYS_CLEAR; the trusted VM verifies both root identities, exact
+endpoint generation, transaction and resident role counts. The active
+reaper acknowledges only after releasing the checked predecessor;
+on exit, VM checks both receipts before releasing either image and
+acknowledges the completed exec first, then the exit receipt. Neither
+receipt allows memory access or mapping. The old owned-only inventory
+and file mmap gate are unchanged. Actual source host fixtures exercise
+normal check/ack and 32 ordinary exits with an outstanding completed
+exec predecessor, including the VM journal and release ordering, in
+normal and UBSan modes. Native QEMU file mmap and SATA remain unqualified.

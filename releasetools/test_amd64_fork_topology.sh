@@ -49,6 +49,7 @@ cat > "$work/test.c" <<'C'
 #define panic(...) abort()
 #define __arraycount(a) (sizeof(a)/sizeof((a)[0]))
 #define VMCTL_AMD64_VERIFY_USER_CACHE 99
+#define VMCTL_AMD64_EXEC_RECEIPT 54
 #define SYS_VMCTL 1
 typedef uint64_t phys_bytes,vir_bytes,u64_t,vmctl_pdbr_t;
 typedef int endpoint_t;
@@ -90,7 +91,7 @@ struct vmproc {
     avl_t vm_regions_avl;
 };
 static struct vmproc vmproc[NR_PROCS];
-static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root;} retired_execs[NR_PROCS];
+static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root,journal_new_root;uint64_t journal_transaction;} retired_execs[NR_PROCS];
 static struct {uint64_t user_end;} kernel_boot_info={UINT64_C(1)<<47};
 static unsigned allocs,live,fail_at;
 static unsigned transfers,fail_transfer,track_owners,released_frames[5];
@@ -201,7 +202,9 @@ static int native_pt_target(pt_t *pt,endpoint_t *ep,phys_bytes *root){
     assert(pt==&vmproc[5].vm_pt);*ep=vmproc[5].vm_endpoint;*root=0x9000;return OK;
 }
 static int sys_vmctl_get_pdbr(endpoint_t ep,vmctl_pdbr_t *root){assert(ep==vmproc[5].vm_endpoint);*root=0x9000;return OK;}
+static int fixture_exec_receipt(message *m);
 static int _kernel_call(int call,message *m){
+    if(m->SVMCTL_PARAM==VMCTL_AMD64_EXEC_RECEIPT){assert(call==SYS_VMCTL);return fixture_exec_receipt(m);}
     const vir_bytes base=MINIX_AMD64_USER_ANON_BASE;
     assert(call==SYS_VMCTL&&m->SVMCTL_WHO==vmproc[5].vm_endpoint&&
         m->SVMCTL_PARAM==VMCTL_AMD64_VERIFY_USER_CACHE&&m->SVMCTL_VALUE==1);
@@ -253,6 +256,8 @@ sed -n '/^static int native_borrowed_file_slot(/,/^}/p; /^int map_native_borrowe
 sed -n '/^int map_native_predecessor_inventory(/,/^}/p' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
+sed -n '/^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$work/test.c"
+sed -n '/^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int pt_verify_native_predecessor_files(/,/^}/p; /^static int pt_native_predecessor_matches_exclusive(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^int pt_verify_native_borrowed_inventory(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
@@ -265,6 +270,18 @@ awk '/^int map_retired_exec_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
 awk '/^int map_boot_regions_check\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
+static unsigned receipt_calls;
+static int fixture_exec_receipt(message *m)
+{
+    const struct pt64_exec_retirement_receipt_request *req=m->SVMCTL_PTROOT_V;
+    assert(m->SVMCTL_WHO==vmproc[6].vm_endpoint && !m->SVMCTL_PTROOT &&
+        m->SVMCTL_VALUE==sizeof(*req));
+    assert(req->transaction==7&&req->old_root==0xa000&&req->new_root==0xb000 &&
+        req->resident_count==1&&req->owned_count==1&&!req->borrowed_count &&
+        req->ack==receipt_calls);
+    ++receipt_calls;
+    return OK;
+}
 static void init(struct vmproc *p,int state)
 {
     memset(p,0,sizeof(*p));p->vm_slot=(int)(p-vmproc);p->vm_pt.state=state;
@@ -430,7 +447,12 @@ static void check_typed_predecessor(void)
     assert(native_retired_journal_release(5)==OK);
     assert(map_native_predecessor_inventory(other_old,&other_pin,1,other_pages,&other_count,1)==OK);
     assert(native_retired_journal_matches(6,other_old->vm_endpoint,0xa000,other_pages,other_count)==OK);
+    retired_execs[6].journal_transaction=7;retired_execs[6].journal_new_root=0xb000;
+    receipt_calls=0;
+    assert(native_exec_receipt(&retired_execs[6],0xb000,0)==OK);
+    assert(native_exec_receipt(&retired_execs[6],0xb000,1)==OK&&receipt_calls==2);
     assert(native_retired_journal_release(6)==OK);
+    assert(!retired_execs[6].journal_transaction&&!retired_execs[6].journal_new_root);
     *other=*other_old;retired_execs[6].valid=0;other->vm_regions_avl.r[0]->parent=other;
     clear_source(other);
     *p=*old;retired_execs[5].valid=0;

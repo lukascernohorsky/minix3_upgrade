@@ -556,3 +556,15 @@ neúspěchu; kontrola přístupu, úspěšné i suspendované deskriptory se nem
 Běžná i UBSan zkouška prochází. Povinná skutečná hostovaná fixture odděluje
 zkrácení prázdného souboru, přidání přesné délky a přepsání s přesným čtením.
 Příčinná souvislost s chybou zápisu v hostu dosud není prokázána.
+
+#### Omezená nativní bootovací rezerva po zavedení žurnálu
+
+CI148 (`4efb84f9`) naměřilo 5029/5120 celkových stránek přihlašovacího
+obrazu v IPC56 a skutečnou potřebu 5152 stránek v IPC120, kde rezerva 5120
+správně odmítla plán dvanácti obrazů. Instalační varianta IPC56 potřebovala
+4968 stránek a dospěla k nezměněné kontrole souborového mmap. Produkční BIOS
+i EFI loader nyní požadují omezený pool 5376 stránek (21 MiB), tedy o 1 MiB
+více než dřívější rezerva. Nadále se ověřuje skutečná rezervace fyzické paměti,
+nepřekrývání, maximum 16384 stránek i celkové a dílčí limity obrazů. Nové
+potvrzovací struktury a přesný IPC120 instalační obraz vyžadují skutečné
+ověření; větší reálná rezerva neznamená úspěch souborového mmap ani SATA.
