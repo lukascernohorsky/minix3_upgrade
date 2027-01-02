@@ -509,3 +509,52 @@ listu, nesprávného rámce, ochrany, volajícího a neplatného kořene i
 identitu po nezávislém unpin. Brána nových souborových mapování zůstává
 uzavřena do dokončení skutečné koherence, fork/COW, obnovení odložených
 operací kernelu a plné kvalifikace. Úspěch SATA instalace není doložen.
+
+## Runcom #138: diagnostika sestavení a statistiky VM
+
+Runcom [#138](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53272092880)
+na 730e021e87f0851e3c0ab26febd4fbe43d73f818 selhal v obou IPC
+profilech. Nezávislý firmware fixture se již linkuje a vykonává
+očekávané negativní kontroly; OVMF dosáhne skutečného login promptu
+vývojového ISO s RAM-root. Archivní test stále selhává na
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED`; samotná funkčnost MFS není
+kvalifikací instalátoru. Panic VM s neplatným vstupním bodem a odmítnutí
+chybějícího modulu jsou záměrné stávající negativní kontroly, nikoli
+paniky produkčního bootu.
+
+* Prázdná nespustitelná GNU-stack metadata v produkčních MINIX x86
+  assemblerových zdrojích a generovaném ELF objektu MFS RAM disku
+  řeší hlášené chybějící poznámky a odvozená varování o spustitelném
+  zásobníku přímo na vstupu linkování, nikoli potlačením varování či
+  přepsáním politiky linkeru. Instrukce a ABI i386 se nemění.
+  Kontrola skutečných assemblerových zdrojů a RAM disku prošla lokálně
+  v obou staged SDK profilech (24 ELF32 a 23 ELF64 assemblerových
+  vstupů v každém, shodná data RAM disku a výchozí RW/NX zásobník).
+* MFS/PFS opakovaně hlásily selhání získání statistik VM a zvolily
+  1024 bufferů. Nativní VM_INFO nově vrací skutečných pět souhrnných
+  čítačů uvnitř stávající IPC zprávy, bez kopírování mezi adresními
+  prostory do filesystemu. Stávající autorizace VM_INFO a ověření
+  endpointu platí dál, původní požadavek s ukazatelem a ABI i386
+  se nemění. Obě IPC šířky prošly host fixture skutečných těl volání
+  s UBSan i bez něj, včetně neúspěšných/neplatných odpovědí,
+  neplatného endpointu a nenulové výplně požadavku. Pokud bude náhradní
+  hodnota stále nutná, hlášení filesystemu nově obsahuje vrácenou
+  chybu VM. Skutečné C jednotky statistik VM a cache filesystemu
+  se přeložily jako ELF32 i ELF64 pro oba staged SDK; produkční VM
+  support link gate a kontroly architektury/string manifestu prošly.
+  Původní logy její kód neuváděly; potvrzení nativního
+  přenosu a velikosti cache je nutné na cílovém systému.
+* Vývojové ISO nově zpřístupňuje stejnou EFI aplikaci a moduly loaderu
+  v ISO filesystemu jako ve vložené ESP; řeší varování xorriso o
+  chybějícím EFI/BOOT. Tvorba média ověřuje kontrolní součty
+  extrahovaných souborů i přesný readback vloženého FAT16 obrazu.
+  Syntaxe skriptu prošla lokálně; prostředí nemá xorriso ani QEMU,
+  takže skutečné sestavení ISO a firmware boot změny musí ověřit CI.
+  Jde nadále výhradně o vývojové RAM-root médium.
+
+Skutečná dynamická transakce služeb RS stále končí ENOTSUP (-86).
+Náhradní datum RTC, selhání block skriptu devmand, chybějící
+/sys/events a zařízení RNG nejsou pouhá kosmetická varování.
+Vyžadují dokončení autorizovaného zveřejnění služeb a životního cyklu
+zařízení. Tyto odmítací podmínky ani brány nativního souborového mmap
+a instalace na SATA nebyly odstraněny.

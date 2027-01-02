@@ -168,3 +168,8 @@ END(memmove)
 END(bcopy)
 #endif
 #endif
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

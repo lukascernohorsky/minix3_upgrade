@@ -806,6 +806,8 @@
 #define VMIW_STATS			1
 #define VMIW_USAGE			2
 #define VMIW_REGION			3
+/* Native VM aggregate stats use five fixed-width words in the reply. */
+#define VMIW_STATS_INLINE		4
 
 #define VM_RS_UPDATE		(VM_RQ_BASE+41)
 

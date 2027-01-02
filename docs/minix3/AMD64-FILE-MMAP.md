@@ -525,3 +525,52 @@ wrong-permission, wrong-caller and stale-root rejection, and identity
 after independent unpin. New file mappings remain gated pending actual
 coherence, fork/COW, deferred kernel operation resume and full
 qualification. No SATA installation success is claimed.
+
+## Runcom #138: build diagnostics and VM statistics
+
+Runcom [#138](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53272092880)
+on 730e021e87f0851e3c0ab26febd4fbe43d73f818 completed with failure
+in both IPC profiles. The independent firmware fixture now links and
+runs its expected negative controls; OVMF reaches the real development
+ISO RAM-root login prompt. The archive test still fails at
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED`; MFS alone is not installer
+qualification. The invalid-entry VM panic and missing-module rejection
+are deliberate existing negative controls, not production boot panics.
+
+* Add empty, non-executable GNU-stack metadata to the production MINIX
+  x86 assembler sources and generated MFS RAM-disk ELF object. This
+  addresses the reported missing-note and propagated executable-stack
+  linker diagnostics at their inputs, not by suppressing warnings or
+  overriding the linker stack policy. The i386 instructions and ABI
+  are unchanged. The actual assembly-source and RAM-disk check passed
+  locally for both staged SDK profiles (24 ELF32 and 23 ELF64 assembler
+  inputs each, unchanged RAM-disk data, default linked RW/NX stack).
+* MFS/PFS repeatedly reported failure obtaining VM statistics and
+  selected 1024 buffers. Native VM_INFO now returns the real five
+  aggregate counters inline within the existing message envelope,
+  avoiding a cross-address-space copy to the filesystem. The existing
+  VM_INFO authorization and endpoint validation remain in force; the
+  legacy pointer request and i386 ABI are unchanged. Both IPC widths
+  passed host fixtures of the actual call bodies with and without
+  UBSan, including failed/malformed replies, invalid endpoint and
+  nonzero request padding. If the filesystem fallback is still
+  necessary, its diagnostic now includes the returned VM error.
+  Actual ELF32 and ELF64 VM-statistics and filesystem-cache C units
+  compiled in both staged SDKs; the ordinary production VM support
+  link gate and architecture/string-manifest checks passed locally.
+  The original logs did not identify that error; target confirmation
+  of the inline path and cache sizing is required.
+* The development ISO now exposes the same EFI application and loader
+  modules in the ISO filesystem as in its embedded ESP, addressing
+  xorriso's missing EFI/BOOT tree warning. Image creation checks
+  extracted file hashes as well as exact embedded FAT16 readback.
+  The shell syntax passes locally; this environment lacks xorriso and
+  QEMU, so actual ISO construction and firmware boot of the changed
+  image require CI. The medium remains development RAM-root only.
+
+The actual RS dynamic service transaction still stops at ENOTSUP
+(-86); the RTC fallback date, devmand block script failure, missing
+/sys/events and absent RNG device are not treated as cosmetic
+warnings. They require authorized service publication and device
+lifecycle completion. Neither those refusals nor the native file
+mmap or SATA installation gate have been removed.

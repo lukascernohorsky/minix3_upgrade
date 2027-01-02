@@ -77,7 +77,7 @@ static int fs_bufs_heuristic(int minbufs, fsblkcnt_t btotal,
 	fsblkcnt_t bused, int blocksize)
 {
   struct vm_stats_info vsi;
-  int bufs;
+  int bufs, r;
   u32_t kbytes_used_fs, kbytes_total_fs, kbcache, kb_fsmax;
   u32_t kbytes_remain_mem;
 
@@ -85,10 +85,11 @@ static int fs_bufs_heuristic(int minbufs, fsblkcnt_t btotal,
    * portion of the used FS, and at most a certain %age of remaining
    * memory
    */
-  if(vm_info_stats(&vsi) != OK) {
+  if((r = vm_info_stats(&vsi)) != OK) {
 	bufs = 1024;
 	if(!quiet)
-	  printf("fslib: heuristic info fail: default to %d bufs\n", bufs);
+	  printf("fslib: heuristic info fail: default to %d bufs (VM_INFO %d)\n",
+	    bufs, r);
 	return bufs;
   }
 

@@ -93,14 +93,24 @@ if [ "$mode" = both ]; then
     test "$(wc -c < "$work/iso/efi-boot.img")" -eq 32505856
     test "$(hex_at "$work/iso/efi-boot.img" 54 8)" = 4641543136202020
     test "$(hex_at "$work/iso/efi-boot.img" 510 2)" = 55aa
-    cp "$work/tree/README.TXT" "$work/iso/"
+    # Also expose the complete EFI tree and loader modules as ordinary
+    # ISO files, so file-copy USB preparation uses the same payload.
+    cp -R "$work/tree/." "$work/iso/"
     iso="$work/result/minix-amd64-dev-ram.iso"
     xorriso -as mkisofs -R -V MINIX3_AMD64_DEV_RAM -e efi-boot.img -no-emul-boot -o "$iso" "$work/iso"
     xorriso -indev "$iso" -report_el_torito plain > "$work/catalog" 2>&1
     grep -Eq 'El Torito boot img.*UEFI.* y .*none' "$work/catalog"
     xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract /efi-boot.img "$work/extracted.img"
     cmp "$work/iso/efi-boot.img" "$work/extracted.img"
-    echo "PASS: actual EFI El Torito ISO, full embedded FAT16 image readback"
+    mkdir -p "$work/iso-files"
+    (cd "$work/tree" && find . -type f -print | LC_ALL=C sort) > "$work/iso-files.list"
+    while IFS= read -r file; do
+        path=${file#./}
+        mkdir -p "$work/iso-files/$(dirname "$path")"
+        xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract "/$path" "$work/iso-files/$path" >/dev/null 2>&1
+    done < "$work/iso-files.list"
+    (cd "$work/iso-files" && sha256sum -c "$work/result/MODULE-SHA256SUMS")
+    echo "PASS: actual EFI El Torito ISO, full embedded FAT16 image readback and matching ISO EFI tree"
 else
     echo "USB image only; ISO not built"
 fi

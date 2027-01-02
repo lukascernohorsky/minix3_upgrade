@@ -125,6 +125,9 @@ int do_info(message *m)
 
 	switch(m->m_lsys_vm_info.what) {
 	case VMIW_STATS:
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	case VMIW_STATS_INLINE:
+#endif
 		vsi.vsi_pagesize = VM_PAGE_SIZE;
 		vsi.vsi_total = total_pages;
 		memstats(&dummy, &free_pages, &largest_contig);
@@ -132,6 +135,23 @@ int do_info(message *m)
 		vsi.vsi_largest = largest_contig;
 
 		get_stats_info(&vsi);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+		if (m->m_lsys_vm_info.what == VMIW_STATS_INLINE) {
+			/* This is an ordinary VM_INFO reply, not a copy to an
+			 * arbitrary address. Require an empty request payload
+			 * apart from the selector and zero every reply word. */
+			if (m->m_u32.data[0] != VMIW_STATS_INLINE) return EINVAL;
+			for (size_t i=1; i<__arraycount(m->m_u32.data); ++i)
+				if (m->m_u32.data[i]) return EINVAL;
+			memset(&m->m_u64, 0, sizeof(m->m_u64));
+			m->m_u64.data[0] = vsi.vsi_pagesize;
+			m->m_u64.data[1] = vsi.vsi_total;
+			m->m_u64.data[2] = vsi.vsi_free;
+			m->m_u64.data[3] = vsi.vsi_largest;
+			m->m_u64.data[4] = vsi.vsi_cached;
+			return OK;
+		}
+#endif
 
 		addr = (vir_bytes) &vsi;
 		size = sizeof(vsi);
