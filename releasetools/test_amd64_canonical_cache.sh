@@ -50,13 +50,16 @@ cat > "$work/test.c" <<'C'
 #define hash_final(a,b,c) do {(c)^=(a)^(b);} while(0)
 typedef uint64_t u64_t,phys_bytes,vir_bytes;
 typedef uint32_t u32_t;
-typedef struct mem_type {int x;} mem_type_t;
-static struct mem_type mem_type_anon,mem_type_anon_contig,mem_type_cache,mem_type_mappedfile;
 struct phys_region;struct vir_region;struct vmproc;
+typedef struct mem_type {int (*ev_unreference)(struct phys_region *);} mem_type_t;
+static int unreference_placeholder(struct phys_region *);
+static struct mem_type mem_type_anon,mem_type_anon_contig,
+    mem_type_cache={unreference_placeholder},mem_type_mappedfile;
+#define USE(p,body) do {(void)(p);body} while(0)
 struct fdref {dev_t dev;ino_t ino;};
 struct phys_block {struct phys_region *firstregion;phys_bytes phys;u32_t refcount;unsigned flags;};
 struct phys_region {struct phys_block *ph;struct vir_region *parent;struct mem_type *memtype;struct phys_region *next_ph_list;vir_bytes offset;};
-struct vir_region {vir_bytes vaddr,length;unsigned flags;struct vmproc *parent;mem_type_t *def_memtype;
+struct vir_region {vir_bytes vaddr,length;unsigned flags;struct vmproc *parent;mem_type_t *def_memtype;struct phys_region *page;
  union {struct phys_block *pb_cache;struct {int inited;struct fdref *fdref;u64_t offset;unsigned clearend;} file;} param;};
 struct vmproc {int vm_endpoint,vm_slot,vm_flags;void *vm_boot;struct {int state;} vm_pt;};
 static struct vmproc vmproc[NR_PROCS];
@@ -88,13 +91,14 @@ static struct vir_region *map_page_region(struct vmproc *p,vir_bytes min,vir_byt
     flags==(VR_ANON|VR_WRITABLE)&&mf==0&&mt==&mem_type_cache);
  mapped_region=(struct vir_region){.vaddr=min,.length=bytes};return &mapped_region;
 }
+static void release_placeholder(struct vir_region *r);
 static int map_unmap_region(struct vmproc *p,struct vir_region *r,vir_bytes off,vir_bytes bytes){
- assert(p==&vmproc[MFS_PROC_NR]&&r==&mapped_region&&off==0&&bytes==r->length);++rollbacks;return OK;
+ assert(p==&vmproc[MFS_PROC_NR]&&r==&mapped_region&&off==0&&bytes==r->length);release_placeholder(r);++rollbacks;return OK;
 }
 static int map_pf(struct vmproc *p,struct vir_region *r,vir_bytes off,int wr,void *cb,void *st,int n,int *io){
  assert(p==&vmproc[MFS_PROC_NR]&&r==&mapped_region&&!off&&wr==1&&!cb&&!st&&!n&&io&&r->param.pb_cache);
  if(map_fail){r->param.pb_cache=NULL;return ENOMEM;}
- ++maps;r->param.pb_cache=NULL;return OK;
+ release_placeholder(r);++maps;r->param.pb_cache=NULL;return OK;
 }
 C
 cat minix/servers/vm/cache.h >> "$work/test.c"
@@ -105,9 +109,20 @@ static void *node_alloc(size_t bytes){
  void *p=calloc(1,bytes);assert(p);++nodes;return p;
 }
 static void node_free(struct cached_page *p){assert(p&&nodes);--nodes;free(p);}
-static void block_free(struct phys_block *p){assert(!p->refcount);}
+static void block_free(struct phys_block *p){assert(!p->refcount);if(p->phys==MAP_NONE){assert(nodes);--nodes;free(p);}}
+static void region_free(struct phys_region *p){assert(nodes);--nodes;free(p);}
+static void physblock_set(struct vir_region *r,vir_bytes off,struct phys_region *p){assert(!off);r->page=p;}
+static int unreference_placeholder(struct phys_region *p){assert(p->ph->phys==MAP_NONE && !p->ph->refcount);return OK;}
 #define SLABALLOC(x) ((x)=node_alloc(sizeof(*(x))))
-#define SLABFREE(x) _Generic((x),struct cached_page*:node_free,struct phys_block*:block_free)(x)
+#define SLABFREE(x) _Generic((x),struct cached_page*:node_free,struct phys_block*:block_free,struct phys_region*:region_free)(x)
+C
+# Use real ownership primitives for the temporary metadata; the mock
+# page-table boundary does not publish cache leaves in this fixture.
+sed -n '/^struct[[:space:]]*phys_block \*pb_new(/,/^\/\* Copy and initialize an independent candidate/p' minix/servers/vm/pb.c | sed '$d' >> "$work/test.c"
+cat >> "$work/test.c" <<'C'
+static void release_placeholder(struct vir_region *r){
+ if(r->page){struct phys_region *pr=r->page;assert(pr->ph->phys==MAP_NONE);pb_unreferenced(r,pr,1);region_free(pr);}
+}
 C
 sed -n '/^static inline int pb_mapping_refs_match(/,/^}/p; /^static inline int pb_cache_only(/,/^}/p; /^static inline int pb_exclusive_mapping(/,/^}/p' minix/servers/vm/region.h >> "$work/test.c"
 sed -n '/^#define HASHSIZE/,/^int cache_freepages(/p' minix/servers/vm/cache.c | sed '$d' >> "$work/test.c"
@@ -167,8 +182,12 @@ static void run(void){
  newer.firstregion=&reader;pb.next_ph_list=NULL;--newer.refcount;
  assert(map_status(9,&mapped)==EBUSY&&mapped==MAP_FAILED&&rollbacks==1&&canonical()->ino==8);
  assert(map_status(VMC_NO_INODE,&mapped)==EBUSY&&mapped==MAP_FAILED&&rollbacks==2);
+ alloc_fail=1;
+ assert(map_status(8,&mapped)==ENOMEM&&mapped==MAP_FAILED&&rollbacks==3&&
+        canonical()->page==&newer&&newer.refcount==2&&nodes==1);
+ alloc_fail=0;
  map_fail=1;
- assert(map_status(8,&mapped)==EBUSY&&mapped==MAP_FAILED&&rollbacks==3&&canonical()->page==&newer);
+ assert(map_status(8,&mapped)==EBUSY&&mapped==MAP_FAILED&&rollbacks==4&&canonical()->page==&newer);
  map_fail=0;
  assert(map_status(8,&mapped)==OK&&mapped==(void *)MINIX_AMD64_BOOT_ANON_BASE&&maps==2&&canonical()->page==&newer);
  assert(publish(&pc,&c,9)==EBUSY&&canonical()->page==&newer&&canonical()->ino==8&&nodes==1&&

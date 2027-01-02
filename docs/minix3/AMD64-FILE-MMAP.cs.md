@@ -842,3 +842,40 @@ UBSan, včetně čekajících a aktivních FDIO/FDLOOKUP, dokončení callbacku,
 nezávislého čtení a uzavření. Skutečná koordinace abortu zachovává
 bariéru při čekání na kernel a uvolňuje ji po úklidu přípravy. Veřejná
 brána nativního souborového mmap ani oprávnění fork mapování se nemění.
+
+### Připojení cache při nedostatku metadat (po CI 150)
+
+CI 150 na `5c7dadd2ca4ea4e4c337ad5b08356b5c3b555978` v IPC56 i IPC120
+ověřilo nativní boot BIOS/UEFI, přihlášení UID 1001 a RAM archiv. Oba
+guesty hlásí `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`,
+`ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL` a `ARCHIVEQA_FILE_MMAP_ERRNO_86`
+(ENOTSUP), tedy odmítnutí při samotném volání mmap, nikoli úspěšný lazy
+fault. Úspěch host kontroly kontraktu není důkaz funkčního nativního mmap
+ani instalace ze SATA.
+
+Prefill souborového regionu i připojení cache filesystemu nyní rezervují
+metadata fyzického regionu před použitím ukazatele na stránku cache.
+Alokace slabu totiž může vyřadit stránku vlastněnou pouze cache včetně
+jejího záznamu. Prefill používá první vyhledání jen jako nápovědu a po
+alokaci backing vyhledá znovu; zmizelá či jednorázová stránka zůstává
+nerezidentní. Připojení cache filesystemu nejprve rezervuje prázdný slot
+regionu a při selhání alokace nebo publikace mapování region uklidí.
+Nativní LMFS dovoluje náhradní nový buffer jen při skutečném nenalezení
+nebo nepodporované službě cache, nikoli při ENOMEM, EIO či jiném selhání
+připojení. Nedostatek paměti tak nemůže napodobit nepřítomnost živého
+kanonického backingu.
+
+Lokální host testy provádějí produkční správu metadat, vyřazení cache,
+mapování a stavové cesty LMFS s náhradní hranicí tabulek stránek:
+32 cyklů pro každý případ normálně i pod UBSan, včetně vyřazení při obou
+alokacích slabu, neúspěšné alokace, selhání publikace listu, jednorázových
+stránek, zachování kanonických čtenářů a běžné náhradní alokace. Dosavadní
+regrese COW, rollbacku sdíleného zdroje a šířky IPC cache zůstávají.
+Čtyři upravené produkční C jednotky byly přeloženy GCC do ELF32/ELF64
+objektů v oddělených SDK IPC56 a IPC120; x86 build/IPC host regrese prošla.
+Jde o místní pokrytí překladů a testů, nikoliv plný LLVM build či QEMU běh.
+Tato oprava nemění vstupní bránu nativního souborového mmap, bránu RS ani
+kvalifikaci SATA rootu a čisté instalace.
+Rozšířený test vlastnictví prošel také AddressSanitizerem (i v kombinaci
+s UBSan); LeakSanitizer byl vypnut kvůli trasovanému host prostředí.
+Test nezávisle kontroluje vyrovnané čítače alokací a referencí.

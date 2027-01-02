@@ -500,9 +500,10 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 		*bpp=bp;
 		return OK;
 	}
-	if (r==EBUSY) {
-		/* Do not allocate a duplicate ordinary read or overwrite buffer
-		 * while VM still retains the canonical file backing. */
+	if (r!=ENOENT && r!=ENOTSUP) {
+		/* Only a genuine miss (or unsupported cache service) permits
+		 * an independent buffer. Allocation/publication failure can
+		 * leave canonical backing with live user mappings in VM. */
 		bp->lmfs_dev=NO_DEV;
 		put_block(bp,ONE_SHOT);
 		return r;

@@ -157,12 +157,21 @@ int main(void) {
 #if MINIX_IPC_CONFIG_NATIVE_AMD64
     for(unsigned i=0;i<32;i++) {
         struct buf *bp=NULL;
-        reset();map_status=EBUSY;
-        assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==EBUSY&&!bp);
-        assert(lmfs_get_block_ino(&bp,1,1,PEEK,7,0)==EBUSY&&!bp);
-        probe_no_read=1;
-        assert(lmfs_get_block_ino(&bp,1,1,NO_READ,7,0)==EBUSY&&!bp);
-        assert(map_calls==3&&!allocs&&!publishes&&!buf->data);idle();
+        const int transient_errors[]={EBUSY,ENOMEM,EIO,EFAULT};
+        for(unsigned j=0;j<sizeof(transient_errors)/sizeof(*transient_errors);j++) {
+            int error=transient_errors[j];
+            reset();map_status=error;
+            assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==error&&!bp);
+            assert(lmfs_get_block_ino(&bp,1,1,PEEK,7,0)==error&&!bp);
+            probe_no_read=1;
+            assert(lmfs_get_block_ino(&bp,1,1,NO_READ,7,0)==error&&!bp);
+            assert(map_calls==3&&!allocs&&!publishes&&!buf->data);idle();
+        }
+        /* A service without native cache support still uses ordinary I/O. */
+        reset();map_status=ENOTSUP;
+        assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==OK&&bp==buf);
+        assert(map_calls==1&&allocs==1&&payload[0]==0xab);
+        assert(lmfs_put_block_peek(bp)==OK);idle();
         reset();map_status=OK;
         assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==OK&&bp==buf);
         assert(map_calls==1&&!allocs&&payload[0]==0x7a);

@@ -242,9 +242,19 @@ do_mapcache(message *msg)
 
 	for(offset = 0; offset < bytes; offset += VM_PAGE_SIZE) {
 		struct cached_page *hb;
+		struct phys_block *placeholder;
 
 		assert(vr->length == bytes);
 		assert(offset < vr->length);
+
+		/* A slab allocation can reclaim cache-only blocks. Reserve
+		 * the owning metadata before borrowing the cache pointer. */
+		placeholder = pb_new(MAP_NONE);
+		if (!placeholder) goto nomem;
+		if (!pb_reference(placeholder, offset, vr, &mem_type_cache)) {
+			pb_free(placeholder);
+			goto nomem;
+		}
 
 #if defined(__x86_64__) && defined(__LP64__)
 		int retained_reader=0;
@@ -306,6 +316,11 @@ do_mapcache(message *msg)
 #endif
 
 	return OK;
+
+nomem:
+	if (map_unmap_region(caller, vr, 0, bytes) != OK)
+		panic("VM: cache metadata rollback");
+	return ENOMEM;
 }
 
 static int cache_pagefault(struct vmproc *vmp, struct vir_region *region, 

@@ -863,3 +863,38 @@ active read/lookup work, callback completion, unrelated reads and closes.
 The actual abort coordination fixture preserves the barrier while kernel
 abort completion is pending and releases it after staged cleanup.
 No public native file mmap gate or fork mapping authority is extended.
+
+### Cache attachment under metadata pressure (after CI 150)
+
+CI 150 on `5c7dadd2ca4ea4e4c337ad5b08356b5c3b555978` reached the
+native BIOS/UEFI boot, UID 1001 login and RAM archive checks in both
+IPC56 and IPC120. Both guests reported `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`,
+`ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL` and `ARCHIVEQA_FILE_MMAP_ERRNO_86`
+(ENOTSUP); this is rejection at the mmap call, not a successful lazy fault.
+The host-side contract PASS is not a native mmap or SATA-installation receipt.
+
+Both VM file prefill and filesystem cache attachment now reserve physical
+region metadata before relying on a cached page pointer. Slab allocation
+may reclaim a cache-only block, including its cache record. Prefill treats
+its first lookup as a hint and looks up the backing again after allocation;
+a vanished or one-shot entry remains nonresident. Filesystem attachment
+reserves an empty slot before lookup and unwinds the region if that slot
+cannot be allocated or the leaf cannot be published. Native LMFS may fall
+back to a fresh buffer only for a genuine miss or an unsupported cache
+service, not for ENOMEM, EIO or another failed attachment. This prevents
+allocation failure from masquerading as absence of canonical backing.
+
+Local host tests execute the production metadata, eviction, mapping and
+LMFS status paths with stubbed page-table boundaries: 32 lifecycles per
+case, both plain and UBSan, including either slab allocation evicting the
+hit, allocation failure, leaf publication failure, one-shot entries,
+canonical reader retention and ordinary fresh-buffer fallback. The prior
+COW/shared-source rollback and cache IPC width regressions are retained.
+The four changed production C units compile with GCC into ELF32/ELF64
+objects under the separate IPC56 and IPC120 staged SDKs; the x86 build and
+IPC host regression script passes. This is local object/test coverage,
+not a full LLVM build or QEMU run. No native file-map admission, RS gate,
+SATA root or clean-install qualification is changed by this patch.
+The expanded ownership fixture also passes AddressSanitizer (including
+combined UBSan); LeakSanitizer is disabled because the host is traced.
+The fixture independently checks balanced allocation/reference counters.

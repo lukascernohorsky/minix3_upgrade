@@ -189,6 +189,7 @@ int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
 	for(vaddr = 0; vaddr < region->length; vaddr+=VM_PAGE_SIZE) {
 		struct cached_page *cp = NULL;
 		struct phys_region *pr;
+		struct phys_block *placeholder;
 		u64_t referenced_offset = offset + vaddr;
 
 		if(roundup(vaddr+region->param.file.clearend,
@@ -196,26 +197,32 @@ int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
 			break;
 		}
 
-		if(ino == VMC_NO_INODE) {
-			cp = find_cached_page_bydev(dev, referenced_offset,
-			  	VMC_NO_INODE, 0, 1);
-		} else {
-			cp = find_cached_page_byino(dev, ino,
-				referenced_offset, 1);
-		}
-		/*
-		 * If we get a hit for a page that is to be used only once,
-		 * then either we found a stale page (due to a process dying
-		 * before a requested once-page could be mapped in) or this is
-		 * a rare case of concurrent requests for the same page.  In
-		 * both cases, force the page to be obtained from its FS later.
-		 */
-		if(!cp || (cp->flags & VMSF_ONCE)) continue;
-		if(!(pr = pb_reference(cp->page, vaddr, region,
-			&mem_type_mappedfile))) {
-			printf("mappedfile_setfile: pb_reference failed\n");
+		/* First lookup is only a hint: avoid allocating for a miss.
+		 * Slab allocation may itself evict the cache-only hit. */
+		cp = ino == VMC_NO_INODE ?
+		    find_cached_page_bydev(dev, referenced_offset, VMC_NO_INODE, 0, 0) :
+		    find_cached_page_byino(dev, ino, referenced_offset, 0);
+		if (!cp || (cp->flags & VMSF_ONCE)) continue;
+
+		if (!(placeholder = pb_new(MAP_NONE))) break;
+		if (!(pr = pb_reference(placeholder, vaddr, region,
+		    &mem_type_mappedfile))) {
+			pb_free(placeholder);
 			break;
 		}
+
+		/* Look up the exact backing again after both allocations.
+		 * A once-only page must be obtained from the FS on fault. */
+		cp = ino == VMC_NO_INODE ?
+		    find_cached_page_bydev(dev, referenced_offset, VMC_NO_INODE, 0, 1) :
+		    find_cached_page_byino(dev, ino, referenced_offset, 1);
+		if (!cp || (cp->flags & VMSF_ONCE)) {
+			pb_unreferenced(region, pr, 1);
+			SLABFREE(pr);
+			continue;
+		}
+		pb_unreferenced(region, pr, 0);
+		pb_link(pr, cp->page, vaddr, region);
 		if(map_ph_writept(region->parent, region, pr) != OK) {
 			/* No successful cache leaf was published. Drop the reference;
 			 * a subsequent genuine fault may retry. */

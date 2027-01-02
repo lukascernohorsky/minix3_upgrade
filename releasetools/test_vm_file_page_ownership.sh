@@ -15,6 +15,9 @@ cat > "$work/test.c" <<'C'
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include "minix/hash.h"
+#define ex64lo(x) ((uint32_t)(x))
+#define ex64hi(x) ((uint32_t)((x)>>32))
 typedef uint32_t u32_t;
 typedef uint8_t u8_t;
 typedef uint64_t phys_bytes, vir_bytes, u64_t;
@@ -57,11 +60,19 @@ struct phys_region {
     struct phys_region *next_ph_list;
     int written;
 };
-struct vmproc { struct {int state;} vm_pt; };
-static struct vmproc process;
+struct vmproc { struct {int state;} vm_pt; int vm_slot,vm_flags; void *vm_boot; };
+#define NR_BOOT_MODULES 1
+#define NR_PROCS 2
+#define VMF_INUSE 1
+#define VMF_EXITING 2
+static struct vmproc vmproc[NR_PROCS];
+#define process vmproc[0]
+struct fdref { int refs; ino_t ino; dev_t dev; };
 struct vir_region {
     unsigned flags; struct phys_region *page; struct vmproc *parent;
     phys_bytes leaf; vir_bytes vaddr,length; mem_type_t *def_memtype;
+    union { struct phys_block *pb_cache;
+        struct {struct fdref *fdref; u64_t offset; unsigned clearend; int inited;} file; } param;
 };
 C
 awk '/^struct phys_block \{/ {p=1;n++} p{print} p&&/^};/{p=0} END{if(n!=1)exit 1}' "$root/minix/servers/vm/region.h" >> "$work/test.c"
@@ -69,11 +80,22 @@ awk '/^#define PBF_INCACHE/ {p=1;n++} /^typedef struct vir_region/ {p=0} p{print
 cat "$root/minix/servers/vm/cache.h" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
 static unsigned slabs, released[3], publishes;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+static unsigned unpins;
+#endif
+static int evict_on_slab;
+static unsigned evict_delay;
+void rmcache(struct cached_page *);
+int cache_freepages(int);
 static int fail_alloc,fail_slab,fail_stage,fail_copy,fail_clear,fail_publish;
 static unsigned slab_calls;
 static unsigned char frames[3][VM_PAGE_SIZE];
 static int taken[3];
-static void *slab_alloc(size_t n) {if(fail_slab || (fail_stage && ++slab_calls==2))return NULL;void *p=calloc(1,n); if(p) ++slabs; return p;}
+static void *slab_alloc(size_t n) {
+    if(fail_slab || (fail_stage && ++slab_calls==2))return NULL;
+    if(evict_on_slab && (!evict_delay || !--evict_delay)) {evict_on_slab=0;assert(cache_freepages(1)==1);}
+    void *p=calloc(1,n); if(p) ++slabs; return p;
+}
 #define SLABALLOC(x) ((x)=slab_alloc(sizeof(*(x))))
 #define SLABFREE(x) do {assert(slabs && (x)); --slabs; free(x);} while (0)
 static void free_mem(phys_bytes click, int pages)
@@ -89,7 +111,13 @@ static int sys_memset(int ep,int val,phys_bytes pa,size_t n)
     memset(frames[2]+pa%VM_PAGE_SIZE,0,n);return OK;}
 static int map_ph_writept(struct vmproc *p,struct vir_region *r,struct phys_region *candidate)
 {
-    assert(p==&process && r->page!=candidate && r->page->ph!=candidate->ph);
+    assert(p==&process);
+    if(r->page==candidate) {
+        assert(!r->leaf && candidate->ph->phys!=MAP_NONE);
+        if(fail_publish)return ENOMEM;
+        r->leaf=candidate->ph->phys;candidate->written=1;++publishes;return OK;
+    }
+    assert(r->page->ph!=candidate->ph);
     assert(r->page->ph->phys==r->leaf && taken[1] && taken[2]);
     assert(candidate->ph->refcount==1 && candidate->ph->firstregion==candidate);
     if(fail_publish)return ENOMEM;
@@ -106,7 +134,7 @@ static int pt_checkrange(void *pt,vir_bytes va,size_t n,int wr)
 {
     assert(pt==&process.vm_pt && va==active_region->vaddr && n==VM_PAGE_SIZE);
     assert(wr==0 || wr==1);
-    return active_region->leaf && (!wr || active_region->page->memtype!=active_region->def_memtype) ? OK : EFAULT;
+    return active_region->leaf && (!wr || active_region->page->memtype!=active_region->def_memtype || active_region->flags==(VR_ANON|VR_WRITABLE)) ? OK : EFAULT;
 }
 static int anon_writable(struct phys_region *pr){return pr->ph->phys!=MAP_NONE && pr->ph->refcount==1;}
 static int mapped_writable(struct phys_region *pr){(void)pr;return 0;}
@@ -121,28 +149,46 @@ static int mapped_fault(struct vmproc *,struct vir_region *,struct phys_region *
 static mem_type_t mem_type_anon={release_mapping,anon_writable,fail_source_fault},
     mem_type_mappedfile={release_mapping,mapped_writable,mapped_fault},
     mem_type_shared={release_mapping,mapped_writable,shared_pagefault};
-static struct cached_page *cache_hash_bydev[1], *cache_hash_byino[1];
-static int makehash(u32_t a,u64_t b) {(void)a;(void)b;return 0;}
-static void addcache_byino(struct cached_page *p) {assert(!cache_hash_byino[0]);cache_hash_byino[0]=p;}
-static void rmhash_bydev(struct cached_page *p,struct cached_page **h) {assert(*h==p);*h=NULL;}
-static void rmhash_byino(struct cached_page *p,struct cached_page **h) {assert(*h==p);*h=NULL;}
-static void lru_add(struct cached_page *p) {(void)p;}
-static void lru_rm(struct cached_page *p) {(void)p;}
-/* The ordinary addcache wrapper now uses the common publication body.
- * The separate canonical replacement fixture executes its replace path. */
-void rmcache(struct cached_page *);
-static struct cached_page *find_cached_page_bydev(dev_t dev,u64_t off,
-    ino_t ino,u64_t ino_off,int touch)
-{
-    (void)ino;(void)ino_off;(void)touch;
-    struct cached_page *p=cache_hash_bydev[0];
-    return p && p->dev==dev && p->dev_offset==off ? p : NULL;
-}
+void pb_unreferenced(struct vir_region *,struct phys_region *,int);
+#define roundup(x,y) ((((x)+(y)-1)/(y))*(y))
+typedef uint16_t u16_t;
+static struct fdref file_ref;
+static struct fdref *fdref_dedup_or_new(ino_t ino,dev_t dev,int fd,int close,int *adopted)
+{assert(fd==7 && close && !file_ref.refs); file_ref=(struct fdref){0,ino,dev};*adopted=1;return &file_ref;}
+static void fdref_ref(struct fdref *fd,struct vir_region *r)
+{assert(fd==&file_ref && !r->param.file.fdref);++fd->refs;r->param.file.fdref=fd;}
+static int cache_writable(struct phys_region *pr){return pr->ph->phys!=MAP_NONE;}
+static int cache_pagefault(struct vmproc *,struct vir_region *,struct phys_region *,int,vfs_callback_t,void *,int,int *);
+static mem_type_t mem_type_cache={release_mapping,cache_writable,cache_pagefault};
+#define PAGE_SIZE VM_PAGE_SIZE
+#define MINIX_AMD64_BOOT_ANON_BASE UINT64_C(0x50000000)
+#define MINIX_AMD64_BOOT_ANON_END UINT64_C(0x51000000)
+#define VM_MMAPBASE MINIX_AMD64_BOOT_ANON_BASE
+#define VM_MMAPTOP MINIX_AMD64_BOOT_ANON_END
+#define MFS_PROC_NR 0
+typedef struct {int m_source; struct {dev_t dev; u64_t dev_offset; off_t ino_offset; ino_t ino; unsigned pages;} m_vmmcp; struct {void *addr;} m_vmmcp_reply;} message;
+static struct vir_region remap;
+static int vm_isokendpt(int ep,int *n){assert(ep==0);*n=0;return OK;}
+static struct vir_region *map_page_region(struct vmproc *p,vir_bytes min,vir_bytes max,vir_bytes n,unsigned flags,int mf,mem_type_t *mt)
+{assert(p==&process && min==VM_MMAPBASE && max==VM_MMAPTOP && n==VM_PAGE_SIZE && !mf && !remap.length);remap=(struct vir_region){.parent=p,.vaddr=min,.length=n,.flags=flags,.def_memtype=mt};active_region=&remap;return &remap;}
+static int map_unmap_region(struct vmproc *p,struct vir_region *r,vir_bytes off,vir_bytes len)
+{assert(p==&process && r==&remap && !off && len==r->length);r->leaf=0;
+    if(r->page){struct phys_region *pr=r->page;pb_unreferenced(r,pr,1);SLABFREE(pr);}r->length=0;return OK;}
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+static void vm_native_mfs_cache_unpin(struct phys_block *pb)
+{assert(pb->flags&PBF_NATIVE_CACHE);pb->flags&=~PBF_NATIVE_CACHE;++unpins;}
+#endif
+
 C
 awk '/^struct[[:space:]]+phys_block \*pb_new\(/ {p=1;n++} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/pb.c" >> "$work/test.c"
 awk '/^int map_pf\(struct vmproc/{p=1} p{print} p&&/^}/{exit}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int shared_pagefault\(struct vmproc/{n++;if(n==2)p=1} p{print} p&&/^}/{exit} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_shared.c" >> "$work/test.c"
-awk '/^int cache_has_file_refs\(/ {p=1;n++} /^int cache_freepages\(/ {p=0} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
+awk '/^#define HASHSIZE/ {p=1;n++} /^int cache_freepages\(/ {end=1} p{print} end&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
+awk '/^int mappedfile_setfile\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_file.c" >> "$work/test.c"
+awk '/^static int native_mfs_cache_reusable\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
+awk '/^static int native_mfs_cache_reattachable\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
+awk '/^int$/ {last=$0;next} /^do_mapcache\(/ {p=1;n++;print "int"} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
+awk '/^static int cache_pagefault\(/ {n++;if(n==2)p=1} p{print} p&&/^}/{exit} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
 static int mapped_fault(struct vmproc *vmp,struct vir_region *r,
     struct phys_region *pr,int write,vfs_callback_t cb,void *state,int len,int *io)
@@ -202,7 +248,7 @@ int main(void)
         for(unsigned j=VM_PAGE_SIZE-17;j<VM_PAGE_SIZE;j++) assert(frames[1][j]==0x41 && !frames[2][j]);
         frames[2][0]=0x42;
         assert(frames[1][0]==0x41);
-        struct cached_page *cp=cache_hash_bydev[0];
+        struct cached_page *cp=find_cached_page_bydev(1,0,VMC_NO_INODE,0,0);
         if(round%2) {
             rmcache(cp); /* cache can release before the last mapping */
             assert(pb_exclusive_mapping(a.page));
@@ -215,7 +261,7 @@ int main(void)
         }
         assert(!taken[1] && taken[2]);
         unmap(&b);
-        assert(!taken[2] && slabs==0 && !cache_hash_bydev[0] && !cache_hash_byino[0]);
+        assert(!taken[2] && slabs==0 && !cached_pages && !lru_oldest && !lru_newest);
         assert(released[1]==round+1 && released[2]==6*(round+1));
     }
     for(unsigned round=0;round<32;round++) {
@@ -229,15 +275,93 @@ int main(void)
         assert(map_pf(&process,&dst,0,1,NULL,NULL,0,&io)==ENOMEM);
         assert(!src.page&&!dst.page&&!slabs&&!taken[1]&&!taken[2]);
     }
+    for(unsigned round=0;round<32;round++) {
+        struct vir_region r={.parent=&process,.vaddr=0x50000000,
+            .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
+        struct phys_block *pb=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        assert(addcache(1,0,9,0,0,pb)==OK);
+        struct cached_page *cp=find_cached_page_bydev(1,0,VMC_NO_INODE,0,0);
+        /* The first lookup is a hint. Either slab allocation may evict
+         * a cache-only file page before any mapping owns it. */
+        if(round%8<2){evict_on_slab=1;evict_delay=1+round%2;}
+        else if(round%8==2)fail_publish=1;
+        else if(round%8==3)fail_slab=1;
+        else if(round%8==4){fail_stage=1;slab_calls=0;}
+        int adopted=0;
+        /* Alternate inode/offset and device/offset lookup paths. */
+        ino_t file_ino=round<16 ? 9 : VMC_NO_INODE;
+        assert(mappedfile_setfile(&r,7,0,1,file_ino,0,1,1,&adopted)==OK && adopted);
+        if(round%8<2)assert(!r.page && !r.leaf && !cached_pages && !taken[1]);
+        else if(round%8>=2 && round%8<=4){assert(!r.page && !r.leaf && pb_cache_only(pb));rmcache(cp);}
+        else {assert(r.page && r.leaf==pb->phys && pb->refcount==2);rmcache(cp);unmap(&r);}
+        fail_publish=fail_slab=fail_stage=0;
+        assert(file_ref.refs==1);file_ref.refs=0;
+        assert(!evict_on_slab && !slabs && !cached_pages && !taken[1]);
+
+        /* A one-shot cache entry is not attachable during prefill. */
+        pb=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        assert(addcache(1,0,9,0,VMSF_ONCE,pb)==OK);
+        r=(struct vir_region){.parent=&process,.vaddr=0x50000000,
+            .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
+        fail_slab=1;
+        assert(mappedfile_setfile(&r,7,0,1,9,0,1,1,&adopted)==OK && !r.page);
+        fail_slab=0;
+        assert(file_ref.refs==1);file_ref.refs=0;
+        rmcache(find_cached_page_bydev(1,0,VMC_NO_INODE,0,0));
+        assert(!slabs && !cached_pages && !taken[1]);
+
+        /* Exercise actual do_mapcache and cache_pagefault, including
+         * metadata pressure before lookup and a failed leaf publication. */
+        pb=pb_new(CLICK2ABS(alloc_mem(1,0)));
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+        pb->flags|=PBF_NATIVE_CACHE;
+#endif
+        assert(addcache(1,0,9,0,0,pb)==OK);
+        cp=find_cached_page_bydev(1,0,VMC_NO_INODE,0,0);
+        process.vm_pt.state=MINIX_IPC_CONFIG_NATIVE_AMD64 ? PT64_VM_SEALED : 0;
+        message m={.m_vmmcp={.dev=1,.ino=9,.pages=1}};
+        if(round%8<2){evict_on_slab=1;evict_delay=1+round%2;}
+        else if(round%8==2)fail_publish=1;
+        else if(round%8==3)fail_slab=1;
+        else if(round%8==4){fail_stage=1;slab_calls=0;}
+        int status=do_mapcache(&m);
+        if(round%8<2){assert(status==ENOENT && !taken[1] && !cached_pages);}
+        else if(round%8>=2 && round%8<=4){assert(status==ENOMEM && pb_cache_only(pb));rmcache(cp);}
+        else {assert(status==OK && remap.page->ph==pb && remap.leaf==pb->phys);
+            assert(map_unmap_region(&process,&remap,0,VM_PAGE_SIZE)==OK);
+            assert(pb_cache_only(pb));rmcache(cp);}
+        fail_publish=fail_slab=fail_stage=0;
+        process.vm_pt.state=0;
+        assert(!remap.length && !remap.page && !evict_on_slab && !slabs && !cached_pages && !taken[1]);
+    }
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    for(unsigned round=0;round<32;round++) {
+        struct vir_region live={.parent=&process};
+        struct phys_block *pb=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        pb->flags|=PBF_NATIVE_CACHE;
+        assert(pb_reference(pb,0,&live,&mem_type_mappedfile));
+        assert(addcache(1,0,9,0,0,pb)==OK);
+        struct cached_page *cp=find_cached_page_bydev(1,0,VMC_NO_INODE,0,0);
+        process.vm_pt.state=PT64_VM_SEALED;
+        message m={.m_vmmcp={.dev=1,.ino=9,.pages=1}};
+        assert(do_mapcache(&m)==EBUSY && pb->refcount==2 && !remap.length &&
+            find_cached_page_bydev(1,0,VMC_NO_INODE,0,0)==cp);
+        rmcache(cp);unmap(&live);process.vm_pt.state=0;
+        assert(!slabs && !cached_pages && !taken[1]);
+    }
+    puts("PASS: native busy cache attachment is not a cache miss (32 lifecycles)");
+#endif
+    puts("PASS: actual file prefill and filesystem cache attachment under metadata pressure and failed publication (32 lifecycles each)");
     puts("PASS: ordinary file cache mapping/transactional COW/reference retirement (32 rounds, six failure stages each); shared source failure rollback (32 rounds)");
     return 0;
 }
 C
+for native in 0 1; do
 for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
-    ${CC:-cc} -std=c17 -Wall -Wextra -Werror -Wno-unused-parameter -O2 $flags "$work/test.c" -o "$work/test"
+    ${CC:-cc} -DMINIX_IPC_CONFIG_NATIVE_AMD64="$native" -I"$root/minix/include" -std=c17 -Wall -Wextra -Werror -Wno-unused-parameter -O2 $flags "$work/test.c" -o "$work/test"
     "$work/test"
 done
-
+done
 # Exercise the real client encoder and all three public block operations.
 # The production declaration is used for the wire fields, with a stub
 # transport solely to observe whether a request would have been sent.

@@ -333,8 +333,6 @@ int cache_freepages(int pages)
 {
 	struct cached_page *cp, *newercp;
 	int freed = 0;
-	int oldsteps = 0;
-	int skips = 0;
 
 	for(cp = lru_oldest; cp && freed < pages; cp = newercp) {
 		newercp = cp->newer;
@@ -342,9 +340,7 @@ int cache_freepages(int pages)
 		if(pb_cache_only(cp->page)) {
 			rmcache(cp);
 			freed++;
-			skips = 0;
-		} else skips++;
-		oldsteps++;
+		}
 	}
 
 	return freed;
