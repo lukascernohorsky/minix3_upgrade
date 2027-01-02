@@ -221,6 +221,7 @@ int pt_stage_native_rs_image(struct vmproc *, cp_grant_id_t, size_t *);
 int pt_commit_native_exec(struct vmproc *);
 int pt_abort_native_exec(struct vmproc *);
 void pt_reap_native_exec(void);
+int pt_verify_native_borrowed_inventory(struct vmproc *);
 const struct vmproc *pt_native_retired_metadata_at(size_t slot);
 #endif
 /* Metadata-only census; not a live endpoint or page-table lookup. */

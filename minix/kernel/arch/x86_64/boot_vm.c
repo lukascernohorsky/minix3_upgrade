@@ -1699,6 +1699,57 @@ amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa,int verify)
     return OK;
 }
 
+/* Replace one previously admitted RO/NX cache leaf after a delivered
+ * ordinary user write fault. The VM owns a freshly copied candidate.
+ * The original file frame's cache, writer and other readers are not
+ * affected; only this leaf's counted read reference is retired. */
+int
+amd64_boot_user_cache_cow(struct proc *p,uint64_t va,uint64_t pa,uint64_t old_page)
+{
+    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr) || exec_start.pending ||
+        !amd64_boot_kernel_active() || get_cpulocal_var(proc_ptr)!=initial_vm ||
+        !amd64_boot_copy_ready(p) || !service_matches(p) ||
+        priv(p)!=priv_addr(USER_PRIV_ID) || (priv(p)->s_flags&SYS_PROC) ||
+        priv(p)->s_sig_mgr!=PM_PROC_NR) return EPERM;
+    struct service_root *slot=service_slot(p);
+    if ((!slot->exec_image && !slot->fork_image) ||
+        ((va|pa)&(PAGE-1)) || va<MINIX_AMD64_USER_ANON_BASE ||
+        va>=MINIX_AMD64_USER_ANON_END || va>=kinfo.user_end ||
+        PAGE>kinfo.user_end-va || !pa || pa>=LIMIT ||
+        !old_page || old_page>=LIMIT/PAGE || pa/PAGE==old_page)
+        return EINVAL;
+    if (!amd64_boot_fault_allows_cache_cow(p,va)) return EPERM;
+    struct vm_pt64 *pt=&slot->arena.pt.pt_tree;
+    struct vm_pt64_mapping old;
+    if (vm_pt64_lookup(pt,va,&old)!=VM_PT64_OK ||
+        old.phys!=old_page*PAGE || old.prot!=VM_PT64_USER ||
+        !amd64_frame_readers(&frame_roles,old_page)) return EFAULT;
+    if (!amd64_frame_available(&frame_roles,pa/PAGE)) return EBUSY;
+    int covered=0;
+    for (int i=0;i<kinfo.mmap_size;++i) {
+        const struct minix_amd64_boot_memory *m=&kinfo.memmap[i];
+        if (pa>=m->mm_base_addr &&
+            pa-m->mm_base_addr<m->mm_length &&
+            PAGE<=m->mm_length-(pa-m->mm_base_addr)) covered=1;
+    }
+    if (!covered) return EPERM;
+    struct vm_pt64_undo undo[VM_PT64_UNDO_PER_PAGE];
+    struct vm_pt64_page allocated[VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
+    const struct vm_pt64_user_page replacement={va,pa,
+        VM_PT64_USER|VM_PT64_WRITE};
+    int r=vm_pt64_replace_user_pages(pt,&replacement,1,&space);
+    if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+    /* The VM is current, the faulting root remains inactive. Commit the
+     * independent owners only after the leaf replacement succeeded. */
+    self_frames[(pa/PAGE)/8]|=(unsigned char)(1u<<((pa/PAGE)%8));
+    if (!amd64_frame_unshare(&frame_roles,old_page))
+        panic("native file COW reader retirement invariant");
+    return OK;
+}
+
 /* Root identity is pinned by admission; the presence of a CR3 value alone
  * is not authorization. Initial VM and other boot slots have different
  * reservation owners. Do not clear any independent runtime inhibit. */

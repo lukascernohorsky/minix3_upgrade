@@ -1374,6 +1374,25 @@ amd64_boot_fault_allows_cache_map(struct proc *p,uint64_t va)
         !(boot_pagefault[p->p_nr].error&AMD64_NATIVE_PF_WRITE);
 }
 
+/* Only the exact saved ordinary write-protection fault can request
+ * COW of its already admitted read-only file leaf. The kernel's map
+ * operation separately checks predecessor identity and frame ownership. */
+int
+amd64_boot_fault_allows_cache_cow(struct proc *p,uint64_t va)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
+        va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END)
+        return 0;
+    const struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    return amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+        AMD64_NATIVE_FAULT_WAIT) && r->address>=va &&
+        r->address-va<AMD64_BOOTSTRAP_PAGE_SIZE && r->address<kinfo.user_end &&
+        r->error==(AMD64_NATIVE_PF_USER|AMD64_NATIVE_PF_WRITE|
+            AMD64_NATIVE_PF_PRESENT);
+}
+
 static int
 boot_pagefault_signal_pending(struct proc *p)
 {

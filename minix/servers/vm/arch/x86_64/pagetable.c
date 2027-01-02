@@ -464,6 +464,34 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_UNMAP_USER_ANON : VMCTL_AMD64_UNMAP_BOOT_ANON;
         } else if (pa!=MAP_NONE && flags==(PTF_PRESENT|PTF_USER|PTF_WRITE)) {
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_MAP_USER_ANON : VMCTL_AMD64_MAP_BOOT_ANON;
+            if (user && vmp->vm_slot>=NR_BOOT_MODULES &&
+                bytes==VM_PAGE_SIZE) {
+                struct phys_region *pr=NULL;
+                struct vir_region *vr=map_lookup(vmp,va,&pr);
+                /* mem_cow stages its private candidate without changing
+                 * the original mapped-file reference. A present leaf
+                 * requires the separate exact write-fault transaction;
+                 * a genuinely absent leaf uses normal private admission. */
+                if (vr && pr && vr->parent==vmp && pr->parent==vr &&
+                    pr->offset==va-vr->vaddr &&
+                    vr->flags==VR_WRITABLE &&
+                    vr->def_memtype==&mem_type_mappedfile &&
+                    vr->param.file.inited && vr->param.file.fdref &&
+                    pr->memtype==&mem_type_mappedfile && pr->ph &&
+                    pr->ph->phys!=MAP_NONE && pr->ph->phys!=pa) {
+                    phys_bytes predecessor=pr->ph->phys;
+                    if (!predecessor || predecessor>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+                        predecessor%VM_PAGE_SIZE) return EFAULT;
+                    message verify=m;
+                    verify.SVMCTL_PTROOT=predecessor;
+                    verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
+                    int r=_kernel_call(SYS_VMCTL,&verify);
+                    if (r==OK) {
+                        m.SVMCTL_PARAM=VMCTL_AMD64_COW_USER_CACHE;
+                        m.SVMCTL_VALUE=predecessor/VM_PAGE_SIZE;
+                    } else if (r!=ENOENT) return r;
+                }
+            }
             /* Cache recycling has a distinct kernel operation. Only an
              * actual single-page MFS cache region referencing its pinned
              * block may request the remap; ordinary anon cannot use it. */
@@ -826,6 +854,60 @@ pt_discard_boot_clone(pt_t *child, struct pt64_vm_boot_page *pages, size_t count
         memset(p,0,sizeof(*p));
     }
     pt_free(child);
+}
+
+/* Verify file references against the original admitted live root, before
+ * any fork/exec retirement starts. This never publishes a cache leaf.
+ * The detached image path still needs its own durable release proof. */
+int pt_verify_native_borrowed_inventory(struct vmproc *vmp)
+{
+    static struct vm_native_borrowed_file_ref refs[PT64_BOOT_BIND_PAGES];
+    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
+        vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING))
+        return EINVAL;
+    size_t count;
+    int r=map_native_borrowed_file_inventory(vmp,refs,&count,
+        __arraycount(refs));
+    if (r!=OK || !count) return r;
+    endpoint_t endpoint;
+    phys_bytes root;
+    vmctl_pdbr_t admitted_root=0;
+    if (native_pt_target(&vmp->vm_pt,&endpoint,&root)!=OK ||
+        endpoint!=vmp->vm_endpoint ||
+        sys_vmctl_get_pdbr(endpoint,&admitted_root)!=OK ||
+        root!=admitted_root) {
+        r=EFAULT;
+        goto done;
+    }
+    for (size_t i=0;i<count;++i) {
+        const struct vm_native_borrowed_file_ref *ref=&refs[i];
+        if (ref->kind==VM_NATIVE_BORROWED_HOLE) {
+            if (ref->block || pt_checkrange(&vmp->vm_pt,ref->va,
+                VM_PAGE_SIZE,0)!=EFAULT) {
+                r=EFAULT;
+                goto done;
+            }
+            continue;
+        }
+        if (ref->kind!=VM_NATIVE_BORROWED_RESIDENT || !ref->block) {
+            r=EFAULT;
+            goto done;
+        }
+        message verify;
+        memset(&verify,0,sizeof(verify));
+        verify.SVMCTL_WHO=endpoint;
+        verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
+        verify.SVMCTL_PTROOT_V=(void *)ref->va;
+        verify.SVMCTL_PTROOT=ref->block->phys;
+        verify.SVMCTL_VALUE=1;
+        r=_kernel_call(SYS_VMCTL,&verify);
+        if (r!=OK) goto done;
+    }
+done:
+    /* Metadata pointers are borrowed only during this serialized check. */
+    memset(refs,0,count*sizeof(*refs));
+    return r;
 }
 
 /* Eager copy of the real quiescent parent into an unpublished, independently

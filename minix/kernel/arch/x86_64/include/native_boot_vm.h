@@ -52,6 +52,7 @@ struct stackframe_s *amd64_boot_dispatch_pagefault(const struct amd64_native_fau
 int amd64_boot_complete_pagefault(struct proc *, int);
 int amd64_boot_fault_allows_private_map(struct proc *, uint64_t, int);
 int amd64_boot_fault_allows_cache_map(struct proc *, uint64_t);
+int amd64_boot_fault_allows_cache_cow(struct proc *, uint64_t);
 void amd64_boot_forget_pagefault(struct proc *);
 int amd64_boot_service_page(uint64_t);
 int amd64_boot_vm_phys_memset(struct proc *, phys_bytes, int, phys_bytes);
@@ -78,6 +79,7 @@ int amd64_boot_mfs_cache_pin(struct proc *, uint64_t, uint64_t);
 int amd64_boot_mfs_cache_unpin(struct proc *, uint64_t);
 int amd64_boot_mfs_cache_map(struct proc *, uint64_t, uint64_t, int);
 int amd64_boot_mfs_cache_reattach(struct proc *, uint64_t, uint64_t, int);
+int amd64_boot_user_cache_cow(struct proc *, uint64_t, uint64_t, uint64_t);
 int amd64_boot_switch_service(struct proc *, int);
 int amd64_boot_switch_copy(struct proc *, int);
 int amd64_boot_kernel_active(void);

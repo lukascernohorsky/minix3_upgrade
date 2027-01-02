@@ -1043,6 +1043,12 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
     size_t *count, size_t capacity)
 {
     if (!vm_native_user_anon_owner(vmp) && !vm_native_rs_image(vmp)) return EINVAL;
+    /* Check ordinary borrowed references while the original root is live.
+     * The exclusive inventory still refuses any file slot. */
+    if (vmp->vm_slot>=NR_BOOT_MODULES) {
+        int r=pt_verify_native_borrowed_inventory(vmp);
+        if (r!=OK) return r;
+    }
     return map_native_region_inventory(vmp,pages,count,capacity,1,1);
 }
 

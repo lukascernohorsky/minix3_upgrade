@@ -753,3 +753,40 @@ This is an implementation of the distinct cache writer transition,
 not public file mapping admission. Actual native execution and complete
 fork/COW, deferred I/O, file invalidation, authorized driver lifecycle
 and SATA installation qualification remain necessary.
+
+## Exact private file COW and live borrowed-leaf verification
+
+A resident private file page begins as a read-only/NX cache reference.
+On its ordinary delivered user write-protection fault, the VM prepares
+an independent copied candidate without modifying the predecessor.
+The native kernel now has a distinct one-page COW transaction, separate
+from the ordinary missing-page operation. It verifies the admitted
+ordinary user's exact current root, delivered write fault and VA,
+exact old RO/NX frame and counted reader, and availability of the
+new owned frame. The leaf replacement is atomic; only after success
+is the new private RW/NX frame marked owned and the old leaf's reader
+reference retired. Other reader aliases, the filesystem writer and
+the independent cache pin are left intact. A failure leaves the
+predecessor and candidate ownership unchanged. The VM's existing
+transaction then commits its private reference or releases the
+unpublished copied candidate. Deferred kernel memory operations still
+need their separate resume protocol. Public file mmap admission is
+not changed.
+
+Before ordinary native fork/exec preflight, VM also verifies its typed
+borrowed inventory against the original admitted root using existing
+exact read-only verification, or an absent-leaf check for stable holes.
+It clears temporary metadata pointers after the serialized check.
+The exclusive inventory still refuses file slots: a durable receipt
+must connect live observation with exact root retirement before old
+borrowed references can be freed. This change does not query detached
+roots or consume their references.
+
+The actual source kernel transaction fixture passes 32 ordinary COW
+cycles in normal and UBSan modes, including a failed replacement due
+to resource pressure, the subsequent private replacement, preserved
+peer/MFS references and final unmap. The existing topology fixture
+passes 64 ordinary borrowed observations with exact live verification.
+Local kernel and VM ELF64 COW units compiled against both installed
+IPC56/120 header profiles. These are local tests and compilation, not
+native QEMU mmap or SATA installation qualification.

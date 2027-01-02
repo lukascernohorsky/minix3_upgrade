@@ -47,7 +47,12 @@ cat > "$work/test.c" <<'C'
 #define VR_BOOT_FORK_ANON 0x4000
 #define USE(x,code) do { (void)(x); code } while(0)
 #define panic(...) abort()
-typedef uint64_t phys_bytes,vir_bytes,u64_t;
+#define __arraycount(a) (sizeof(a)/sizeof((a)[0]))
+#define VMCTL_AMD64_VERIFY_USER_CACHE 99
+#define SYS_VMCTL 1
+typedef uint64_t phys_bytes,vir_bytes,u64_t,vmctl_pdbr_t;
+typedef int endpoint_t;
+typedef struct {int SVMCTL_WHO,SVMCTL_PARAM,SVMCTL_VALUE;void *SVMCTL_PTROOT_V;phys_bytes SVMCTL_PTROOT;} message;
 typedef uint32_t u32_t;
 struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
 struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
@@ -190,6 +195,21 @@ static int map_free(struct vir_region *r)
     release(r->physblocks);release(r);return OK;
 }
 static int vm_native_rs_image(struct vmproc *p){(void)p;return 0;}
+static int vm_native_user_anon_owner(struct vmproc *p){return p==&vmproc[p->vm_slot] && p->vm_pt.state==PT64_VM_SEALED;}
+static unsigned borrowed_verifications;
+static int native_pt_target(pt_t *pt,endpoint_t *ep,phys_bytes *root){
+    assert(pt==&vmproc[5].vm_pt);*ep=vmproc[5].vm_endpoint;*root=0x9000;return OK;
+}
+static int sys_vmctl_get_pdbr(endpoint_t ep,vmctl_pdbr_t *root){assert(ep==vmproc[5].vm_endpoint);*root=0x9000;return OK;}
+static int _kernel_call(int call,message *m){
+    const vir_bytes base=MINIX_AMD64_USER_ANON_BASE;
+    assert(call==SYS_VMCTL&&m->SVMCTL_WHO==vmproc[5].vm_endpoint&&
+        m->SVMCTL_PARAM==VMCTL_AMD64_VERIFY_USER_CACHE&&m->SVMCTL_VALUE==1);
+    vir_bytes va=(vir_bytes)m->SVMCTL_PTROOT_V;
+    assert(((va==base||va==base+3*VM_PAGE_SIZE)&&m->SVMCTL_PTROOT==0x2000)||
+        (va==base+2*VM_PAGE_SIZE&&m->SVMCTL_PTROOT==0x3000));
+    ++borrowed_verifications;return OK;
+}
 static int pt_checkrange(void *pt,vir_bytes va,size_t size,int write)
 {
     assert(size==VM_PAGE_SIZE);
@@ -228,7 +248,11 @@ sed -n '/^pt_native_retired_metadata_at(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int native_borrowed_file_slot(/,/^}/p; /^int map_native_borrowed_file_inventory(/,/^}/p' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
+sed -n '/^int pt_verify_native_borrowed_inventory(/,/^}/p' \
+    "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 awk '/^static int map_native_region_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+sed -n '/^int map_exec_fork_inventory(/,/^}/p' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^int map_retired_exec_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
@@ -292,6 +316,8 @@ static void check_borrowed_observation(void)
     struct vm_native_borrowed_file_ref refs[4];
     for(int cached=1;cached>=0;--cached) {
         size_t count=0;
+        borrowed_verifications=0;
+        assert(pt_verify_native_borrowed_inventory(p)==OK&&borrowed_verifications==3);
         assert(map_native_borrowed_file_inventory(p,NULL,&count,4)==OK&&count==4);
         assert(map_native_borrowed_file_inventory(p,refs,&count,4)==OK&&count==4);
         assert(refs[0].kind==VM_NATIVE_BORROWED_RESIDENT&&refs[0].va==base&&
@@ -307,6 +333,8 @@ static void check_borrowed_observation(void)
         struct vm_pt64_user_page owned[1]={{base-VM_PAGE_SIZE,0x1000,VM_PT64_USER}};
         count=1;
         assert(map_native_region_inventory(p,owned,&count,1,1,1)==ENOTSUP&&count==1);
+        borrowed_verifications=0;
+        assert(map_exec_fork_inventory(p,owned,&count,1)==ENOTSUP&&count==1&&borrowed_verifications==3);
         assert(map_retired_exec_inventory(old,owned,&count,1,1)==ENOTSUP&&count==1);
         assert(shared.refcount==3+(unsigned)cached&&other.refcount==1+(unsigned)cached&&
             fd.refcount==3&&equivalent.refcount==1&&shared.firstregion==&pa&&pa.next_ph_list==&pc&&pc.next_ph_list==&pd);
@@ -319,6 +347,8 @@ static void check_borrowed_observation(void)
         refs[0].block==&shared&&refs[3].block==&shared&&shared.refcount==2&&fd.refcount==3&&equivalent.refcount==0);
     memset(&p->vm_regions_avl,0,sizeof(p->vm_regions_avl));
     assert(map_native_borrowed_file_inventory(p,NULL,&count,0)==OK&&count==0);
+    borrowed_verifications=0;
+    assert(pt_verify_native_borrowed_inventory(p)==OK&&!borrowed_verifications);
 }
 int main(void)
 {
@@ -493,7 +523,7 @@ int main(void)
     }
     clear_source(parent);assert(!live);
     for(unsigned i=0;i<64;i++) check_borrowed_observation();
-    puts("PASS: 64 ordinary borrowed-file metadata observations and unchanged exclusive admission");
+    puts("PASS: 64 ordinary borrowed-file metadata observations, exact live verification and unchanged exclusive admission");
     puts("PASS: sparse anonymous topology, fork/retirement inventory and exact resident owner transfer (32 lifecycles)");
     printf("PASS: native fork preserves independent region boundaries, anonymous provenance and repeated fork (%u allocation rollback stages)\n",prep_allocs);
     puts("PASS: native fork copied anon owner transfer, mixed rollback and single-owner retirement (5 transactions)");

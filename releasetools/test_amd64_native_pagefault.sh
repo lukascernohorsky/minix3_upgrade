@@ -72,6 +72,16 @@ static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIM
 enum { VM_PT64_OK, VM_PT64_MISSING, VM_PT64_NOMEM };
 enum { VM_PT64_USER=1, VM_PT64_WRITE=2 };
 struct vm_pt64_mapping { uint64_t phys; unsigned prot; };
+struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
+struct vm_pt64_undo {uint64_t *slot,before;};
+struct vm_pt64_page {uint64_t phys;};
+struct vm_pt64_workspace {
+    struct vm_pt64_undo *undo;size_t undo_capacity;
+    struct vm_pt64_page *allocated;size_t allocated_capacity;
+};
+#define __arraycount(a) (sizeof(a)/sizeof((a)[0]))
+#define VM_PT64_UNDO_PER_PAGE 4
+#define VM_PT64_ALLOC_PER_PAGE 3
 struct vm_pt64 {struct {uint64_t va;struct vm_pt64_mapping leaf;} entries[8];};
 struct service_root {
     struct proc *owner; int endpoint,exec_image,fork_image;
@@ -104,6 +114,21 @@ static int vm_pt64_map(struct vm_pt64 *pt,uint64_t va,uint64_t pa,unsigned prot)
         ++mapped;writable=!!(prot&VM_PT64_WRITE);return VM_PT64_OK;
     }
     return VM_PT64_NOMEM;
+}
+static int vm_pt64_replace_user_pages(struct vm_pt64 *pt,
+    const struct vm_pt64_user_page *page,size_t count,
+    const struct vm_pt64_workspace *space)
+{
+    assert(pt==&service.arena.pt.pt_tree && count==1);
+    assert(space->undo_capacity>=VM_PT64_UNDO_PER_PAGE &&
+        space->allocated_capacity>=VM_PT64_ALLOC_PER_PAGE);
+    if(map_nomem)return VM_PT64_NOMEM;
+    for(unsigned i=0;i<8;i++) if(pt->entries[i].va==page->va) {
+        pt->entries[i].leaf=(struct vm_pt64_mapping){page->phys,page->prot};
+        writable=!!(page->prot&VM_PT64_WRITE);
+        return VM_PT64_OK;
+    }
+    return VM_PT64_MISSING;
 }
 static int vm_pt64_unmap_range(struct vm_pt64 *pt,uint64_t va,size_t pages,int recycle)
 {
@@ -146,6 +171,8 @@ awk '/^amd64_boot_mfs_cache_reattach\(/{print "int";p=1;n++} p{print} p&&/^}/{ex
 awk '/^amd64_boot_user_anon_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 awk '/^amd64_boot_user_cache_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
+    "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
+awk '/^amd64_boot_user_cache_cow\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
 static void reset(void)
@@ -338,6 +365,45 @@ int main(void)
             amd64_frame_cache_only(&frame_roles,2));
         assert(amd64_frame_unpin(&frame_roles,2) && amd64_frame_available(&frame_roles,2));
     }
+    for(unsigned i=0;i<32;i++) {
+        reset();
+        uint64_t va=MINIX_AMD64_USER_ANON_BASE+(i%6)*PAGE;
+        const uint64_t oldpa=2*PAGE,newpa=3*PAGE;
+        struct vm_pt64_mapping actual;
+        addr=va+123;
+        self_frames[0]|=1u<<2;
+        assert(amd64_frame_pin(&frame_roles,2));
+        /* Two ordinary views of the canonical cache block. */
+        process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
+        assert(amd64_boot_user_cache_map(&process,va,oldpa,0)==OK);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,oldpa,0)==OK);
+        process.flags=0;process.p_getfrom_e=0;
+        boot_publish_pagefault(&process,addr,7);
+        assert(amd64_boot_fault_allows_cache_cow(&process,va));
+        /* A transient resource error does not consume either owner. */
+        map_nomem=1;
+        assert(amd64_boot_user_cache_cow(&process,va,newpa,2)==ENOMEM);
+        assert(amd64_frame_readers(&frame_roles,2)==2 &&
+            amd64_frame_available(&frame_roles,3));
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
+            actual.phys==oldpa && actual.prot==VM_PT64_USER);
+        map_nomem=0;
+        assert(amd64_boot_user_cache_cow(&process,va,newpa,2)==OK);
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
+            actual.phys==newpa && actual.prot==(VM_PT64_USER|VM_PT64_WRITE));
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va+PAGE,&actual)==VM_PT64_OK &&
+            actual.phys==oldpa && actual.prot==VM_PT64_USER);
+        assert(amd64_frame_mapped(&frame_roles,3) &&
+            amd64_frame_cached(&frame_roles,2) && amd64_frame_mapped(&frame_roles,2) &&
+            amd64_frame_readers(&frame_roles,2)==1);
+        assert(amd64_boot_complete_pagefault(&process,OK)==OK);
+        process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
+        assert(amd64_boot_user_anon_map(&process,va,0,2,1)==OK);
+        assert(amd64_frame_available(&frame_roles,3) &&
+            !amd64_frame_readers(&frame_roles,2) &&
+            amd64_frame_mapped(&frame_roles,2) && amd64_frame_cached(&frame_roles,2));
+    }
+    puts("PASS: exact ordinary file COW leaf replaces one reader; other reader and MFS survive (32 lifecycles)");
     puts("PASS: MFS writer reattachment retains two RO aliases (32 ordinary lifecycles)");
     puts("PASS: actual native RO cache map/unmap, two aliases, exact resident verification, allocation and admission failures (32 lifecycles)");
     puts("PASS: native private missing-page publication, normal unmap and allocation failure (64 lifecycles)");

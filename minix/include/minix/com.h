@@ -472,6 +472,9 @@
  * cache frame with existing read-only/NX readers. Distinct from the
  * cache-only remap; no new user mapping is admitted. */
 #define VMCTL_AMD64_REATTACH_MFS_CACHE 52
+/* VM only: exact delivered user write fault, replace its existing RO/NX
+ * cache leaf with an independently owned private RW/NX page. */
+#define VMCTL_AMD64_COW_USER_CACHE 53
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL

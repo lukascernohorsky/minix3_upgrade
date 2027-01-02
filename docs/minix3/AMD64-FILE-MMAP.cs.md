@@ -735,3 +735,40 @@ a LMFS se sestavily jako ELF32 i ELF64 pro oba profily IPC; změněné
 samostatnou transakci zapisující cache, nikoliv povolení veřejného mmap.
 Nativní ověření, dokončení fork/COW, odloženého I/O, invalidace souboru,
 autorizovaného životního cyklu ovladačů a instalace SATA stále čeká.
+
+## Přesný soukromý souborový COW a kontrola živých zapůjčených listů
+
+Rezidentní soukromá souborová stránka nejprve představuje odkaz na
+cache pouze pro čtení bez vykonávání. Při doručeném běžném uživatelském
+výpadku ochrany při zápisu VM připraví kopii kandidáta a nemění
+předchůdce. Nativní jádro má nyní samostatnou jednostránkovou transakci
+COW oddělenou od běžného mapování chybějící stránky. Ověří přesný
+přijatý kořen běžného uživatele, doručený výpadek při zápisu a adresu,
+původní přesný rámec RO/NX s evidovaným čtenářem a dostupnost nového
+výhradního rámce. Náhrada listu je atomická; až po úspěchu se nový
+soukromý RW/NX rámec eviduje jako vlastněný a reference čtenáře starého
+listu se uvolní. Další čtenáři, zapisující filesystem a nezávislý pin
+cache zůstávají beze změny. Při neúspěchu se vlastnictví předchůdce
+ani kandidáta nemění; stávající transakce VM následně potvrdí
+soukromou referenci nebo uvolní nezveřejněného kandidáta. Odložené
+kernelové paměťové operace ještě vyžadují vlastní protokol obnovení.
+Brána veřejného souborového mmap se nemění.
+
+Před běžným nativním fork/exec VM ověří typovanou evidenci zapůjčených
+listů proti původnímu přijatému živému kořeni pomocí dosavadního
+přesného ověření listu pouze pro čtení, nebo ověření nepřítomnosti
+stabilního prázdného slotu. Dočasné ukazatele metadat po serializované
+kontrole odstraní. Kontrola výhradního vlastnictví stále odmítá
+souborové sloty: před uvolněním starých zapůjčených referencí musí
+existovat trvalý doklad propojující živé pozorování s přesným
+potvrzením ukončení kořene. Odložené kořeny se nekontrolují ani
+nespotřebovávají jejich reference.
+
+Hostitelská fixture skutečných částí jádra prošla 32 běžnými cykly
+COW bez UBSan i s ním včetně neúspěchu při nedostatku prostředků,
+následné soukromé náhrady, zachování dalšího čtenáře a MFS a závěrečného
+unmap. Stávající fixture topologie prošla 64 běžnými kontrolami
+zapůjčených referencí s přesným ověřením živého kořene. Změněné nativní
+ELF64 jednotky jádra a VM se sestavily pro oba profily IPC56/120.
+Jde o lokální testy a sestavení, nikoli o nativní kvalifikaci mmap
+v QEMU nebo instalaci SATA.
