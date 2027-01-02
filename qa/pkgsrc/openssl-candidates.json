@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "policy": {
+    "primary": "4.1.1",
+    "fallback": "3.5.10",
+    "fallback_selection": "Explicitly record a demonstrated 4.1-specific API/ABI incompatibility; never automatically retry another version after a general build, OS API, entropy, or test failure.",
+    "qualification": "Separate upstream candidate source lock; does not change pkgsrc-2026Q4, installed prerequisites, or system OpenSSL."
+  },
+  "official_download_page": "https://openssl-library.org/source/",
+  "official_release_strategy": "https://openssl-library.org/policies/releasestrat/",
+  "authoritative_public_keys": "https://openssl-library.org/source/pubkeys.asc",
+  "signing_primary_fingerprint": "B146647E45A7B33947AB226B2A2C87D161692D40",
+  "candidates": {
+    "4.1.1": {
+      "role": "primary",
+      "filename": "openssl-4.1.1.tar.gz",
+      "release_url": "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz",
+      "released": "2026-12-01",
+      "end_of_support": "2027-11-23",
+      "shared_library_major": 4,
+      "bytes": 55863916,
+      "official_sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
+      "measured_sha512": "2199b86eb2a40b9b033645cb15e303da3f1618d21b146d9047e727b12ad4529615bb659edeaf43079d3921936c38247c3dd89b8a01171d2b70d9ef114ff85956",
+      "measured_tar_sha256": "ecff86a66f917b30d242b16e0f4354b1b7a67a3f9df74fcec162edd0105efbcb",
+      "signature_sha256": "683ccde1858806d99f45d12bc1adf29515808e70c669fc8dc24b0609a0e33f4f",
+      "signing_subkey_fingerprint": "C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2"
+    },
+    "3.5.10": {
+      "role": "explicit-fallback-lts",
+      "filename": "openssl-3.5.10.tar.gz",
+      "release_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "released": "2026-12-01",
+      "end_of_support": "2030-04-08",
+      "shared_library_major": 3,
+      "bytes": 53337293,
+      "official_sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "measured_sha512": "49493c3a39e46275140dba404d6f0130a5c9a55523284ac2982954fb4797eeb04ae5bccd01efc86f97444cff2416b3a1f684a664be8d7ca098455d9a741987dd",
+      "measured_tar_sha256": "3fe433d9b12fdbf3737813d94258d309a4246c0cf4eef41654f8927a096d6237",
+      "signature_sha256": "4e5d2a47208b18db1859b1c612bdb09b57a53c2941b643ace215081a0582798d",
+      "signing_subkey_fingerprint": "C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2"
+    }
+  }
+}

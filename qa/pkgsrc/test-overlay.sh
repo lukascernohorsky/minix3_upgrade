@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd); cd "$here"
+sh test-baseline-selection.sh
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' 0
 jq '.artifacts[].expires_at="2099-01-01T00:00:00Z"' fixtures/artifacts.json > "$tmp/fresh-arts"
 sh select-minix-baseline.sh fixtures/runs.json fixtures/jobs.json "$tmp/fresh-arts" > "$tmp/ok"

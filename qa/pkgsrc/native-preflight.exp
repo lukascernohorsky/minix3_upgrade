@@ -1,13 +1,21 @@
 #!/usr/bin/env expect
 # Actual installed i386 guest only. No NIC, no USB sharing, no host mounts.
-if {$argc != 3} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd"; exit 2}
-foreach f $argv {
+source [file join [file dirname [info script]] native-preflight-commands.tcl]
+if {$argc ni {3 4 5}} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd ?bootstrap-source.iso? ?openssl-version?"; exit 2}
+set openssl_version 4.1.1
+if {$argc == 5} {set openssl_version [lindex $argv 4]}
+if {$openssl_version ni {4.1.1 3.5.10}} {error "unknown OpenSSL candidate"}
+foreach f [lrange $argv 0 3] {
     if {![file isfile $f] || [file type $f] ne "file" || [string first "," $f]>=0} {error "regular input path required"}
 }
-lassign $argv image code vars
+lassign $argv image code vars media
+set extra {}
+if {$media ne ""} {
+    set extra [list -drive file=$media,format=raw,if=none,id=source,readonly=on -device ide-cd,bus=ide.1,drive=source]
+}
 set timeout 300
 # Match complete output lines, not echoed input; commands are fixed and short.
-spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -vga none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none
+spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -vga none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none {*}$extra
 set child [exp_pid]
 proc cleanup {} {global child; catch {exec kill -TERM $child}; catch {close}; catch {wait}}
 proc die {s} {puts stderr $s; cleanup; exit 1}
@@ -31,34 +39,20 @@ proc check {name command} {
     global count failures
     incr count
     set mark "MINIXPKGQA_[pid]_$count"
-    send -- "$command && echo ${mark}_PASS || echo ${mark}_FAIL\r"
+    if {[catch {preflight_line $command $mark} line]} {die "serial command $name: $line"}
+    send -- $line
     set pass [format {(^|[\r\n])%s_PASS[\r\n]} $mark]
     set fail [format {(^|[\r\n])%s_FAIL[\r\n]} $mark]
-    expect -re $pass {puts "NATIVE_PREFLIGHT_PASS $name"} -re $fail {puts "NATIVE_PREFLIGHT_MISSING $name"; lappend failures $name} timeout {die "timeout $name"} eof {die "guest stopped $name"}
+    set ok 0
+    expect -re $pass {set ok 1; puts "NATIVE_PREFLIGHT_PASS $name"} -re $fail {puts "NATIVE_PREFLIGHT_MISSING $name"; lappend failures $name} timeout {die "timeout $name"} eof {die "guest stopped $name"}
     expect {
         -re {(^|[\r\n])(minix)?#[ ]*$} {}
         timeout {die "prompt timeout $name"}
         eof {die "guest stopped after $name"}
     }
+    return $ok
 }
-check native-os {uname -a; test "$(uname -s | tr A-Z a-z)" = minix}
-check root {test "$(id -u)" = 0}
-check installed-root {test ! -e /CD && mount | grep '^/dev/c0d0p0s0 on / '}
-check path {PATH=/usr/pkg/bin:/usr/pkg/sbin:/bin:/usr/bin:/sbin:/usr/sbin; export PATH}
-check cc {cc --version}
-check c17-source {printf '%s\n' 'int main(void){return 0;}' > /tmp/minix-pkgsrc-c17.c}
-check c17-build {cc -std=c17 /tmp/minix-pkgsrc-c17.c -o /tmp/minix-pkgsrc-c17}
-check c17-runtime {/tmp/minix-pkgsrc-c17}
-check bmake {command -v bmake && bmake -V MAKE_VERSION}
-check pkg-add {command -v pkg_add}
-check pkg-info {command -v pkg_info}
-check pkg-delete {command -v pkg_delete}
-check pkg-config {command -v pkg-config}
-check tcl {command -v tclsh}
-check curl {pkg-config --exists 'libcurl >= 7.62'}
-check openssl {pkg-config --exists 'libcrypto >= 3.0' 'libcrypto < 4.0'}
-check tk {pkg-config --exists 'tcl >= 8.6' 'tk >= 8.6'}
-check guest-alive {test "$(id -u)" = 0}
+native_checks $media $openssl_version
 cleanup
 if {[llength $failures]} {puts stderr "MINIX_PKG_NATIVE_PREREQUISITES_MISSING $failures"; exit 1}
 puts "MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)"
