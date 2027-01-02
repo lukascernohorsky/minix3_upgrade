@@ -51,6 +51,8 @@ typedef struct mem_type {
     int (*writable)(struct phys_region *);
     int (*ev_pagefault)(struct vmproc *,struct vir_region *,struct phys_region *,
         int,vfs_callback_t,void *,int,int *);
+    int (*ev_copy)(struct vir_region *,struct vir_region *);
+    int (*ev_reference)(struct phys_region *,struct phys_region *);
 } mem_type_t;
 struct phys_region {
     struct phys_block *ph;
@@ -146,9 +148,10 @@ static struct vir_region *source_region;
 static int getsrc(struct vir_region *r,struct vmproc **p,struct vir_region **src)
 {assert(r==active_region);*p=&process;*src=source_region;return OK;}
 static int mapped_fault(struct vmproc *,struct vir_region *,struct phys_region *,int,vfs_callback_t,void *,int,int *);
-static mem_type_t mem_type_anon={release_mapping,anon_writable,fail_source_fault},
-    mem_type_mappedfile={release_mapping,mapped_writable,mapped_fault},
-    mem_type_shared={release_mapping,mapped_writable,shared_pagefault};
+int mappedfile_copy(struct vir_region *,struct vir_region *);
+static mem_type_t mem_type_anon={release_mapping,anon_writable,fail_source_fault,NULL,NULL},
+    mem_type_mappedfile={release_mapping,mapped_writable,mapped_fault,mappedfile_copy,NULL},
+    mem_type_shared={release_mapping,mapped_writable,shared_pagefault,NULL,NULL};
 void pb_unreferenced(struct vir_region *,struct phys_region *,int);
 #define roundup(x,y) ((((x)+(y)-1)/(y))*(y))
 typedef uint16_t u16_t;
@@ -156,10 +159,10 @@ static struct fdref file_ref;
 static struct fdref *fdref_dedup_or_new(ino_t ino,dev_t dev,int fd,int close,int *adopted)
 {assert(fd==7 && close && !file_ref.refs); file_ref=(struct fdref){0,ino,dev};*adopted=1;return &file_ref;}
 static void fdref_ref(struct fdref *fd,struct vir_region *r)
-{assert(fd==&file_ref && !r->param.file.fdref);++fd->refs;r->param.file.fdref=fd;}
+{assert(fd==&file_ref && (!r->param.file.fdref || r->param.file.fdref==fd));++fd->refs;r->param.file.fdref=fd;}
 static int cache_writable(struct phys_region *pr){return pr->ph->phys!=MAP_NONE;}
 static int cache_pagefault(struct vmproc *,struct vir_region *,struct phys_region *,int,vfs_callback_t,void *,int,int *);
-static mem_type_t mem_type_cache={release_mapping,cache_writable,cache_pagefault};
+static mem_type_t mem_type_cache={release_mapping,cache_writable,cache_pagefault,NULL,NULL};
 #define PAGE_SIZE VM_PAGE_SIZE
 #define MINIX_AMD64_BOOT_ANON_BASE UINT64_C(0x50000000)
 #define MINIX_AMD64_BOOT_ANON_END UINT64_C(0x51000000)
@@ -184,6 +187,27 @@ awk '/^struct[[:space:]]+phys_block \*pb_new\(/ {p=1;n++} p{print} END{if(n!=1)e
 awk '/^int map_pf\(struct vmproc/{p=1} p{print} p&&/^}/{exit}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int shared_pagefault\(struct vmproc/{n++;if(n==2)p=1} p{print} p&&/^}/{exit} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_shared.c" >> "$work/test.c"
 awk '/^#define HASHSIZE/ {p=1;n++} /^int cache_freepages\(/ {end=1} p{print} end&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
+# Common fork metadata clone: use real page and file-reference copy
+# functions, with a one-slot region allocator and destructor boundary.
+cat >> "$work/test.c" <<'C'
+static unsigned phys_slot(vir_bytes n){assert(n==VM_PAGE_SIZE);return 1;}
+static unsigned physregions(struct vir_region *r){return r->page!=NULL;}
+static struct vir_region *region_new(struct vmproc *p,vir_bytes va,vir_bytes len,int flags,mem_type_t *mt)
+{
+    struct vir_region *r;
+    if(!SLABALLOC(r))return NULL;
+    *r=(struct vir_region){.parent=p,.vaddr=va,.length=len,.flags=(unsigned)flags,.def_memtype=mt};
+    return r;
+}
+static int map_free(struct vir_region *r)
+{
+    if(r->page){struct phys_region *pr=r->page;pb_unreferenced(r,pr,1);SLABFREE(pr);}
+    if(r->param.file.inited){assert(r->param.file.fdref==&file_ref && file_ref.refs>0);--file_ref.refs;}
+    SLABFREE(r);return OK;
+}
+C
+awk '/^int mappedfile_copy\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_file.c" >> "$work/test.c"
+awk '/^struct vir_region \*map_copy_region\(struct vmproc \*vmp, struct vir_region \*vr\)/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^int mappedfile_setfile\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_file.c" >> "$work/test.c"
 awk '/^static int native_mfs_cache_reusable\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
 awk '/^static int native_mfs_cache_reattachable\(/ {p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$work/test.c"
@@ -264,6 +288,35 @@ int main(void)
         assert(!taken[2] && slabs==0 && !cached_pages && !lru_oldest && !lru_newest);
         assert(released[1]==round+1 && released[2]==6*(round+1));
     }
+    for(unsigned round=0;round<32;round++) {
+        struct vir_region src={.parent=&process,.flags=VR_WRITABLE,
+            .vaddr=0x50000000,.length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
+        int adopted=0,io=0;
+        struct phys_block *original=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        assert(addcache(1,0,9,0,0,original)==OK);
+        assert(mappedfile_setfile(&src,7,0,1,9,0,1,1,&adopted)==OK && adopted);
+        assert(src.page && src.page->ph==original && src.page->memtype==&mem_type_mappedfile);
+        active_region=&src;
+        assert(map_pf(&process,&src,0,1,NULL,NULL,0,&io)==OK);
+        struct phys_block *private=src.page->ph;
+        assert(private!=original && pb_exclusive_mapping(src.page) && src.page->memtype==&mem_type_anon);
+        unsigned baseline=slabs;
+        fail_slab=1;
+        assert(!map_copy_region(&vmproc[1],&src));fail_slab=0;
+        assert(slabs==baseline && file_ref.refs==1 && private->refcount==1);
+        fail_stage=1;slab_calls=0;
+        assert(!map_copy_region(&vmproc[1],&src));fail_stage=0;
+        assert(slabs==baseline && file_ref.refs==1 && private->refcount==1);
+        struct vir_region *dst=map_copy_region(&vmproc[1],&src);
+        assert(dst && dst->parent==&vmproc[1] && dst->def_memtype==&mem_type_mappedfile);
+        assert(dst->page && dst->page->ph==private && dst->page->memtype==&mem_type_anon);
+        assert(private->refcount==2 && file_ref.refs==2 && pb_cache_only(original));
+        assert(!anon_writable(src.page) && !anon_writable(dst->page));
+        assert(map_free(dst)==OK && private->refcount==1 && file_ref.refs==1 && anon_writable(src.page));
+        unmap(&src);--file_ref.refs;rmcache(find_cached_page_bydev(1,0,VMC_NO_INODE,0,0));
+        assert(!slabs && !cached_pages && !file_ref.refs && !taken[1] && !taken[2]);
+    }
+    puts("PASS: common fork preserves private file COW page type and file reference (32 lifecycles)");
     for(unsigned round=0;round<32;round++) {
         struct vir_region src={.parent=&process,.flags=VR_WRITABLE,
             .vaddr=0x60000000,.length=VM_PAGE_SIZE,.def_memtype=&mem_type_anon},

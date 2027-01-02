@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <assert.h>
+#include <stdint.h>
 
 #include "glo.h"
 #include "proto.h"
@@ -31,10 +32,20 @@
 #include "region.h"
 #include "checked_range.h"
 
+/* Only scalar identity is retained across a VFS callback. The region
+ * may be unmapped, split or replaced while an I/O is outstanding. The
+ * original VM descriptor stays valid until the FIFO has serviced FDIO. */
+struct pending_file_page {
+	u64_t offset;
+	u32_t region_id;
+	int fd;
+};
+
 struct pf_state {
         endpoint_t ep;
         vir_bytes vaddr;
 	u32_t err;
+	struct pending_file_page file;
 };
 
 struct hm_state {
@@ -46,8 +57,13 @@ struct hm_state {
 	int wrflag;		/* must it be writable or not */
 	int valid;		/* sanity check */
 	int vfs_avail;		/* may vfs be called to satisfy this range? */
+	struct pending_file_page file;
 #define VALID	0xc0ff1
 };
+
+/* The minimum VFS queue callback allocation is 70 bytes. */
+_Static_assert(sizeof(struct pf_state) <= 70, "page fault callback state");
+_Static_assert(sizeof(struct hm_state) <= 70, "memory check callback state");
 
 static void handle_memory_continue(struct vmproc *vmp, message *m,
         void *arg, void *statearg);
@@ -68,6 +84,34 @@ char *pf_errstr(u32_t err)
 	if(PFERR_READ(err)) strcat(buf, "read");
 
 	return buf;
+}
+
+/* Capture the backing of the exact virtual byte within a file region.
+ * The non-reused region ID distinguishes an unmap/remap even if the
+ * same file, descriptor and virtual address are used again. */
+static struct pending_file_page file_page_identity(struct vir_region *vr,
+    vir_bytes addr)
+{
+	struct pending_file_page id = {0};
+	if (vr && vr->id && vr->def_memtype == &mem_type_mappedfile &&
+	    vr->param.file.inited && vr->param.file.fdref &&
+	    addr >= vr->vaddr && addr - vr->vaddr < vr->length &&
+	    addr - vr->vaddr <= UINT64_MAX - vr->param.file.offset) {
+		id.region_id = vr->id;
+		id.offset = vr->param.file.offset + (addr - vr->vaddr);
+		id.fd = vr->param.file.fdref->fd;
+	}
+	return id;
+}
+
+static int file_page_matches(struct vmproc *vmp, vir_bytes addr, int write,
+    const struct pending_file_page *expected)
+{
+	struct vir_region *vr = map_lookup(vmp, addr, NULL);
+	struct pending_file_page current = file_page_identity(vr, addr);
+	return expected->region_id && current.region_id == expected->region_id &&
+	    current.fd == expected->fd && current.offset == expected->offset &&
+	    (!write || (vr->flags & VR_WRITABLE));
 }
 
 static void pf_cont(struct vmproc *vmp, message *m, void *arg, void *statearg);
@@ -142,6 +186,7 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
 		state.ep = ep;
 		state.vaddr = addr;
 		state.err = err;
+		state.file = file_page_identity(region, addr);
 		result = map_pf(vmp, region, offset, wr, pf_cont,
 			&state, sizeof(state), &io);
 	}
@@ -183,6 +228,11 @@ static void pf_cont(struct vmproc *vmp, message *m,
 		pagefault_failed(state->ep);
 		return;
 	}
+	if (!file_page_matches(vmp, state->vaddr, PFERR_WRITE(state->err),
+	    &state->file)) {
+		pagefault_failed(state->ep);
+		return;
+	}
 	handle_pagefault(state->ep, state->vaddr, state->err, 1);
 }
 
@@ -217,6 +267,10 @@ static void handle_memory_continue(struct vmproc *vmp, message *m,
 		return;
 	}
 
+	if (!file_page_matches(vmp, state->mem, state->wrflag, &state->file)) {
+		handle_memory_final(state, EFAULT);
+		return;
+	}
 	r = handle_memory_step(state, TRUE /*retry*/);
 
 	assert(state->valid == VALID);
@@ -310,6 +364,7 @@ int handle_memory_start(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 	state.transid = transid;
 	state.valid = VALID;
 	state.vfs_avail = vfs_avail;
+	state.file = (struct pending_file_page){0};
 
 	/* An empty memory operation touches no pages. Align nonempty
 	 * ranges without truncation on either supported address width. */
@@ -460,6 +515,7 @@ static int handle_memory_step(struct hm_state *hmstate, int retry)
 				    NULL, 0);
 				assert(r != SUSPEND);
 			} else {
+				hmstate->file = file_page_identity(region, hmstate->mem);
 				r = map_handle_memory(vmp, region,
 				    offset, sublen, hmstate->wrflag,
 				    handle_memory_continue, hmstate,

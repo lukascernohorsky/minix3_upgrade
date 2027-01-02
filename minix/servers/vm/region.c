@@ -432,14 +432,25 @@ static unsigned int phys_slot(vir_bytes len)
 	return len / VM_PAGE_SIZE;
 }
 
+/* Region IDs are observed by shared aliases and asynchronous file I/O.
+ * Do not allow a recycled ID to identify a different mapping. Zero is
+ * reserved for absence; exhaustion is a normal allocation failure. */
+static u32_t region_next_id(u32_t *last)
+{
+	if (*last == UINT32_MAX) return 0;
+	return ++*last;
+}
+
 static struct vir_region *region_new(struct vmproc *vmp, vir_bytes startv, vir_bytes length,
 	int flags, mem_type_t *memtype)
 {
 	struct vir_region *newregion;
 	struct phys_region **newphysregions;
-	static u32_t id;
+	static u32_t last_id;
 	int slots = phys_slot(length);
+	u32_t id = region_next_id(&last_id);
 
+	if (!id) return NULL;
 	if(!(SLABALLOC(newregion))) {
 		printf("vm: region_new: could not allocate\n");
 		return NULL;
@@ -453,7 +464,7 @@ USE(newregion,
 	newregion->flags = flags;
 	newregion->def_memtype = memtype;
 	newregion->remaps = 0;
-	newregion->id = id++;
+	newregion->id = id;
 	newregion->lower = newregion->higher = NULL;
 	newregion->parent = vmp;);
 
@@ -1659,8 +1670,11 @@ struct vir_region *map_copy_region(struct vmproc *vmp, struct vir_region *vr)
 		struct phys_region *newph;
 
 		if(!(ph = physblock_get(vr, p*VM_PAGE_SIZE))) continue;
+		/* A private file page may already have anonymous COW backing.
+		 * Keep its actual page type, independently of the region's
+		 * file descriptor and default page-fault type. */
 		newph = pb_reference(ph->ph, ph->offset, newvr,
-			vr->def_memtype);
+			ph->memtype);
 
 		if(!newph) { map_free(newvr); return NULL; }
 

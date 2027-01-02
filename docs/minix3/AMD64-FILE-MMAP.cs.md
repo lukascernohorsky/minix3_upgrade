@@ -879,3 +879,49 @@ kvalifikaci SATA rootu a čisté instalace.
 Rozšířený test vlastnictví prošel také AddressSanitizerem (i v kombinaci
 s UBSan); LeakSanitizer byl vypnut kvůli trasovanému host prostředí.
 Test nezávisle kontroluje vyrovnané čítače alokací a referencí.
+
+### Přesná identita pokračování souborové stránky a typ COW při kopii (po CI 151)
+
+[CI 151](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53306314323)
+na `f61760a72fd4c5315249d2db498915b1e9173413` dokončilo v obou IPC
+profilech BIOS transfer, skutečný BIOS kernel, EFI a vývojové USB/ISO
+se stavem 0. Nezávislá kontrola instalátoru měla v obou případech stav 2.
+Oba guesty hlásí `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`,
+`ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL`, `ARCHIVEQA_FILE_MMAP_ERRNO_86`
+a `ARCHIVEQA_INSTALL_MFS_OK`; vstupní brána souborového mmap stále
+vrací ENOTSUP. Samostatné negativní testy s poškozeným/chybějícím ELF
+VM záměrně požadují panic nebo odmítnutí modulu; nejde o důkaz
+neočekávaného selhání bootu vývojového média.
+
+Úspěšná odpověď FDIO již nesmí pokračovat vůči jinému regionu na téže
+virtuální adrese. Dosavadní kontroly endpointu a přechodu obrazu zůstávají;
+callback navíc uchovává nerecyklovaný identifikátor regionu, VM deskriptor
+a absolutní souborový offset přesného bajtu/stránky a před opakováním je
+ověří včetně potřebného oprávnění k zápisu. Žádný ukazatel regionu nebo
+fdref se neuchovává přes asynchronní požadavek. Při výměně, odmapování,
+ztrátě backingu nebo oprávnění dokončí původní fault nebo kontrolu paměti
+chybou. Odmapování prefixu zachovávající přesný backing zbývající stránky
+dovoluje platné dokončení. Další stránka, která uspí požadavek, zaznamená
+vlastní souborovou identitu. Interní 32bitové ID regionu je bez znaménka,
+rezervuje nulu a po vyčerpání rozsahu bezpečně odmítne alokaci místo
+opakovaného použití ID; šířka na drátě a limit VFS callback alokace se nemění.
+
+Společná cesta kopie regionu nyní zachovává skutečný paměťový typ každé
+fyzické reference místo výchozího typu celého regionu. Soukromá stránka,
+která je po COW anonymní, při společném forku zůstane anonymní; deskriptor
+souboru zůstává samostatně přiřazen regionu. Zdroj i kopie drží COW reference,
+dokud jedna není odpojena. Tím se neaktivuje oddělená nativní transakce
+forku zapůjčených listů.
+
+Lokální normální a UBSan host testy provádí skutečnou logiku callbacků
+v 928 legacy a 960 native případech na build, včetně výměny regionu,
+změny deskriptoru/offsetu/oprávnění, odmapování, zachování stránky po
+zkrácení prefixu a navazujících asynchronních stránek. Ověřují i vyčerpání
+ID. Skutečná společná kopie a test vlastnictví ověřují 32 cyklů kopie
+souborového regionu s COW na build včetně selhání alokací kandidáta a
+reference a odděleného uvolnění deskriptoru a dat. Stávající VFS FIFO,
+cache, prefix unmap, nativní topologie fork, nativní pagefault a x86
+build/IPC kontroly lokálně prošly. Produkční jednotky byly přeloženy GCC
+na ELF32/ELF64 s oddělenými staged hlavičkami IPC56/IPC120. Tato změna
+nezapíná nativní suspend/resume kernelových volání, veřejný souborový mmap,
+zápis sdílených stránek ani kvalifikaci SATA.

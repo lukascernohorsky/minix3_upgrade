@@ -65,14 +65,14 @@ typedef struct vir_region {
 	struct vmproc *parent;	/* Process that owns this vir_region. */
 	mem_type_t	*def_memtype; /* Default instantiated memory type. */
 	int		remaps;
-	int		id;     /* unique id */
+	u32_t		id;     /* nonzero, never reused while VM is running */
 
 	union {
 		phys_bytes phys;	/* VR_DIRECT */
 		struct {
 			endpoint_t ep;
 			vir_bytes vaddr;
-			int id;
+			u32_t id;
 		} shared;
 		struct phys_block *pb_cache;
 		struct {

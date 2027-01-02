@@ -170,7 +170,7 @@ void shared_setsource(struct vir_region *vr, endpoint_t ep,
 {
 	struct vmproc *vmp;
 	struct vir_region *srcvr;
-	int id = src_vr->id;
+	u32_t id = src_vr->id;
 	vir_bytes vaddr = src_vr->vaddr;
 
 	assert(vr->def_memtype == &mem_type_shared);

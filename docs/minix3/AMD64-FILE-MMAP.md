@@ -898,3 +898,51 @@ SATA root or clean-install qualification is changed by this patch.
 The expanded ownership fixture also passes AddressSanitizer (including
 combined UBSan); LeakSanitizer is disabled because the host is traced.
 The fixture independently checks balanced allocation/reference counters.
+
+### Exact file-page continuation and cloned COW type (after CI 151)
+
+[CI 151](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53306314323)
+on `f61760a72fd4c5315249d2db498915b1e9173413` completed both profiles
+with BIOS transfer, real BIOS kernel, EFI, development USB and ISO status
+0. The independent installer-only status was 2 in both cases. Both guests
+reported `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`,
+`ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL`, `ARCHIVEQA_FILE_MMAP_ERRNO_86`
+and `ARCHIVEQA_INSTALL_MFS_OK`; the file-mapping admission still returns
+ENOTSUP. The separate corrupted/missing VM ELF firmware tests intentionally
+require a panic or module rejection; those messages are not evidence of
+an unexpected development-media boot failure.
+
+A successful FDIO reply may no longer continue against a different region
+at the same virtual address. The existing endpoint and image-transition
+checks remain in force; the callback also records the non-reused region
+ID, VM descriptor and absolute file offset of the exact byte/page, then
+checks them and the required write permission again before retrying. No
+region or fdref pointer survives an asynchronous request. If the region
+was replaced, unmapped, lost its backing or permission, the callback
+completes the original fault or memory check with an error. A prefix
+unmap preserving the exact backing of a retained page still permits
+completion. A later page that suspends records its own file identity.
+The internal 32-bit region ID is unsigned, reserves zero and fails
+allocation on exhaustion instead of reusing an identity. Its wire width
+and the existing VFS queue allocation bound are unchanged.
+
+The common region-copy path now copies each physical reference's actual
+memory type, rather than the region's default type. In particular a
+private file page that has already become anonymous after COW keeps that
+role in a common fork; the file descriptor remains attached to the
+region separately. The source and copied page remain COW-shared until
+one reference is detached. This does not activate the separate native
+borrowed-leaf fork transaction.
+
+Local plain and UBSan host tests execute the actual callback logic with
+928 legacy and 960 native cases per build, including replaced region,
+changed descriptor/offset/permissions, removed backing, retained prefix,
+and sequential asynchronous pages. They also check ID exhaustion. The
+actual common copy and ownership fixture checks 32 mixed file/COW clone
+lifecycles per build, including candidate and page-reference allocation
+failure and independent descriptor/data reference retirement. The existing
+VFS FIFO, cache, prefix unmap, native fork topology, native page fault and
+x86 build/IPC checks pass locally; target source units compile to ELF32
+and ELF64 under separate IPC56 and IPC120 staged headers with GCC.
+Native kernel-call suspension/resume, public file mmap admission,
+shared writeback and SATA qualification are not enabled by these changes.
