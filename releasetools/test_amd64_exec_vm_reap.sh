@@ -13,6 +13,9 @@ cat > "$tmp/test.c" <<'C'
 #define NR_BOOT_MODULES 2
 #define NR_PROCS 4
 #define PT64_BOOT_BIND_PAGES 8
+#define VM_PAGE_SIZE UINT64_C(4096)
+#define MINIX_AMD64_BOOT_ALLOC_LIMIT UINT64_C(0x80000000)
+#define ENOMEM (-12)
 #define VM_PT64_OK 0
 #define PT64_VM_SEALED 3
 #define PT64_VM_INACTIVE 2
@@ -27,6 +30,7 @@ cat > "$tmp/test.c" <<'C'
 typedef int endpoint_t;
 typedef uintptr_t vir_bytes;
 typedef uint64_t phys_bytes;
+typedef uint64_t u64_t;
 struct vm_pt64_page {int x;};
 struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
 struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
@@ -40,7 +44,7 @@ struct vmproc {
     pt_t vm_pt;
 };
 static struct vmproc vmproc[NR_PROCS];
-static struct retired_exec_slot {struct vmproc image;int valid;} retired_execs[NR_PROCS];
+static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root;} retired_execs[NR_PROCS];
 static struct private_pt oldslot,newslot,stagedslot;
 static struct {
     struct vmproc vmp;
@@ -115,6 +119,38 @@ C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 }
+sed -n '/^enum vm_native_predecessor_kind {/,/^};/p; /^struct vm_native_predecessor_page {/,/^};/p' "$root/minix/servers/vm/region.h" >> "$tmp/test.c"
+awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+cat >> "$tmp/test.c" <<'C'
+/* The fixture's inert region producer mirrors its two known ordinary
+ * owner records. The actual journal reservation/comparison/release and
+ * the actual release coordinator are extracted from production source. */
+static int map_native_predecessor_inventory(const struct vmproc *p,
+    const struct vm_pt64_user_page *pinned,size_t np,
+    struct vm_native_predecessor_page *out,size_t *count,size_t cap)
+{
+    assert(p&&pinned&&np==1&&out&&count&&cap>=2);
+    assert(p->vm_pt.state==PT64_VM_SEALED&&p->vm_total==8192);
+    out[0]=(struct vm_native_predecessor_page){.va=pinned[0].va,
+        .phys=pinned[0].phys,.prot=pinned[0].prot,.kind=VM_NATIVE_PREDECESSOR_PINNED};
+    out[1]=(struct vm_native_predecessor_page){.va=0x600000,
+        .phys=0x20000+0x1000*(unsigned)p->vm_pt.pt_tree,.prot=6,
+        .kind=VM_NATIVE_PREDECESSOR_ANON};
+    *count=2;return OK;
+}
+static void fixture_reserve(int slot)
+{
+    struct vmproc *old=&retired_execs[slot].image;
+    struct vm_native_predecessor_page pages[2];
+    struct vm_pt64_user_page pinned={0x400000,0x10000+0x1000*(unsigned)old->vm_pt.pt_tree,4};
+    size_t count=0;
+    assert(map_native_predecessor_inventory(old,&pinned,1,pages,&count,2)==OK&&count==2);
+    assert(native_retired_journal_reserve(slot,old->vm_endpoint,
+        old->vm_pt.slot->kernel_root,pages,count)==OK);
+    retired_execs[slot].valid=1;
+}
+C
 extract pt_release_image_preflight 'static int'
 extract pt_release_image 'static void'
 extract pt_reap_native_exec 'void'
@@ -124,13 +160,16 @@ cat >> "$tmp/test.c" <<'C'
 static void reset(int fork)
 {
     memset(vmproc,0,sizeof(vmproc));memset(retired_execs,0,sizeof(retired_execs));
+    memset(retired_journal_owner,0,sizeof(retired_journal_owner));
+    memset(retired_journal,0,sizeof(retired_journal));
     memset(&exec_pending,0,sizeof(exec_pending));
     oldslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.fork_root=fork,.kernel_root=0x200000};
     newslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.kernel_root=0x300000};
     vmproc[2]=(struct vmproc){.vm_slot=2,.vm_endpoint=42,.vm_flags=VMF_INUSE,
         .vm_total=8192,.vm_boot_heap_floor=0x500000,.vm_pt={PT64_VM_SEALED,&newslot,1}};
     retired_execs[2]=(struct retired_exec_slot){.image={.vm_slot=2,.vm_endpoint=42,
-        .vm_flags=VMF_INUSE,.vm_total=8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}},.valid=1};
+        .vm_flags=VMF_INUSE,.vm_total=8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}}};
+    fixture_reserve(2);
     check_ok=bind_ok=snapshot_ok=inventory_ok=1;dma_owner=0;
     release_pinned=release_anon=release_tree=release_staged=0;
     inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=exit_checks=exit_acks=0;
@@ -153,6 +192,8 @@ int main(void)
         vmproc[2].vm_endpoint--;
         pt_reap_native_exec();
         assert(!retired_execs[2].valid&&release_tree==1&&release_pinned==fork&&release_anon==1);
+        assert(!retired_execs[2].journal_count);
+        for(size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)assert(!retired_journal_owner[i]);
         assert(oldslot.kernel_root==0&&newslot.kernel_root==0x300000&&vmproc[2].vm_total==8192);
         pt_reap_native_exec();assert(release_tree==1);
         puts("PASS: confirmed active root reaps predecessor exactly once, pinned and anonymous owners separate");
@@ -179,6 +220,8 @@ int main(void)
         assert(!memcmp(&live_root,&newslot,sizeof(live_root))&&!memcmp(&prior_root,&oldslot,sizeof(prior_root)));
         exit_receipt_result=OK;
         assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2&&release_pinned==fork&&!retired_execs[2].valid);
+        assert(!retired_execs[2].journal_count);
+        for(size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)assert(!retired_journal_owner[i]);
         assert(!oldslot.kernel_root&&!newslot.kernel_root&&exit_checks==2&&exit_acks==1);
         assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
     }
@@ -186,6 +229,7 @@ int main(void)
     reset(0);
     /* Ordinary exit without a predecessor, also refuse while an active
      * unpublished image belongs to this exact endpoint. */
+    assert(native_retired_journal_release(2)==OK);
     memset(&retired_execs[2],0,sizeof retired_execs[2]);
     vmproc[2].vm_flags|=VMF_EXITING;expected_release_count=1;
     exec_pending.target=42;exec_pending.prepared=1;
@@ -211,9 +255,12 @@ int main(void)
     reset(0);
     /* A staged exec has no predecessor in its own slot. Keep an
      * unrelated retired record to prove that abort does not reap it. */
-    retired_execs[3]=retired_execs[2];
+    assert(native_retired_journal_release(2)==OK);
+    retired_execs[3]=retired_execs[2];retired_execs[3].valid=0;
     retired_execs[3].image.vm_slot=3;retired_execs[3].image.vm_endpoint=43;
-    oldslot.kernel_endpoint=43;memset(&retired_execs[2],0,sizeof retired_execs[2]);
+    vmproc[3].vm_slot=3;vmproc[3].vm_endpoint=43;
+    oldslot.kernel_endpoint=43;fixture_reserve(3);
+    memset(&retired_execs[2],0,sizeof retired_execs[2]);
     stagedslot=(struct private_pt){.arena={8},.kernel_endpoint=NONE};
     exec_pending.target=42;exec_pending.prepared=1;
     exec_pending.vmp=(struct vmproc){.vm_slot=2,.vm_endpoint=NONE,.vm_total=4096,
@@ -233,6 +280,10 @@ int main(void)
     assert(!exec_pending.prepared&&release_staged==1&&release_tree==1&&!release_anon&&!release_pinned);
     assert(!memcmp(&live,&vmproc[2],sizeof live)&&!retired_execs[2].valid&&!memcmp(&prior,&retired_execs[3],sizeof prior));
     assert(pt_abort_native_exec(&vmproc[2])==EINVAL&&abort_calls==2&&release_staged==1&&release_tree==1);
+    assert(retired_execs[3].journal_count==2);
+    size_t retained=0;
+    for(size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)if(retired_journal_owner[i]==4)++retained;
+    assert(retained==2);
     puts("PASS: staged exec abort waits for kernel acknowledgement, preserves other images and frees only once");
     return 0;
 }
