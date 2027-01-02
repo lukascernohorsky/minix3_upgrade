@@ -671,9 +671,8 @@ int create_service(struct rproc *rp, int publish_pending)
       free_slot(rp);
       return s;
   }
-  s = rs_native_preflight_service(rp->r_uid, 0);
-  if (s == OK)
-      s = rs_native_stage_service(rp->r_exec, rp->r_exec_len, &frame);
+  s = rs_native_stage_service(rp->r_exec, rp->r_exec_len, &frame,
+      rp->r_uid, 0);
   if (s != OK) {
       printf("RS: native service image transaction stopped: %d\n", s);
       rs_native_release_frame(&frame);

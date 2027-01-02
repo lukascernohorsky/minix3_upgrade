@@ -851,6 +851,9 @@
  * ENOTSUP reply: M1/FLAGS zero, LEN is released page count (zero if
  * preparation refused before complete release). No address is returned. */
 #define VMPPARAM_NATIVE_RS_IMAGE 6
+/* PM-mediated RS image validation; FLAGS carries observed dynamic slot.
+ * Same release-only receipt: no endpoint, activation or retained image. */
+#define VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK 7
 #define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
 #define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
 #define MINIX_NATIVE_EXEC_STACK_MAX (64UL*1024UL)

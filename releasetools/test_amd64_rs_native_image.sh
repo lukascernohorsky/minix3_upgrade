@@ -32,6 +32,7 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define VM_PROC_NR 3
 #define PM_PROC_NR 1
 #define PM_NATIVE_RS_PREFLIGHT 48
+#define PM_NATIVE_RS_IMAGE_CHECK 49
 #define NONE (-3)
 #define ENOSYS (-78)
 #define VM_PROCCTL 44
@@ -42,6 +43,7 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define GRANT_VALID(g) ((g)>=0)
 typedef int cp_grant_id_t;
 typedef struct { long VMPCTL_WHO,VMPCTL_PARAM,VMPCTL_M1,VMPCTL_LEN,VMPCTL_FLAGS;
+ long m9_l1,m9_l2,m9_l3,m9_l4,m9_l5;
  struct { uid_t uid; gid_t gid; } m_lsys_pm_srv_fork;
  struct { int endpt; } m_pm_lsys_srv_fork;
 } message;
@@ -117,35 +119,37 @@ static int cpf_revoke(cp_grant_id_t g)
 static void panic(const char *msg) { fprintf(stderr,"%s\n",msg); abort(); }
 static int _taskcall(int dst,int call,message *m)
 {
-    if (dst==PM_PROC_NR) {
-        assert(call==PM_NATIVE_RS_PREFLIGHT && m->m_lsys_pm_srv_fork.uid==1001 &&
-            !m->m_lsys_pm_srv_fork.gid && !grants && !vm_calls);
+    assert(dst==PM_PROC_NR);
+    if (call==PM_NATIVE_RS_PREFLIGHT) {
+        assert(m->m_lsys_pm_srv_fork.uid==1001 && !m->m_lsys_pm_srv_fork.gid &&
+            !grants && !vm_calls);
         ++pm_calls; m->m_pm_lsys_srv_fork.endpt=pm_endpoint; return pm_result;
     }
-    assert(dst==VM_PROC_NR && call==VM_PROCCTL && m->VMPCTL_WHO==RS_PROC_NR &&
-        m->VMPCTL_PARAM==VMPPARAM_NATIVE_RS_IMAGE && m->VMPCTL_M1==2 &&
-        m->VMPCTL_LEN==(long)sizeof(struct minix_native_exec_stage) && !m->VMPCTL_FLAGS);
+    assert(call==PM_NATIVE_RS_IMAGE_CHECK && m->m9_l1==1001 &&
+        !m->m9_l2 && m->m9_l3==2 &&
+        m->m9_l4==(long)sizeof(struct minix_native_exec_stage) && !m->m9_l5);
+    ++pm_calls;
     assert(grants==3 && !revoked);
     const struct minix_native_exec_stage *req=(const void *)grant_addr[2];
     assert(req->file_grant==0 && req->frame_grant==1 && req->file_size==grant_size[0] &&
         req->frame_size==grant_size[1] && req->stack_top==0x80000000u &&
         req->ps_strings==0x7fffffe0u && (char *)grant_addr[1]==prepared &&
         grant_size[2]==sizeof(*req));
+    if (pm_result!=OK) return pm_result;
     vm_calls++;
-    if (!receipt_echo) { m->VMPCTL_M1=m->VMPCTL_FLAGS=0; m->VMPCTL_LEN=release_count; }
+    if (!receipt_echo) {
+        m->m9_l1=pm_endpoint; m->m9_l2=release_count;
+        m->m9_l3=m->m9_l4=m->m9_l5=0;
+    }
     return vm_stage_result;
 }
 static int actual_preflight(uid_t, gid_t);
-static int rs_native_preflight_service(uid_t uid,gid_t gid)
-{
-    if (!use_vm_stage) return OK;
-    return actual_preflight(uid,gid);
-}
-static int actual_stage(char *,size_t,const struct rs_exec_frame *);
-static int rs_native_stage_service(char *file,size_t size,const struct rs_exec_frame *frame)
+static int actual_stage(char *,size_t,const struct rs_exec_frame *,uid_t,gid_t);
+static int rs_native_stage_service(char *file,size_t size,const struct rs_exec_frame *frame,
+    uid_t uid,gid_t gid)
 {
     if (!use_vm_stage) return OK; /* synthetic continuation: legacy setup regressions */
-    return actual_stage(file,size,frame);
+    return actual_stage(file,size,frame,uid,gid);
 }
 static int actual_prepare(char *,size_t,char **,char **,struct rs_exec_frame *);
 static int rs_native_prepare_exec(char *p,size_t n,char **argv,char **envp,struct rs_exec_frame *frame)
@@ -300,12 +304,13 @@ int main(void)
     reset(1);fork_result=77;
     assert(create_service(&rp,TRUE)==OK&&execs==1&&!cleanups&&pins==1&&!releases);
     assert(frame_allocs==frame_frees&&rp.r_exec==retained);
+    reset(0); assert(actual_preflight(1001,0)==OK && pm_calls==1 && !grants);
     reset(0); use_vm_stage=1; pm_result=ENOSYS; refused(ENOSYS);
-    assert(pm_calls==1 && !grants && !vm_calls && !forks);
+    assert(pm_calls==1 && grants==3 && revoked==3 && !vm_calls && !forks);
     reset(0); use_vm_stage=1; pm_endpoint=42; refused(EIO);
-    assert(pm_calls==1 && !grants && !vm_calls && !forks);
+    assert(pm_calls==1 && grants==3 && revoked==3 && vm_calls==1 && !forks);
     reset(0); use_vm_stage=1; pm_result=EPERM; refused(EPERM);
-    assert(pm_calls==1 && !grants && !vm_calls && !forks);
+    assert(pm_calls==1 && grants==3 && revoked==3 && !vm_calls && !forks);
     for (int fail=1;fail<=3;++fail) {
         reset(0); use_vm_stage=1; grant_fail=fail; refused(ENOMEM);
         assert(!forks && grants==(unsigned)(fail-1) && grants==revoked &&

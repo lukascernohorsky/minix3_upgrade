@@ -1900,3 +1900,42 @@ nezměněným hostitelským obrazem (návratový kód nula). MFS má
 Zbývajících pět stránek MEMORY nestačí k libovolnému přidávání
 programů. Oba profily zachovávají původní limity a neprohlašují
 aktivaci služeb.
+
+### Nativní příprava služby RS přes PM
+
+CI #155 ověřilo oba IPC profily i sestavení oddělených úložných obrazů.
+Nativní start služby stále končil po úklidu ENOTSUP. Oddělený obraz
+RS nyní připravuje kompletní evidenci připnutých regionů pomocí
+nezávisle procházené tabulky stránek. Logické brk může být nezarovnané;
+ověřená rezerva následuje po zarovnaném konci dat. Dočasný záznam VM
+se nikdy nezapisuje do procesové tabulky. Před uvolněním oddělených
+stránek je uvolněna veškerá evidence; počet se vrací až po úklidu.
+
+PM používá stejnou kontrolu skutečného volajícího RS a volného dynamického
+slotu při preflightu i stávajícím nativním forku služby; rezervované
+bootovací sloty se pro dynamickou službu nevolí. i386 zůstává beze změny.
+Samostatný nativní validační požadavek PM nyní zprostředkuje přípravu
+obrazu RS v jednom synchronním volání, pozoruje volný dynamický slot a
+předá VM deskriptor grantu. Granty pouze ke čtení stále patří výhradně VM.
+PM nečte ELF ani zásobník, nerezervuje slot, nevytváří PID, nepublikuje
+endpoint ani nemění privilegia. VM ověřuje přesný zdroj PM, identitu
+grantů RS a dostupný dynamický slot. Neočekávaný úspěch je chybou;
+odpověď nese pouze ukazatel, že endpoint nevznikl, a omezený počet
+uvolněných stránek. Původní přímá validační operace nezískala nové
+pravomoci.
+
+Skutečné extrahované běžné testy PM/RS/VM normálně i s UBSan a kontroly
+architektury/IPC i386 a AMD64 prošly. Skutečný nativní BIOS boot IPC56
+samostatného úložného kořene v QEMU ověřil zprostředkovanou přípravu,
+všech 186 evidovaných stránek a jejich úklid, přihlášení UID1001 a
+nezměněný soukromý hostitelský SATA obraz. Nativní transakce stále
+záměrně vrací ENOTSUP: nezávislé převzetí jádrem a skutečný start
+služby ještě nejsou ověřeny.
+
+Samostatně sestavený obraz IPC120 rovněž prošel skutečným ověřeným
+BIOS bootem úložného kořene v QEMU s novým potvrzením přes PM:
+194 evidovaných stránek a všech 194 uvolněno, -86 zachováno.
+Celý boot používá 5 199 ze stávajících 5 376 rezervovaných stránek.
+Dočasný hostitelský SATA obraz se nezměnil. IPC56 využil 5 075
+z 5 376. V obou případech se jedná o validační transakci obrazu
+s uvolněním, nikoliv výsledek aktivace služby.

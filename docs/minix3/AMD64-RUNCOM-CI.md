@@ -1925,3 +1925,43 @@ boot uses 5,193 of 5,376 reserved pages. The remaining five MEMORY
 pages are not sufficient for indiscriminately adding more programs.
 Both profile images preserve the original limits and do not claim
 service activation.
+
+### Native RS service preparation through PM
+
+CI #155 qualified both IPC profiles and the separate storage-image
+layout. Native service start still stopped at release-only ENOTSUP.
+The detached RS image now prepares its complete pinned region inventory
+from the actual independently walked root. Its logical heap break may
+be unaligned; the checked reserve starts at the aligned data end.
+The temporary VM metadata is never inserted into the process table.
+All metadata is cleared before discarding the detached payload; the
+existing release count is returned only after full cleanup.
+
+PM uses one exact RS caller and dynamic-slot selection policy for the
+existing native service-fork path and preflight; reserved boot slots
+are never selected for a native dynamic service. i386 remains
+unchanged. A distinct native PM validation opcode mediates the RS
+image check in a single synchronous request, selecting an observed
+unused dynamic slot and forwarding the descriptor grant to VM. The
+read grants still target only VM. PM never reads the ELF or stack,
+reserves the slot, allocates a PID, publishes an endpoint or changes
+privileges. VM verifies the exact PM source, RS grant identity and
+unused dynamic slot. Unexpected success remains an error; the reply
+contains only a no-endpoint marker and a bounded release count. The
+old direct release-only validation opcode does not gain any authority.
+
+Actual source-extracted PM/RS/VM ordinary tests, normal and UBSan,
+and i386/AMD64 architecture and IPC source regressions passed. The
+actual IPC56 native BIOS storage-only QEMU boot verified the mediated
+image check, all 186 region pages prepared and released, UID1001
+authentication and unchanged private SATA host image. The native
+service transaction still deliberately returns ENOTSUP: independent
+kernel admission and actual service activation are not yet established.
+
+The independently staged IPC120 service image also passed the actual
+authenticated BIOS QEMU storage-only boot with the new PM-mediated
+receipt: 194 region pages prepared and all 194 released, -86 preserved.
+The complete boot uses 5,199 of the existing 5,376 reserved pages.
+The disposable host SATA image remained unchanged. The IPC56 boot used
+5,075 of 5,376 pages. Both are release-only service-image transactions,
+not a native service activation result.

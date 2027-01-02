@@ -62,7 +62,9 @@
 #if defined(__x86_64__) && defined(__LP64__)
 /* RS-only validation, never acquires or publishes a child. */
 #define PM_NATIVE_RS_PREFLIGHT (PM_BASE + 48)
-#define NR_PM_CALLS             49
+/* RS-only combined image validation through PM; still no child admission. */
+#define PM_NATIVE_RS_IMAGE_CHECK (PM_BASE + 49)
+#define NR_PM_CALLS             50
 #else
 #define NR_PM_CALLS		48	/* highest number from base plus one */
 #endif

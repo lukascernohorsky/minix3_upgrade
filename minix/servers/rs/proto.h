@@ -18,7 +18,7 @@ int rs_native_prepare_exec(char *exec, size_t exec_len, char **argv,
 void rs_native_release_frame(struct rs_exec_frame *frame);
 int rs_native_preflight_service(uid_t uid, gid_t gid);
 int rs_native_stage_service(char *exec, size_t exec_len,
-    const struct rs_exec_frame *frame);
+    const struct rs_exec_frame *frame, uid_t uid, gid_t gid);
 int rs_native_exec_prepared(int proc_e, char *exec, size_t exec_len,
     char *progname, const struct rs_exec_frame *frame);
 #endif

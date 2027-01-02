@@ -1787,7 +1787,7 @@ native_image_input(endpoint_t source, endpoint_t target, cp_grant_id_t grant,
  * reply) leaves no private root, detached frame, or executable grant. */
 int
 pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant,
-    size_t *released)
+    int requested_slot, size_t *released)
 {
     _Static_assert(MINIX_NATIVE_RS_RELEASE_MAX_PAGES==PT64_BOOT_BIND_PAGES,
         "release receipt must match detached inventory bound");
@@ -1798,27 +1798,76 @@ pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant,
     if (!GRANT_VALID(grant)) return EINVAL;
     if (exec_pending.prepared) return EBUSY;
 
+    /* Observe a genuinely unused dynamic VM slot only for construction
+     * metadata geometry. It is not reserved, enrolled or modified by this
+     * synchronous validation pass. Do not copy any live RS state. */
+    int slotno=requested_slot;
+    if (slotno==-1) {
+        for (slotno=NR_BOOT_MODULES; slotno<NR_PROCS; ++slotno)
+            if (!(vmproc[slotno].vm_flags&VMF_INUSE) &&
+                vmproc[slotno].vm_pt.state==PT64_VM_EMPTY) break;
+    }
+    if (slotno<NR_BOOT_MODULES || slotno>=NR_PROCS ||
+        (vmproc[slotno].vm_flags&VMF_INUSE) ||
+        vmproc[slotno].vm_pt.state!=PT64_VM_EMPTY) return EAGAIN;
+
     struct minix_native_exec_stage request;
     struct native_exec_reader reader;
     struct exec_info ex;
     int r=native_image_input(RS_PROC_NR,NONE,grant,&request,&reader,&ex);
     if (r!=OK) return r;
-    pt_t image={0};
+    struct vmproc image={0};
+    image.vm_slot=slotno;
+    image.vm_endpoint=NONE;
+    image.vm_flags=VMF_INUSE;
+    region_init(&image.vm_regions_avl);
     struct pt64_vm_boot_service next;
     struct pt64_vm_boot_heap heap;
-    r=pt_new(&image);
+    r=pt_new(&image.vm_pt);
     if (r!=OK) return r;
     const struct pt64_vm_boot_ops ops={service_alloc,service_detach,service_free,
         native_exec_read};
-    r=pt64_vm_load_exec_image_heap(&image,&ex,&ops,&reader,&native_image_plan,
+    r=pt64_vm_load_exec_image_heap(&image.vm_pt,&ex,&ops,&reader,&native_image_plan,
         native_image_pages,PT64_BOOT_BIND_PAGES,native_image_frame,
         request.frame_size,request.ps_strings,&next,PT64_NATIVE_EXEC_HEAP_BYTES,&heap);
     if (r!=OK) {
-        pt_free(&image);
+        pt_free(&image.vm_pt);
         return r;
     }
     const size_t count=next.image.page_count;
-    pt_discard_boot_clone(&image,native_image_pages,count);
+    static struct vm_pt64_user_page inventory[PT64_BOOT_BIND_PAGES];
+    static struct vm_pt64_page seen[TABLE_PAGES];
+    struct private_pt *slot=private_slot(&image.vm_pt);
+    size_t observed;
+    /* Use the same independently walked and sorted resident inventory
+     * as the normal native exec page-to-region preparation. The detached
+     * tree owns all payload frames; region metadata must never free them. */
+    if (!slot || vm_pt64_snapshot_user(&image.vm_pt.pt_tree,seen,__arraycount(seen),
+        slot->arena.count,inventory,__arraycount(inventory),&observed)!=VM_PT64_OK ||
+        observed!=count || !count) { r=EFAULT; goto discard; }
+    r=map_exec_regions_add(&image,inventory,count);
+    if (r!=OK) goto discard;
+    image.vm_boot_heap_floor=image.vm_boot_heap_brk=heap.floor;
+    image.vm_boot_heap_limit=heap.limit;
+    /* The logical break starts at the ELF's actual (possibly unaligned)
+     * data end. Only the following aligned pages form the fixed reserve. */
+    const vir_bytes pad=(VM_PAGE_SIZE-(heap.floor&(VM_PAGE_SIZE-1)))&
+        (VM_PAGE_SIZE-1);
+    if (image.vm_total!=count*VM_PAGE_SIZE || image.vm_endpoint!=NONE ||
+        image.vm_boot || heap.limit<heap.floor ||
+        (heap.floor ? heap.limit-heap.floor!=PT64_NATIVE_EXEC_HEAP_BYTES+pad :
+            heap.limit!=0)) {
+        r=EFAULT;
+        goto clear;
+    }
+    printf("VM: independent native RS service regions prepared (%u pages)\n",
+        (unsigned)count);
+    r=OK;
+clear:
+    map_boot_regions_clear(&image);
+discard:
+    pt_discard_boot_clone(&image.vm_pt,native_image_pages,count);
+    if (r!=OK) return r;
     *released=count;
     printf("VM: independent native RS service image released (%u pages)\n",
         (unsigned)count);

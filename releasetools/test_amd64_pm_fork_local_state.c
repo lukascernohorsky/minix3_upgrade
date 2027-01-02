@@ -43,8 +43,9 @@ int vm_fork(endpoint_t ep, int slot, endpoint_t *child_ep)
 {
     EXPECT(ep == parent->mp_endpoint && slot >= 0 && slot < NR_PROCS);
     EXPECT(!(mproc[slot].mp_flags & IN_USE));
+    if (service_success) EXPECT(slot>=NR_BOOT_MODULES);
     if (service_refusal) {
-        EXPECT(ep == RS_PROC_NR);
+        EXPECT(ep == RS_PROC_NR && slot>=NR_BOOT_MODULES);
         ++service_calls;
         return ENOTSUP;
     }
@@ -137,7 +138,8 @@ static void exercise_service_refusal(void)
     parent->mp_flags = IN_USE | PRIV_PROC;
     parent->mp_pid = 2;
     parent->mp_sigact = mpsigact[RS_PROC_NR];
-    who_p = RS_PROC_NR;
+    who_e = who_p = RS_PROC_NR;
+    parent->mp_eventsub = NO_EVENTSUB;
     mp = parent;
     memcpy(saved, mproc, sizeof(saved));
     /* Unauthorized requests never reach VM. */

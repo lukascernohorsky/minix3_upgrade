@@ -8,6 +8,7 @@ trap 'exit 1' HUP INT TERM
 cat > "$tmp/test.c" <<'C'
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -37,9 +38,16 @@ typedef unsigned uid_t, gid_t;
 #define VFS_PM_FORK 42
 #define VFS_PM_SRV_FORK 43
 #define RS_PROC_NR 2
+#define VM_PROC_NR 3
+#define VM_PROCCTL 44
+#define VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK 7
+#define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
+struct minix_native_exec_stage { unsigned long words[6]; };
 #define OK 0
 #define SUSPEND (-999)
 typedef struct { int m_type, VFS_PM_ENDPT, VFS_PM_PENDPT, VFS_PM_CPID;
+ long m9_l1,m9_l2,m9_l3,m9_l4,m9_l5;
+ long VMPCTL_WHO,VMPCTL_PARAM,VMPCTL_M1,VMPCTL_LEN,VMPCTL_FLAGS;
  int VFS_PM_REUID, VFS_PM_REGID;
  struct { uid_t uid; gid_t gid; } m_lsys_pm_srv_fork;
  struct { endpoint_t endpt; } m_pm_lsys_srv_fork;
@@ -60,6 +68,21 @@ static struct mproc mproc[NR_PROCS], saved[NR_PROCS], *mp;
 static int mpsigact[NR_PROCS][4], saved_sigact[NR_PROCS][4];
 static int who_e, who_p, procs_in_use, vm_status, slot_seen, vm_calls, vfs_calls, ticks, pids;
 static int cleared, timer_init;
+static int check_calls, check_result, check_echo, check_pages;
+static int _taskcall(int dst,int call,message *m)
+{
+ assert(dst==VM_PROC_NR && call==VM_PROCCTL && m->VMPCTL_WHO==RS_PROC_NR &&
+    m->VMPCTL_PARAM==VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK &&
+    m->VMPCTL_M1==7 && m->VMPCTL_LEN==sizeof(struct minix_native_exec_stage) &&
+    m->VMPCTL_FLAGS>=NR_BOOT_MODULES && m->VMPCTL_FLAGS<NR_PROCS);
+ assert(!(mproc[m->VMPCTL_FLAGS].mp_flags&IN_USE) && !vm_calls && !vfs_calls && !pids);
+ ++check_calls;
+ if(!check_echo) {
+     m->VMPCTL_M1=m->VMPCTL_FLAGS=0;
+     m->VMPCTL_LEN=check_pages;
+ }
+ return check_result;
+}
 static void panic(const char *msg, ...) { (void)msg; abort(); }
 static int sigemptyset(int *s) { *s=0; ++cleared; return 0; }
 static void tmr_inittimer(struct timer *t) {
@@ -90,13 +113,13 @@ static void sig_proc(struct mproc *p,int sig,int trace,int ksig) {
 }
 C
 sed -n '/^static struct mproc native_service_fork_candidate;$/p' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
-for name in prepare_native_user_fork prepare_native_service_fork do_fork do_srv_fork do_native_rs_preflight; do
-    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" || n=="do_srv_fork" || n=="do_native_rs_preflight" ? "int" : "static void");p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
+for name in prepare_native_user_fork prepare_native_service_fork native_rs_caller_valid native_rs_find_slot do_fork do_srv_fork do_native_rs_preflight do_native_rs_image_check; do
+    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" || n=="do_srv_fork" || (n=="do_native_rs_preflight" || n=="do_native_rs_image_check") ? "int" : (n=="native_rs_caller_valid" || n=="native_rs_find_slot" ? "static int" : "static void"));p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
 done
 cat >> "$tmp/test.c" <<'C'
 static void reset(int trace) {
  memset(mproc,0,sizeof(mproc)); memset(mpsigact,0,sizeof(mpsigact));
- who_p=0; procs_in_use=1; mp=&mproc[who_p];
+ who_e=who_p=0; procs_in_use=1; mp=&mproc[who_p];
  mp->mp_flags=IN_USE|DELAY_CALL|TAINTED|WAITING|ALARM_ON;
  mp->mp_eventsub=NO_EVENTSUB; mp->mp_endpoint=77; mp->mp_pid=99;
  mp->mp_realuid=mp->mp_effuid=mp->mp_svuid=1001;
@@ -111,6 +134,7 @@ static void reset(int trace) {
  mp->mp_interval[1]=25;
  memcpy(saved,mproc,sizeof(saved)); memcpy(saved_sigact,mpsigact,sizeof(saved_sigact));
  vm_calls=vfs_calls=ticks=pids=cleared=timer_init=traces=0;
+ check_calls=check_echo=0; check_result=ENOTSUP; check_pages=3;
 }
 int main(void) {
  for(int trace=0;trace<2;++trace) {
@@ -139,6 +163,8 @@ int main(void) {
   * expectations, then exercise only the existing authorized refusal. */
  for(int trace=0;trace<2;++trace) {
   reset(trace);
+  who_e=who_p=RS_PROC_NR;
+  mproc[who_p]=*mp; memset(mp,0,sizeof(*mp)); mp=&mproc[who_p];
   mp->mp_endpoint=RS_PROC_NR; mp->mp_flags|=PRIV_PROC;
   struct mproc candidate={0};
   prepare_native_service_fork(&candidate,mp,who_p,1002,1003);
@@ -159,6 +185,7 @@ int main(void) {
    m_in.m_lsys_pm_srv_fork.gid=1003+repeat;
    vm_status=ENOTSUP;
    assert(do_srv_fork()==ENOTSUP && vm_calls==1 && procs_in_use==1);
+   assert(slot_seen>=NR_BOOT_MODULES);
    assert(memcmp(mproc,saved,sizeof(saved))==0);
    assert(memcmp(mpsigact,saved_sigact,sizeof(saved_sigact))==0);
    assert(!vfs_calls && !ticks && !pids && !traces);
@@ -189,12 +216,51 @@ int main(void) {
   for(size_t n=0;n<sizeof(native_service_fork_candidate);++n) assert(!scratch[n]);
  }
  who_e=1; assert(do_native_rs_preflight()==EPERM && !vm_calls);
+ assert(do_srv_fork()==EPERM && !vm_calls);
  who_e=RS_PROC_NR; mp->mp_eventsub=1;
  assert(do_native_rs_preflight()==EINVAL && !vm_calls);
- mp->mp_eventsub=NO_EVENTSUB; procs_in_use=NR_PROCS;
+ assert(do_srv_fork()==EINVAL && !vm_calls);
+ mp->mp_eventsub=NO_EVENTSUB;
+ /* Available reserved slots cannot substitute for dynamic capacity. */
+ for(int i=NR_BOOT_MODULES;i<NR_PROCS;i++) mproc[i].mp_flags=IN_USE;
+ procs_in_use=NR_PROCS-NR_BOOT_MODULES+1;
+ assert(do_native_rs_preflight()==EAGAIN && !vm_calls);
+ assert(do_srv_fork()==EAGAIN && !vm_calls);
+ procs_in_use=NR_PROCS;
  assert(do_native_rs_preflight()==EAGAIN && !vm_calls);
  procs_in_use=NR_PROCS-1;
  assert(do_native_rs_preflight()==EAGAIN && !vm_calls);
+ /* Exact mediated ordinary image validation: PM selects a dynamic
+  * slot but never publishes a process, PID or VFS record. */
+ reset(0); who_e=who_p=RS_PROC_NR;
+ mproc[who_p]=*mp; memset(mp,0,sizeof(*mp)); mp=&mproc[who_p];
+ mp->mp_endpoint=RS_PROC_NR; mp->mp_flags|=PRIV_PROC;
+ m_in.m9_l1=1002;m_in.m9_l2=1003;m_in.m9_l3=7;
+ m_in.m9_l4=sizeof(struct minix_native_exec_stage);m_in.m9_l5=0;
+ memcpy(saved,mproc,sizeof(saved));
+ memset(&saved[who_p].mp_reply,0,sizeof(saved[who_p].mp_reply));
+ saved[who_p].mp_reply.m9_l1=NONE;
+ saved[who_p].mp_reply.m9_l2=3;
+ assert(do_native_rs_image_check()==ENOTSUP && check_calls==1);
+ assert(memcmp(mproc,saved,sizeof(saved))==0);
+ assert(!vm_calls && !vfs_calls && !ticks && !pids);
+ check_result=OK;
+ assert(do_native_rs_image_check()==EIO && check_calls==2);
+ assert(mp->mp_reply.m9_l1==NONE && !mp->mp_reply.m9_l2);
+ check_result=ENOTSUP;check_echo=1;
+ assert(do_native_rs_image_check()==EIO && check_calls==3);
+ check_echo=0;check_pages=MINIX_NATIVE_RS_RELEASE_MAX_PAGES+1;
+ assert(do_native_rs_image_check()==EIO && check_calls==4);
+ m_in.m9_l5=1;
+ assert(do_native_rs_image_check()==EINVAL && check_calls==4);
+ m_in.m9_l5=0;who_e=1;
+ assert(do_native_rs_image_check()==EPERM && check_calls==4);
+ who_e=RS_PROC_NR;
+ for(int i=NR_BOOT_MODULES;i<NR_PROCS;i++) mproc[i].mp_flags=IN_USE;
+ assert(do_native_rs_image_check()==EAGAIN && check_calls==4);
+ const unsigned char *scratch=(const unsigned char *)&native_service_fork_candidate;
+ for(size_t n=0;n<sizeof(native_service_fork_candidate);++n) assert(!scratch[n]);
+ puts("PASS: actual PM mediated RS image validation preserves candidate ownership and release receipt");
  puts("PASS: actual PM ordinary fork prepares metadata before VM and preserves rollback/accounting");
  puts("PASS: native RS-only fork prepares private metadata; authorized refusal leaves live records untouched");
 

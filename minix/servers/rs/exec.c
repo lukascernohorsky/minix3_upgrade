@@ -102,13 +102,13 @@ rs_native_preflight_service(uid_t uid, gid_t gid)
 }
 
 /* The VM receives only read grants for the exact prepared image/frame.
- * No PM reservation or privilege is requested until detached service
- * admission exists. The synchronous VM transaction always releases its
+ * PM mediates validation but neither reserves a slot nor requests privilege.
+ * The synchronous VM transaction always releases its
  * private image before returning. Revoke every allocated grant before
  * the caller can release or reuse the backing storage. */
 int
 rs_native_stage_service(char *exec, size_t exec_len,
-    const struct rs_exec_frame *frame)
+    const struct rs_exec_frame *frame, uid_t uid, gid_t gid)
 {
     if (!exec || !exec_len || exec_len>MINIX_NATIVE_EXEC_FILE_MAX ||
         !frame || !frame->bytes || !frame->len ||
@@ -129,22 +129,22 @@ rs_native_stage_service(char *exec, size_t exec_len,
     if (!GRANT_VALID(descriptor)) goto out;
     message m;
     memset(&m,0,sizeof(m));
-    m.VMPCTL_WHO=RS_PROC_NR;
-    m.VMPCTL_PARAM=VMPPARAM_NATIVE_RS_IMAGE;
-    m.VMPCTL_M1=descriptor;
-    m.VMPCTL_LEN=sizeof(req);
-    r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
+    /* PM now observes and validates the same dynamic slot before forwarding
+     * the RS-owned read grant to VM in one synchronous request. The grant
+     * still targets only VM; PM never reads the image or frame. */
+    m.m9_l1=uid;
+    m.m9_l2=gid;
+    m.m9_l3=descriptor;
+    m.m9_l4=sizeof(req);
+    r=_taskcall(PM_PROC_NR,PM_NATIVE_RS_IMAGE_CHECK,&m);
     /* There is no activation receipt. Never interpret success here as
      * permission to enter the destructive legacy fork/exec path. */
     if (r==OK) r=EIO;
     else if (r==ENOTSUP) {
-        /* Only the exact synchronous rollback receipt proves release.
-         * A zero count is an earlier refusal, not completion. */
-        if (m.VMPCTL_WHO!=RS_PROC_NR || m.VMPCTL_PARAM!=VMPPARAM_NATIVE_RS_IMAGE ||
-            m.VMPCTL_M1 || m.VMPCTL_FLAGS ||
-            (vir_bytes)m.VMPCTL_LEN>MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
+        if (m.m9_l1!=NONE || m.m9_l3 || m.m9_l4 || m.m9_l5 ||
+            (vir_bytes)m.m9_l2>MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
             r=EIO;
-        else released=(size_t)m.VMPCTL_LEN;
+        else released=(size_t)m.m9_l2;
     }
 out:
     if (GRANT_VALID(descriptor) && cpf_revoke(descriptor)!=0)
@@ -153,9 +153,12 @@ out:
         panic("RS: native image frame revoke failed");
     if (GRANT_VALID(req.file_grant) && cpf_revoke(req.file_grant)!=0)
         panic("RS: native image file revoke failed");
-    if (released)
+    if (released) {
+        printf("RS: native service PM preflight validated\n");
+        printf("RS: native service PM-mediated image check confirmed\n");
         printf("RS: native service image release confirmed (%u pages)\n",
             (unsigned)released);
+    }
     return r;
 }
 

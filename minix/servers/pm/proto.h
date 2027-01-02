@@ -31,6 +31,7 @@ int do_fork(void);
 int do_srv_fork(void);
 #if defined(__x86_64__) && defined(__LP64__)
 int do_native_rs_preflight(void);
+int do_native_rs_image_check(void);
 #endif
 int do_exit(void);
 void exit_proc(struct mproc *rmp, int exit_status, int dump_core);

@@ -221,7 +221,7 @@ void pt_discard_boot_clone(pt_t *, struct pt64_vm_boot_page *, size_t);
 int pt_release_user_root(struct vmproc *);
 int pt_commit_boot_fork(struct vmproc *, struct vmproc *);
 int pt_stage_native_exec(struct vmproc *, cp_grant_id_t, vir_bytes *, vir_bytes *);
-int pt_stage_native_rs_image(struct vmproc *, cp_grant_id_t, size_t *);
+int pt_stage_native_rs_image(struct vmproc *, cp_grant_id_t, int, size_t *);
 int pt_commit_native_exec(struct vmproc *);
 int pt_abort_native_exec(struct vmproc *);
 void pt_reap_native_exec(void);

@@ -164,18 +164,23 @@ int do_procctl(message *msg, int transid)
 			pt_bind(&vmp->vm_pt, vmp);
 			return OK;
 #if defined(__x86_64__) && defined(__LP64__)
-		case VMPPARAM_NATIVE_RS_IMAGE: {
+		case VMPPARAM_NATIVE_RS_IMAGE:
+		case VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK: {
+			const int mediated=msg->VMPCTL_PARAM==VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK;
 			const vir_bytes descriptor=msg->VMPCTL_M1;
 			const vir_bytes length=msg->VMPCTL_LEN;
 			const vir_bytes flags=msg->VMPCTL_FLAGS;
 			/* Operation-specific reply: never echo a grant or request
 			 * size in the detached release receipt. */
 			msg->VMPCTL_M1=msg->VMPCTL_LEN=msg->VMPCTL_FLAGS=0;
-			if (msg->m_source!=RS_PROC_NR || msg->VMPCTL_WHO!=RS_PROC_NR ||
-			    flags || length!=sizeof(struct minix_native_exec_stage) ||
+			if (msg->m_source!=(mediated ? PM_PROC_NR : RS_PROC_NR) ||
+			    msg->VMPCTL_WHO!=RS_PROC_NR ||
+			    (mediated ? (flags<NR_BOOT_MODULES || flags>=NR_PROCS) : flags!=0) ||
+			    length!=sizeof(struct minix_native_exec_stage) ||
 			    descriptor>(vir_bytes)INT_MAX) return EPERM;
 			size_t released=0;
-			int r=pt_stage_native_rs_image(vmp,(cp_grant_id_t)descriptor,&released);
+			int r=pt_stage_native_rs_image(vmp,(cp_grant_id_t)descriptor,
+			    mediated ? (int)flags : -1,&released);
 			if (r==ENOTSUP && released>0 && released<=MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
 				msg->VMPCTL_LEN=released;
 			return r;

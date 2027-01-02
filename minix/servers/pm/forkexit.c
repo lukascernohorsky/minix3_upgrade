@@ -123,16 +123,39 @@ prepare_native_service_fork(struct mproc *candidate, const struct mproc *parent,
       candidate->mp_interval[i] = 0;
 }
 
+/* One caller/slot policy for the native RS validation and the existing
+ * PM fork entry. A preflight observes, but never reserves, the slot. */
+static int
+native_rs_caller_valid(void)
+{
+  return who_e == RS_PROC_NR && who_p == RS_PROC_NR &&
+      mp == &mproc[RS_PROC_NR] && mp->mp_endpoint == RS_PROC_NR &&
+      (mp->mp_flags & (IN_USE|PRIV_PROC|EXITING)) == (IN_USE|PRIV_PROC);
+}
+
+static int
+native_rs_find_slot(unsigned int previous, unsigned int *found)
+{
+  const unsigned int available=NR_PROCS-NR_BOOT_MODULES;
+  unsigned int slot=previous;
+  for (unsigned int n=0; n<available; ++n) {
+      if (slot<NR_BOOT_MODULES || slot>=NR_PROCS-1) slot=NR_BOOT_MODULES;
+      else ++slot;
+      if (!(mproc[slot].mp_flags&IN_USE)) {
+          *found=slot;
+          return OK;
+      }
+  }
+  return EAGAIN;
+}
+
 /* Validate the already authorized RS request without reserving or
  * publishing any process. This separate opcode cannot become a fork
  * on older PM implementations. No candidate survives the reply. */
 int
 do_native_rs_preflight(void)
 {
-  if (who_e != RS_PROC_NR || who_p != RS_PROC_NR ||
-      mp != &mproc[RS_PROC_NR] || mp->mp_endpoint != RS_PROC_NR ||
-      (mp->mp_flags & (IN_USE|PRIV_PROC|EXITING)) != (IN_USE|PRIV_PROC))
-      return EPERM;
+  if (!native_rs_caller_valid()) return EPERM;
 
   /* Only the status and explicit no-endpoint reply are meaningful. */
   memset(&mp->mp_reply, 0, sizeof(mp->mp_reply));
@@ -141,10 +164,8 @@ do_native_rs_preflight(void)
   if (procs_in_use >= NR_PROCS ||
       (procs_in_use >= NR_PROCS-LAST_FEW && mp->mp_effuid != 0))
       return EAGAIN;
-  int slot;
-  for (slot=NR_BOOT_MODULES; slot<NR_PROCS; ++slot)
-      if (!(mproc[slot].mp_flags & IN_USE)) break;
-  if (slot==NR_PROCS) return EAGAIN;
+  unsigned int slot;
+  if (native_rs_find_slot(NR_PROCS-1,&slot)!=OK) return EAGAIN;
 
   prepare_native_service_fork(&native_service_fork_candidate, mp, who_p,
       m_in.m_lsys_pm_srv_fork.uid, m_in.m_lsys_pm_srv_fork.gid);
@@ -161,6 +182,63 @@ do_native_rs_preflight(void)
       candidate->mp_effgid==candidate->mp_realgid &&
       candidate->mp_svgid==candidate->mp_realgid) ? OK : EIO;
   memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+  return r;
+}
+
+/* Combined PM-mediated validation. Existing compact mess_9 fields contain
+ * uid, gid, RS-owned descriptor grant, exact descriptor size and zero.
+ * Until kernel admission exists, the only reply is no endpoint and a bounded
+ * release count. The PM and VM slots are observations, never reservations. */
+int
+do_native_rs_image_check(void)
+{
+  if (!native_rs_caller_valid()) return EPERM;
+  const unsigned long uid=(unsigned long)m_in.m9_l1;
+  const unsigned long gid=(unsigned long)m_in.m9_l2;
+  const unsigned long descriptor=(unsigned long)m_in.m9_l3;
+  const unsigned long length=(unsigned long)m_in.m9_l4;
+  const unsigned long reserved=(unsigned long)m_in.m9_l5;
+  memset(&mp->mp_reply,0,sizeof(mp->mp_reply));
+  mp->mp_reply.m9_l1=NONE;
+  if ((uid_t)uid!=uid || (gid_t)gid!=gid || descriptor>INT_MAX ||
+      length!=sizeof(struct minix_native_exec_stage) || reserved ||
+      mp->mp_eventsub!=NO_EVENTSUB) return EINVAL;
+  if (procs_in_use>=NR_PROCS ||
+      (procs_in_use>=NR_PROCS-LAST_FEW && mp->mp_effuid!=0)) return EAGAIN;
+  unsigned int slot;
+  int r=native_rs_find_slot(NR_PROCS-1,&slot);
+  if (r!=OK) return r;
+  prepare_native_service_fork(&native_service_fork_candidate,mp,who_p,
+      (uid_t)uid,(gid_t)gid);
+  const struct mproc *candidate=&native_service_fork_candidate;
+  if (candidate->mp_endpoint!=NONE || candidate->mp_pid ||
+      candidate->mp_started || candidate->mp_sigact ||
+      candidate->mp_parent!=who_p || candidate->mp_realuid!=(uid_t)uid ||
+      candidate->mp_effuid!=candidate->mp_realuid ||
+      candidate->mp_svuid!=candidate->mp_realuid ||
+      candidate->mp_realgid!=(gid_t)gid ||
+      candidate->mp_effgid!=candidate->mp_realgid ||
+      candidate->mp_svgid!=candidate->mp_realgid) r=EIO;
+  else {
+      message m;
+      memset(&m,0,sizeof(m));
+      m.VMPCTL_WHO=RS_PROC_NR;
+      m.VMPCTL_PARAM=VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK;
+      m.VMPCTL_M1=descriptor;
+      m.VMPCTL_LEN=length;
+      m.VMPCTL_FLAGS=slot;
+      r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
+      if (r==OK) r=EIO; /* no service was activated */
+      else if (r==ENOTSUP) {
+          if (m.VMPCTL_WHO!=RS_PROC_NR ||
+              m.VMPCTL_PARAM!=VMPPARAM_NATIVE_RS_PM_IMAGE_CHECK ||
+              m.VMPCTL_M1 || m.VMPCTL_FLAGS ||
+              (unsigned long)m.VMPCTL_LEN>MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
+              r=EIO;
+          else mp->mp_reply.m9_l2=m.VMPCTL_LEN;
+      }
+  }
+  memset(&native_service_fork_candidate,0,sizeof(native_service_fork_candidate));
   return r;
 }
 #endif
@@ -310,16 +388,20 @@ do_srv_fork(void)
   int s;
   pid_t new_pid;
   static unsigned int next_child = 0;
-  int n = 0;
 #if !defined(__x86_64__) || !defined(__LP64__)
-  int i;
+  int n = 0, i;
 #endif
   endpoint_t child_ep;
   message m;
 
   /* Only RS is allowed to use srv_fork. */
+#if defined(__x86_64__) && defined(__LP64__)
+  if (!native_rs_caller_valid()) return EPERM;
+  if (mp->mp_eventsub!=NO_EVENTSUB) return EINVAL;
+#else
   if (mp->mp_endpoint != RS_PROC_NR)
 	return EPERM;
+#endif
 
  /* If tables might fill up during FORK, don't even start since recovery half
   * way through is such a nuisance.
@@ -333,6 +415,12 @@ do_srv_fork(void)
   }
 
   /* Find a slot in 'mproc' for the child process.  A slot must exist. */
+#if defined(__x86_64__) && defined(__LP64__)
+  /* The native VM/kernel can never admit a dynamic service into a
+   * reserved boot slot. Keep selection round-robin within dynamic slots. */
+  s=native_rs_find_slot(next_child,&next_child);
+  if (s!=OK) return s;
+#else
   do {
         next_child = (next_child+1) % NR_PROCS;
 	n++;
@@ -341,6 +429,7 @@ do_srv_fork(void)
 	panic("do_fork can't find child slot");
   if(next_child >= NR_PROCS || (mproc[next_child].mp_flags & IN_USE))
 	panic("do_fork finds wrong child slot: %d", next_child);
+#endif
 
 #if defined(__x86_64__) && defined(__LP64__)
   prepare_native_service_fork(&native_service_fork_candidate, rmp, who_p,
