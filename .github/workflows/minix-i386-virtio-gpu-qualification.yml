@@ -26,10 +26,10 @@ jobs:
     timeout-minutes: 30
     env:
       GPU_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || (contains(github.event.head_commit.message, '[minix-virtio-gpu-fullhd]') && '1920x1080' || '1024x768') }}
-      BASE_RUN: '53143322791'
-      BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
-      BASE_ARTIFACT_ID: 18405028850
-      BASE_ARTIFACT_DIGEST: sha256:867d40d8b03912f308a96a663d6c3f8e77f0a86768ae576ba23e6125ea51cb9c
+      BASE_RUN: '53228367020'
+      BASE_SHA: 27a9454a4bc0cb8eaa997a782528b5be90433d5d
+      BASE_ARTIFACT_ID: 18440424035
+      BASE_ARTIFACT_DIGEST: sha256:b51aa68e0d7b9b4a222a6bb8b18735734dcdc34e91a7e45d9f12cf07cb279757
     steps:
       - name: Install ordinary QEMU prerequisites in isolated Debian job
         shell: bash
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: minix-images
-          run-id: 53143322791
+          run-id: ${{ env.BASE_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/minix-gpu-image
       - name: Restore and verify unchanged raw boot fixture
@@ -69,7 +69,7 @@ jobs:
           test "$(wc -l < gpu-sha256)" -eq 1
           gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
           sha256sum --strict -c gpu-sha256
-      - name: Verify cross-row guest pixels and QEMU scanout twice
+      - name: Verify cross-row guest pixels, offset overwrites and QEMU scanout twice
         shell: bash
         run: |
           set -euo pipefail
@@ -90,7 +90,7 @@ jobs:
           if (result.get("login") is not True or
               result.get("virtio_gpu_resolution") != expected or
               captures != [{"attempt": 1, "size": expected}, {"attempt": 2, "size": expected}] or
-              result.get("virtio_gpu") != "two private VirtIO GPU cross-row pixel transfers, exact guest and scanout readback, clean restart"):
+              result.get("virtio_gpu") != "two private VirtIO GPU cross-row pixel transfers and offset overwrites, exact guest and scanout readback, clean restart"):
               raise SystemExit("Missing completed guest GPU qualification")
           PY
           (cd "$fixture" && sha256sum --strict -c gpu-sha256)

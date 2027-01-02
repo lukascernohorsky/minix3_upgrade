@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from qa_virtio_input import _qmp_fixture
 
-RECEIPT = "two private VirtIO GPU cross-row pixel transfers, exact guest and scanout readback, clean restart"
+RECEIPT = "two private VirtIO GPU cross-row pixel transfers and offset overwrites, exact guest and scanout readback, clean restart"
 COLORS = {1: (b"\xff\x00\x00", b"\x00\x00\xff"),
           2: (b"\x00\xff\x00", b"\xff\xff\x00")}
 # 2048 pixels exceed a complete scanline at both supported resolutions.
@@ -48,9 +48,15 @@ def guest_plan(nonce):
         add(f"{attempt}-expand", f'p={ref}; test ! -e "$p.x" && test ! -L "$p.x" && (umask 077; for n in 1 2 3 4 5 6 7 8 9 10; do cat "$p" "$p" > "$p.x" && mv "$p.x" "$p" || exit 1; done) && test $(wc -c < "$p") -eq 8192')
         add(f"{attempt}-write", f"dd if={ref} of={dev} bs=4096 count=2")
         add(f"{attempt}-read", 'test ! -e "$p.r" && test ! -L "$p.r" && (umask 077; dd if="$gdev" of="$p.r" bs=4096 count=2) && test $(wc -c < "$p.r") -eq 8192')
-        marker = add(f"{attempt}-compare", f"cmp {ref} {ref}.r")
+        add(f"{attempt}-compare", f"cmp {ref} {ref}.r")
+        # Replace the second 4096-byte block with the opposite pixel phase,
+        # leaving the first block untouched. Verify the whole frame region.
+        add(f"{attempt}-phase", 'test ! -e "$p.o" && test ! -L "$p.o" && (umask 077; dd if="$p" of="$p.o" bs=4 skip=1 count=1024) && test $(wc -c < "$p.o") -eq 4096')
+        add(f"{attempt}-overwrite", 'dd if="$p.o" of="$gdev" bs=4096 seek=1 count=1 conv=notrunc && dd if="$p.o" of="$p" bs=4096 seek=1 count=1 conv=notrunc')
+        add(f"{attempt}-reread", 'dd if="$gdev" of="$p.r" bs=4096 count=2 && test $(wc -c < "$p.r") -eq 8192')
+        marker = add(f"{attempt}-recompare", 'cmp "$p" "$p.r"')
         captures[marker] = attempt
-        add(f"{attempt}-stop", f"minix-service down virtio_gpu && rm {ref} {ref}.r && test ! -e {ref} && test ! -e {ref}.r")
+        add(f"{attempt}-stop", f'minix-service down virtio_gpu && rm "$p" "$p.r" "$p.o" && test ! -e "$p" && test ! -e "$p.r" && test ! -e "$p.o"')
     add("cleanup", f"rm {dev} && test ! -e {dev}")
     return checks, captures
 
@@ -68,7 +74,9 @@ def verify_ppm(data, attempt, profile="1024x768"):
             width > 2048 or height > 2048 or not PIXELS < total <= 2 * 1024 * 1024):
         raise ValueError("unexpected GPU scanout geometry")
     pixels = data[match.end():]
-    if len(pixels) != total * 3 or pixels[:PIXELS * 3] != b"".join(COLORS[attempt]) * (PIXELS // 2):
+    first, second = COLORS[attempt]
+    expected = (first + second) * (PIXELS // 4) + (second + first) * (PIXELS // 4)
+    if len(pixels) != total * 3 or pixels[:PIXELS * 3] != expected:
         raise ValueError("scanout pixels do not match guest pixels")
     if any(pixels[PIXELS * 3:]):
         raise ValueError("unexpected pixels beyond written framebuffer region")

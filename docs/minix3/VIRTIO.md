@@ -1430,3 +1430,22 @@ export and original boot-image SHA-256 checks remain mandatory. Use the
 existing develop marker `[minix-virtio-fs]` without a full release rebuild.
 These are ordinary read-only guest checks; actual QEMU qualification of the
 new operations is pending and no production driver changes are made.
+
+VirtIO-FS CI #10 (job 164977980637, source 99df73b34294d69bb03ade63daf54177c0405a90)
+passed actual login, all eight new receipts across the two read-only
+mounts and the previous checks, with the original export and image
+unchanged.
+
+### VirtIO GPU nonzero-offset overwrites
+
+The targeted modern GPU lane now reuses the same exact qualified CI169
+artifact. After each prior 8192-byte transfer and guest comparison, a
+4096-byte write at offset 4096 reverses the alternating pixel phase in
+only the second half of the written region. The complete guest readback
+and full actual QEMU RGB scanout must match the mixed-phase pattern,
+including untouched black pixels beyond the region. At FullHD this
+overwrite spans the first and second scanlines. Both service starts
+and cleanup remain mandatory. The existing develop marker
+`[minix-virtio-gpu-fullhd]` selects 1920x1080 without a new full build.
+Actual offset overwrite qualification remains pending; production code,
+device permissions and AMD64 are unchanged.

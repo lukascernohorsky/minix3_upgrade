@@ -1177,3 +1177,22 @@ adresáře, obou připojení, hostitelského exportu jen pro čtení a SHA-256
 původního obrazu zůstávají povinné. Použije se stávající marker develop
 `[minix-virtio-fs]` bez dalšího plného sestavení. Skutečné QEMU ověření
 nových běžných operací zatím čeká; produkční ovladač se nemění.
+
+VirtIO-FS CI #10 (úloha 164977980637, zdroj 99df73b34294d69bb03ade63daf54177c0405a90)
+potvrdilo skutečné přihlášení, všech osm nových značek ze dvou připojení
+pouze pro čtení i předchozí kontroly; původní export a obraz zůstaly
+nezměněné.
+
+### VirtIO GPU přepis od nenulového offsetu
+
+Cílený test moderního GPU nyní používá stejný přesný kvalifikovaný
+artefakt CI169. Po každém dosavadním přenosu a porovnání 8192 bajtů
+v guestu navazuje zápis 4096 bajtů od offsetu 4096, který obrátí fázi
+střídajících se pixelů pouze v druhé polovině zapsaných dat. Úplné
+kontrolní čtení v guestu i celý skutečný RGB obraz QEMU musejí odpovídat
+smíšenému vzoru včetně nedotčených černých pixelů za touto oblastí.
+Ve FullHD přepis zasahuje do prvního a druhého řádku obrazu. Oba starty
+služby a úklid zůstávají povinné. Stávající marker develop
+`[minix-virtio-gpu-fullhd]` vybere 1920×1080 bez dalšího plného buildu.
+Skutečná kvalifikace přepisu zatím čeká; produkční kód, oprávnění
+zařízení a AMD64 se nemění.

@@ -2,6 +2,7 @@
 """Independent private ordinary RGB scanout models."""
 import re
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch, mock_open
 from pathlib import Path
@@ -13,7 +14,7 @@ GREEN_YELLOW = b"\x00\xff\x00\xff\xff\x00"
 
 
 def image(pair, width=1024, height=768):
-    return f"P6\n{width} {height}\n255\n".encode() + pair * 1024 + b"\x00" * ((width * height - 2048) * 3)
+    return f"P6\n{width} {height}\n255\n".encode() + pair * 512 + (pair[3:] + pair[:3]) * 512 + b"\x00" * ((width * height - 2048) * 3)
 
 
 class GPUFixture(unittest.TestCase):
@@ -21,7 +22,7 @@ class GPUFixture(unittest.TestCase):
 
     def test_plan(self):
         plan, captures = guest_plan(self.nonce)
-        self.assertEqual(len(plan), 17)
+        self.assertEqual(len(plan), 25)
         self.assertEqual(len({m for _, m, _ in plan}), len(plan))
         self.assertEqual(list(captures.values()), [1, 2])
         self.assertTrue(all(c.endswith(" && echo " + m) and len(c.encode("ascii")) <= 240
@@ -30,10 +31,10 @@ class GPUFixture(unittest.TestCase):
         self.assertIn("c 19 0", plan[1][0])
         self.assertIn("! ( : < /dev/fb0 )", plan[0][0])
         self.assertEqual(sum("minix-service up" in c for c, _, _ in plan), 2)
-        self.assertEqual(sum("cmp " in c for c, _, _ in plan), 2)
-        self.assertEqual(sum("bs=4096 count=2" in c for c, _, _ in plan), 4)
+        self.assertEqual(sum("cmp " in c for c, _, _ in plan), 4)
+        self.assertEqual(sum("bs=4096 count=2" in c for c, _, _ in plan), 6)
         self.assertIn(r"\000\000\377\000\377\000\000\000", plan[3][0])
-        self.assertIn(r"\000\377\000\000\000\377\377\000", plan[10][0])
+        self.assertIn(r"\000\377\000\000\000\377\377\000", plan[14][0])
         with self.assertRaises(ValueError):
             guest_plan("not-a-nonce")
 
@@ -42,7 +43,7 @@ class GPUFixture(unittest.TestCase):
         plan, _ = guest_plan(self.nonce)
         expected = (b"\x00\x00\xff\x00\xff\x00\x00\x00",
                     b"\x00\xff\x00\x00\x00\xff\xff\x00")
-        for index, reference in zip((3, 10), expected):
+        for index, reference in zip((3, 14), expected):
             command = plan[index][0]
             seed = re.search(r"printf ('[^']+')", command).group(1)
             for shell in ("sh", "bash"):
@@ -50,7 +51,30 @@ class GPUFixture(unittest.TestCase):
                                         capture_output=True, check=True)
                 self.assertEqual(result.stdout, reference)
             self.assertEqual(len(reference * 1024), 8192)
-        self.assertEqual(sum("-eq 8192" in c for c, _, _ in plan), 4)
+        self.assertEqual(sum("-eq 8192" in c for c, _, _ in plan), 6)
+
+    def test_offset_overwrite(self):
+        plan, _ = guest_plan(self.nonce)
+        for attempt, pair in enumerate((RED_BLUE, GREEN_YELLOW), 1):
+            bgrx = b"".join(pair[i:i+3][::-1] + b"\x00" for i in (0, 3))
+            with tempfile.TemporaryDirectory() as root:
+                ref = Path(root) / "reference"
+                dev = Path(root) / "framebuffer"
+                original = bgrx * 1024
+                ref.write_bytes(original)
+                dev.write_bytes(original + b"\x00" * 4096)
+                commands = [c for c, m, _ in plan
+                            if any(m.endswith(f"-{attempt}-{label}") for label in
+                                   ("phase", "overwrite", "reread", "recompare"))]
+                self.assertEqual(len(commands), 4)
+                result = subprocess.run(["sh", "-c", 'p="$1"; gdev="$2"; ' +
+                                         " && ".join(commands), "fixture", str(ref), str(dev)],
+                                        check=True, capture_output=True)
+                self.assertEqual(len(result.stdout.splitlines()), 4)
+                expected = bgrx * 512 + (bgrx[4:] + bgrx[:4]) * 512
+                self.assertEqual(ref.read_bytes(), expected)
+                self.assertEqual(Path(str(ref) + ".r").read_bytes(), expected)
+                self.assertEqual(dev.read_bytes(), expected + b"\x00" * 4096)
 
     def test_scanout(self):
         red = image(RED_BLUE)
