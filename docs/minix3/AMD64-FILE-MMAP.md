@@ -445,3 +445,51 @@ actual changed units compile for ELF32 IPC56 and ELF64 IPC56/120 with
 Clang cross-toolchain qualification is still required.
 The candidate workflow now also watches these two exact source paths,
 so the repaired cache ABI is requalified by its actual cross compiler.
+
+## Independently counted native cache aliases
+
+The actual cross-toolchain [#31](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53227696735)
+passed on 8ca515b2d3f92d1f730e210c5d1e8971f2a068ab. On the same commit,
+runcom [#136](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53227696796)
+executed the native archive qualification in both IPC profiles but still
+failed at `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. The MFS RAM-root check
+passed; the installer remained unqualified.
+
+The native kernel now has an independent count of read-only user
+leaves per physical frame, alongside its exclusive leaf and MFS cache
+pin bits. The new VM-only single-page operation installs a real USER,
+read-only, NX leaf in an admitted ordinary dynamic process's bounded
+user arena. It requires a pinned MFS frame and either an existing
+synchronous VM receive or the exact delivered absent user read fault
+for the target endpoint and root. Present leaves, unpinned frames,
+write faults, counter overflow and allocation errors are rejected
+without publishing a reference. The native sealed-root VM writer
+additionally requires a live mapped-file region, descriptor reference,
+matching cache-backed physical block and no partial-tail clear request.
+The ordinary unmap path and complete exec/exit root retirement now
+account for every read-only alias, including multiple leaves of the
+same frame in a root. They preserve the independent MFS/cache owners
+and other readers; a frame is available again only after all three
+kinds of ownership are gone. The counter table costs 2 MiB of kernel
+BSS for the existing 4 GiB physical allocation limit; counts cannot
+wrap. No IPC structure layout or i386 path changes.
+
+Local normal and UBSan fixtures exercise actual kernel publication and
+retirement bodies with controlled page-table operations: 32 alias
+map/unmap lifecycles including two aliases and batched removal,
+32 root retirements with surviving readers/cache owners, and 64
+independent role lifecycles including counter saturation. Existing
+private publication and saved-fault completion cases pass. Actual
+production kernel and VM units also compile and relocatably link in
+separate ELF64 IPC56 and IPC120 host-GCC build roots. These local
+checks do not prove target execution or a complete native `MAP_SHARED`.
+The actual cross-toolchain/QEMU qualification remains necessary.
+
+Public sealed-root file mmap admission is deliberately still closed.
+The new kernel operation does not itself establish file identity,
+coherent MFS cache reuse, repeat resident reads, file-region fork,
+private copy/replacement, EOF/truncation or dirty writeback; exact
+resumption of deferred kernel memory operations is also outstanding.
+These are required before opening the public file mapping and SATA
+installation gates. No clean SATA installation or disk-only reboot
+has been demonstrated by this change.

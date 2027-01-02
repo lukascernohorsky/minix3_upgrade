@@ -490,9 +490,12 @@ amd64_boot_kernel_active(void)
 static unsigned char self_frames[LIMIT/PAGE/8];
 /* A cache-only frame must remain unavailable even after MFS unmaps it.
  * Keep the existing exclusive mapping bits and an independent cache pin
- * bit per physical frame. No shared user mappings are admitted yet. */
+ * bit per physical frame. Read-only user cache leaves carry counted
+ * references independently of either bit. */
 static unsigned char cache_frames[LIMIT/PAGE/8];
-static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE};
+static uint16_t cache_readers[LIMIT/PAGE];
+static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,
+    LIMIT/PAGE,cache_readers};
 static struct pt64_vm_boot_page fork_copied[PT64_BOOT_BIND_PAGES];
 static size_t fork_count;
 static phys_bytes exec_frames[PT64_BOOT_BIND_PAGES];
@@ -559,7 +562,8 @@ amd64_boot_vm_self_owned_page(struct proc *p, vir_bytes va)
         leaf.phys>=LIMIT || (leaf.phys&(PAGE-1))) return EFAULT;
     uint64_t n=leaf.phys/PAGE;
     return amd64_frame_mapped(&frame_roles,n) &&
-        !amd64_frame_cached(&frame_roles,n) ? OK : EPERM;
+        !amd64_frame_cached(&frame_roles,n) &&
+        !amd64_frame_readers(&frame_roles,n) ? OK : EPERM;
 }
 
 int
@@ -592,6 +596,7 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         int status=vm_pt64_lookup(pt,va+off,&old);
         if (remove) {
             if (!used || amd64_frame_cached(&frame_roles,n) ||
+                amd64_frame_readers(&frame_roles,n) ||
                 status!=VM_PT64_OK || old.phys!=pa+off ||
                 old.prot!=prot) return EFAULT;
         } else if (!amd64_frame_available(&frame_roles,n) ||
@@ -840,11 +845,24 @@ private_root_retire_preflight(struct service_root *slot,
     for (size_t i=0;i<n;++i) {
         phys_bytes pa=leaves[i].phys;
         uint64_t bit=pa/PAGE;
-        if (!pa || pa>=LIMIT || (pa&(PAGE-1)) || pa==pub->phys ||
-            !amd64_frame_mapped(&frame_roles,bit) ||
-            amd64_frame_cached(&frame_roles,bit)) return EFAULT;
-        for (size_t j=0;j<i;++j)
-            if (leaves[j].phys==pa) return EFAULT;
+        if (!pa || pa>=LIMIT || (pa&(PAGE-1)) || pa==pub->phys) return EFAULT;
+        unsigned readers=amd64_frame_readers(&frame_roles,bit);
+        if (readers) {
+            /* Only admitted user cache leaves can share these frames.
+             * Count every alias in this root, including duplicate PAs. */
+            if ((!slot->exec_image && !slot->fork_image) ||
+                leaves[i].prot!=AMD64_ROOT_USER ||
+                leaves[i].va<MINIX_AMD64_USER_ANON_BASE ||
+                leaves[i].va>=MINIX_AMD64_USER_ANON_END) return EFAULT;
+            size_t refs=1;
+            for (size_t j=0;j<i;++j) if (leaves[j].phys==pa) ++refs;
+            if (refs>readers) return EFAULT;
+        } else {
+            if (!amd64_frame_mapped(&frame_roles,bit) ||
+                amd64_frame_cached(&frame_roles,bit)) return EFAULT;
+            for (size_t j=0;j<i;++j)
+                if (leaves[j].phys==pa) return EFAULT;
+        }
     }
     if (!amd64_native_root_pool_can_add(&released_roots,
         &slot->private_offset,1)) return EBUSY;
@@ -874,7 +892,10 @@ private_root_retire(struct service_root *slot,
     memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
     for (size_t i=0;i<count;++i) {
         uint64_t bit=leaves[i].phys/PAGE;
-        self_frames[bit/8]&=(unsigned char)~(1u<<(bit%8));
+        if (amd64_frame_readers(&frame_roles,bit)) {
+            if (!amd64_frame_unshare(&frame_roles,bit))
+                panic("native shared root retirement invariant");
+        } else self_frames[bit/8]&=(unsigned char)~(1u<<(bit%8));
     }
     memset(slot,0,sizeof(*slot));
     if (!amd64_native_root_pool_add(&released_roots,&off,1))
@@ -1432,6 +1453,7 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
     uint64_t pa, int pages, int remove, int user, int cache_remap)
 {
     static phys_bytes retired[1024];
+    static unsigned char shared[1024];
     if (!p || !slot || p!=proc_addr(p->p_nr) || slot!=service_slot(p) ||
         !amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm || !service_matches(p) ||
@@ -1480,14 +1502,21 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
         struct vm_pt64_mapping old;
         int r=vm_pt64_lookup(pt,va+(uint64_t)i*PAGE,&old);
         retired[i]=0;
+        shared[i]=0;
         if (remove) {
             if (r==VM_PT64_MISSING) continue;
-            if (r!=VM_PT64_OK || old.prot!=prot || !old.phys ||
-                old.phys>=LIMIT) return EFAULT;
+            if (r!=VM_PT64_OK || !old.phys || old.phys>=LIMIT) return EFAULT;
             uint64_t n=old.phys/PAGE;
-            if (!amd64_frame_mapped(&frame_roles,n) ||
-                (amd64_frame_cached(&frame_roles,n) && p!=proc_addr(MFS_PROC_NR)))
-                return EFAULT;
+            unsigned readers=amd64_frame_readers(&frame_roles,n);
+            if (user && p->p_nr>=NR_BOOT_MODULES &&
+                old.prot==VM_PT64_USER && readers) {
+                unsigned refs=1;
+                for (int j=0;j<i;++j) if (retired[j]==old.phys) ++refs;
+                if (refs>readers) return EFAULT;
+                shared[i]=1;
+            } else if (old.prot!=prot || !amd64_frame_mapped(&frame_roles,n) ||
+                ((amd64_frame_cached(&frame_roles,n) || readers) &&
+                    p!=proc_addr(MFS_PROC_NR))) return EFAULT;
             retired[i]=old.phys;
         } else {
             uint64_t n=pa/PAGE+i;
@@ -1501,7 +1530,10 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
             panic("native service anon retirement after preflight");
         for (int i=0;i<pages;++i) if (retired[i]) {
             uint64_t n=retired[i]/PAGE;
-            self_frames[n/8]&=(unsigned char)~(1u<<(n%8));
+            if (shared[i]) {
+                if (!amd64_frame_unshare(&frame_roles,n))
+                    panic("native shared leaf retirement invariant");
+            } else self_frames[n/8]&=(unsigned char)~(1u<<(n%8));
         }
     } else {
         for (int i=0;i<pages;++i) {
@@ -1602,6 +1634,40 @@ amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         priv(p)!=priv_addr(USER_PRIV_ID) || (priv(p)->s_flags&SYS_PROC) ||
         priv(p)->s_sig_mgr!=PM_PROC_NR) return EINVAL;
     return root_anon_map(p,slot,va,pa,pages,remove,1,0);
+}
+
+/* Publish one read-only/NX cache alias in a live, ordinary user root.
+ * The VM must first authenticate the file mapping and own a reference to
+ * the pinned filesystem cache page. No physical alias may be installed
+ * without a genuine VM-receive or exact delivered read-fault receipt. */
+int
+amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa)
+{
+    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr) || exec_start.pending ||
+        !amd64_boot_kernel_active() || get_cpulocal_var(proc_ptr)!=initial_vm ||
+        !amd64_boot_copy_ready(p) || !service_matches(p) ||
+        priv(p)!=priv_addr(USER_PRIV_ID) || (priv(p)->s_flags&SYS_PROC) ||
+        priv(p)->s_sig_mgr!=PM_PROC_NR) return EPERM;
+    struct service_root *slot=service_slot(p);
+    if ((!slot->exec_image && !slot->fork_image) ||
+        ((va|pa)&(PAGE-1)) || va<MINIX_AMD64_USER_ANON_BASE ||
+        va>=MINIX_AMD64_USER_ANON_END || va>=kinfo.user_end ||
+        PAGE>kinfo.user_end-va || !pa || pa>=LIMIT) return EINVAL;
+    if (!(RTS_ISSET(p,RTS_RECEIVING) && p->p_getfrom_e==VM_PROC_NR &&
+            !RTS_ISSET(p,RTS_PAGEFAULT)) &&
+        !amd64_boot_fault_allows_cache_map(p,va)) return EPERM;
+    uint64_t bit=pa/PAGE;
+    if (!amd64_frame_cached(&frame_roles,bit)) return EPERM;
+    if (!amd64_frame_can_share(&frame_roles,bit)) return ENOMEM;
+    struct vm_pt64 *pt=&slot->arena.pt.pt_tree;
+    struct vm_pt64_mapping old;
+    if (vm_pt64_lookup(pt,va,&old)!=VM_PT64_MISSING) return EEXIST;
+    int r=vm_pt64_map(pt,va,pa,VM_PT64_USER);
+    if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+    if (!amd64_frame_share(&frame_roles,bit))
+        panic("native shared leaf publication invariant");
+    return OK;
 }
 
 /* Root identity is pinned by admission; the presence of a CR3 value alone

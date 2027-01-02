@@ -1365,6 +1365,15 @@ amd64_boot_fault_allows_private_map(struct proc *p, uint64_t va, int pages)
         !(r->error&~AMD64_NATIVE_PF_DATA_MASK);
 }
 
+/* An absent write fault requires private/COW backing, not a read-only
+ * alias that would immediately fault again. */
+int
+amd64_boot_fault_allows_cache_map(struct proc *p,uint64_t va)
+{
+    return amd64_boot_fault_allows_private_map(p,va,1) &&
+        !(boot_pagefault[p->p_nr].error&AMD64_NATIVE_PF_WRITE);
+}
+
 static int
 boot_pagefault_signal_pending(struct proc *p)
 {

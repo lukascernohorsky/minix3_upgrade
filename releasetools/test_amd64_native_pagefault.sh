@@ -67,11 +67,12 @@ typedef struct {int m_source,m_type; uint64_t VPF_ADDR; u32_t VPF_FLAGS;} messag
 static int sent, signals, mapped, writable, queued;
 static uint64_t addr;
 static unsigned char self_frames[LIMIT/PAGE/8],cache_frames[LIMIT/PAGE/8];
-static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE};
+static uint16_t cache_readers[LIMIT/PAGE];
+static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE,cache_readers};
 enum { VM_PT64_OK, VM_PT64_MISSING, VM_PT64_NOMEM };
 enum { VM_PT64_USER=1, VM_PT64_WRITE=2 };
 struct vm_pt64_mapping { uint64_t phys; unsigned prot; };
-struct vm_pt64 {uint64_t va;struct vm_pt64_mapping leaf;};
+struct vm_pt64 {struct {uint64_t va;struct vm_pt64_mapping leaf;} entries[8];};
 struct service_root {
     struct proc *owner; int endpoint,exec_image,fork_image;
     uint64_t service_heap_limit,service_heap_end;
@@ -87,27 +88,46 @@ static int service_matches(struct proc *p)
 static int vm_pt64_lookup(struct vm_pt64 *pt,uint64_t va,struct vm_pt64_mapping *leaf)
 {
     assert(pt==&service.arena.pt.pt_tree);
-    if (!mapped || pt->va!=va) return VM_PT64_MISSING;
-    *leaf=pt->leaf; return VM_PT64_OK;
+    for (unsigned i=0;i<8;i++) if (pt->entries[i].va==va) {
+        *leaf=pt->entries[i].leaf; return VM_PT64_OK;
+    }
+    return VM_PT64_MISSING;
 }
 static int vm_pt64_map(struct vm_pt64 *pt,uint64_t va,uint64_t pa,unsigned prot)
 {
-    assert(pt==&service.arena.pt.pt_tree && !mapped);
+    assert(pt==&service.arena.pt.pt_tree);
+    struct vm_pt64_mapping old;
+    assert(vm_pt64_lookup(pt,va,&old)==VM_PT64_MISSING);
     if (map_nomem) return VM_PT64_NOMEM;
-    pt->va=va; pt->leaf=(struct vm_pt64_mapping){pa,prot};
-    mapped=1; writable=!!(prot&VM_PT64_WRITE);
-    return VM_PT64_OK;
+    for (unsigned i=0;i<8;i++) if (!pt->entries[i].va) {
+        pt->entries[i].va=va;pt->entries[i].leaf=(struct vm_pt64_mapping){pa,prot};
+        ++mapped;writable=!!(prot&VM_PT64_WRITE);return VM_PT64_OK;
+    }
+    return VM_PT64_NOMEM;
 }
 static int vm_pt64_unmap_range(struct vm_pt64 *pt,uint64_t va,size_t pages,int recycle)
 {
-    assert(pt==&service.arena.pt.pt_tree && mapped && pt->va==va && pages==1 && recycle);
-    memset(pt,0,sizeof(*pt)); mapped=writable=0; return VM_PT64_OK;
+    assert(pt==&service.arena.pt.pt_tree && recycle);
+    for (size_t j=0;j<pages;j++) {
+        for (unsigned i=0;i<8;i++) if (pt->entries[i].va==va+j*PAGE) {
+            memset(&pt->entries[i],0,sizeof(pt->entries[i]));--mapped;break;
+        }
+    }
+    if (!mapped) writable=0;
+    return VM_PT64_OK;
 }
 static message msg;
 static int amd64_boot_copy_ready(struct proc *p){return p->ready;}
 static int amd64_boot_kernel_active(void){return 1;}
 static int vm_lookup(struct proc *p,uint64_t a,phys_bytes *pa,uint64_t *leaf)
-{assert(p==&process && a==addr);*pa=0x2000;*leaf=writable?2:0;return mapped?OK:EFAULT;}
+{
+    assert(p==&process && a==addr);
+    struct vm_pt64_mapping actual;
+    if(vm_pt64_lookup(&service.arena.pt.pt_tree,a&~(uint64_t)(PAGE-1),&actual)==VM_PT64_OK) {
+        *pa=actual.phys+(a&(PAGE-1));*leaf=(actual.prot&VM_PT64_WRITE)?2:0;return OK;
+    }
+    *pa=0x2000;*leaf=writable?2:0;return mapped?OK:EFAULT;
+}
 static int mini_send(struct proc *p,int dst,message *m,int f)
 {assert(p==&process && dst==VM_PROC_NR && f==FROM_KERNEL && (p->flags&RTS_PAGEFAULT));msg=*m;++sent;if(queued)p->flags|=RTS_SENDING;return OK;}
 static void cause_sig(int slot,int sig)
@@ -123,6 +143,8 @@ awk '/^root_anon_map\(/{print "static int";p=1;n++} p{print} p&&/^}/{exit} END{i
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 awk '/^amd64_boot_user_anon_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
+awk '/^amd64_boot_user_cache_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
+    "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
 static void reset(void)
 {
@@ -130,7 +152,7 @@ static void reset(void)
     process.p_getfrom_e=0;
     memset(&service,0,sizeof(service));
     service.owner=&process;service.endpoint=process.p_endpoint;service.exec_image=1;
-    memset(self_frames,0,sizeof(self_frames));memset(cache_frames,0,sizeof(cache_frames));
+    memset(self_frames,0,sizeof(self_frames));memset(cache_frames,0,sizeof(cache_frames));memset(cache_readers,0,sizeof(cache_readers));
     map_nomem=0;
     memset(boot_pagefault,0,sizeof(boot_pagefault));
     sent=signals=mapped=writable=queued=0;
@@ -203,6 +225,56 @@ int main(void)
         assert(amd64_boot_complete_pagefault(&process,EFAULT)==OK && signals==1);
         assert(!amd64_boot_fault_allows_private_map(&process,va,1));
     }
+    for (unsigned i=0;i<32;i++) {
+        reset();
+        const uint64_t va=MINIX_AMD64_USER_ANON_BASE+(i%8)*PAGE,pa=2*PAGE;
+        struct vm_pt64_mapping actual;
+        addr=va+123;
+        self_frames[0]|=1u<<2;
+        assert(amd64_frame_pin(&frame_roles,2));
+        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM); /* no request */
+        boot_publish_pagefault(&process,addr,4);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==EPERM);
+        assert(amd64_boot_user_cache_map(&process,va,3*PAGE)==EPERM);
+        map_nomem=1;
+        assert(amd64_boot_user_cache_map(&process,va,pa)==ENOMEM);
+        assert(!mapped && !amd64_frame_readers(&frame_roles,2));
+        map_nomem=0;
+        assert(amd64_boot_user_cache_map(&process,va,pa)==OK);
+        assert(mapped==1 && !writable && amd64_frame_readers(&frame_roles,2)==1);
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
+            actual.phys==pa && actual.prot==VM_PT64_USER);
+        assert(amd64_boot_user_cache_map(&process,va,pa)==EEXIST);
+        assert(amd64_boot_complete_pagefault(&process,OK)==OK);
+        /* Two ordinary views of the same cache frame. */
+        process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==OK);
+        assert(mapped==2 && amd64_frame_readers(&frame_roles,2)==2);
+        assert(amd64_boot_user_anon_map(&process,va+2*PAGE,pa,1,0)==EEXIST);
+        assert(amd64_boot_user_anon_map(&process,va,0,1,1)==OK);
+        assert(mapped==1 && amd64_frame_readers(&frame_roles,2)==1);
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va+PAGE,&actual)==VM_PT64_OK && actual.phys==pa);
+        /* The cache and its MFS leaf can disappear independently. */
+        self_frames[0]&=~(1u<<2);
+        assert(amd64_frame_unpin(&frame_roles,2));
+        assert(!amd64_frame_available(&frame_roles,2));
+        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM);
+        assert(amd64_boot_user_anon_map(&process,va+PAGE,0,1,1)==OK);
+        assert(!mapped && amd64_frame_available(&frame_roles,2));
+        /* One unmap request may retire two aliases of the same PA. */
+        reset();process.flags=RTS_RECEIVING;process.p_getfrom_e=VM_PROC_NR;
+        self_frames[0]|=1u<<2;assert(amd64_frame_pin(&frame_roles,2));
+        assert(amd64_boot_user_cache_map(&process,va,pa)==OK);
+        assert(amd64_boot_user_cache_map(&process,va+PAGE,pa)==OK);
+        assert(amd64_boot_user_anon_map(&process,va,0,2,1)==OK);
+        assert(!mapped && !amd64_frame_readers(&frame_roles,2));
+        assert(amd64_frame_mapped(&frame_roles,2) && amd64_frame_cached(&frame_roles,2));
+        reset();addr=va+123;boot_publish_pagefault(&process,addr,6);
+        self_frames[0]|=1u<<2;assert(amd64_frame_pin(&frame_roles,2));
+        assert(amd64_boot_user_cache_map(&process,va,pa)==EPERM);
+        assert(!mapped && !amd64_frame_readers(&frame_roles,2));
+    }
+    puts("PASS: actual native RO cache map/unmap, two aliases, allocation and admission failures (32 lifecycles)");
     puts("PASS: native private missing-page publication, normal unmap and allocation failure (64 lifecycles)");
     puts("PASS: native saved data-fault frame, kernel-origin ordinary queue, effective mapping and exact completion (160 lifecycles)");
     return 0;

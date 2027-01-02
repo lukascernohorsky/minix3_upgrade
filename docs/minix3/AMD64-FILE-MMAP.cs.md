@@ -432,3 +432,50 @@ s `-Wtype-limits -Werror` v hostitelském GCC modelu. Ještě je nutná
 následná skutečná kvalifikace cross-toolchainu Clang.
 Kandidátní workflow nově sleduje i tyto dvě přesné cesty, aby opravený
 cache ABI znovu ověřil skutečný cross překladač.
+
+## Nezávisle počítané nativní aliasy cache
+
+Skutečný cross-toolchain [#31](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53227696735)
+prošel na 8ca515b2d3f92d1f730e210c5d1e8971f2a068ab. Na témže commitu
+runcom [#136](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53227696796)
+v obou IPC profilech provedl nativní archivní kvalifikaci, ale stále
+selhal na `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. Kontrola MFS RAM kořene
+prošla; instalátor zůstal nekvalifikovaný.
+
+Nativní jádro má nyní vedle bitů výhradního listu a pinu MFS cache
+nezávislý počet uživatelských listů pouze pro čtení každého fyzického
+rámce. Nová jednostránková operace pouze pro VM vkládá skutečný list
+USER, pouze pro čtení a NX, do omezené uživatelské arény přijatého
+běžného dynamického procesu. Požaduje připnutý MFS rámec a buď
+stávající synchronní příjem od VM, nebo přesný doručený uživatelský
+fault čtení nepřítomné stránky pro cílový endpoint a kořen. Přítomné
+listy, nepřipnuté rámce, fault zápisu, přetečení čítače i chyba alokace
+jsou odmítnuty bez zveřejnění reference. Zápis do uzavřeného nativního
+kořene ve VM navíc vyžaduje živý souborový region, referenci
+deskriptoru, shodný fyzický blok cache a žádné nulování konce stránky.
+Běžné odmapování i úplné uvolnění kořene při exec/exit nyní započítává
+každý alias pouze pro čtení, včetně více listů téhož rámce v kořeni.
+Zachovává nezávislé vlastnictví MFS/cache i dalších čtenářů; rámec
+je opět dostupný až po zániku všech tří typů vlastnictví. Čítače
+zabírají 2 MiB BSS jádra pro stávající 4GiB fyzický limit alokace
+a nepřetékají. Uspořádání IPC struktur ani cesta i386 se nemění.
+
+Lokální běžné a UBSan fixture používají skutečná těla zveřejnění a
+uvolnění v jádře s řízenými operacemi stránkových tabulek: 32 cyklů
+mapování/odmapování aliasů včetně dvou aliasů a hromadného odmapování,
+32 případů uvolnění kořene se zachováním dalších čtenářů/vlastníků
+cache a 64 cyklů nezávislých rolí včetně naplnění čítače. Prošly i
+stávající případy soukromého zveřejnění a dokončení uloženého faultu.
+Skutečné produkční jednotky jádra a VM se přeložily a slinkovaly
+relokovatelně v oddělených host-GCC kořenech ELF64 IPC56 a IPC120.
+Tyto lokální testy nedokládají cílový běh ani úplné nativní
+`MAP_SHARED`; stále je nutná skutečná kvalifikace cross-toolchain/QEMU.
+
+Veřejná brána souborového mmap uzavřeného kořene zůstává záměrně
+uzavřena. Samotná nová operace jádra nezajišťuje identitu souboru,
+koherentní opětovné využití MFS cache, opakované rezidentní čtení,
+fork souborových regionů, soukromou kopii/výměnu, EOF/truncate ani
+zápis změněných stránek. Zbývá i přesné obnovení odložených kernelových
+paměťových operací. To jsou podmínky otevření veřejné brány mmap a
+instalace na SATA. Změna nedokládá čistou SATA instalaci ani restart
+pouze z disku.

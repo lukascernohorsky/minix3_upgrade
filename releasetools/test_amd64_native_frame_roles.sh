@@ -20,7 +20,8 @@ static void mapping(struct amd64_native_frame_roles *r, uint64_t page, int prese
 int main(void)
 {
     unsigned char mapped[8]={0}, cache[8]={0};
-    struct amd64_native_frame_roles roles={mapped,cache,64};
+    uint16_t readers[64]={0};
+    struct amd64_native_frame_roles roles={mapped,cache,64,readers};
     unsigned transitions=0;
     for (uint64_t page=0;page<roles.pages;page++) {
         uint64_t other=(page+1)%roles.pages;
@@ -49,6 +50,32 @@ int main(void)
         assert(amd64_frame_unpin(&roles,page));  /* eviction while unmapped */
         assert(amd64_frame_available(&roles,page));
         assert(amd64_frame_available(&roles,other));
+        /* Independent lifetimes: aliases in two roots may outlive both
+         * the writable filesystem leaf and the cache pin. */
+        mapping(&roles,page,1);
+        assert(amd64_frame_pin(&roles,page));
+        assert(amd64_frame_share(&roles,page));
+        assert(amd64_frame_share(&roles,page));
+        assert(amd64_frame_readers(&roles,page)==2);
+        mapping(&roles,page,0);
+        assert(!amd64_frame_cache_only(&roles,page));
+        assert(amd64_frame_unpin(&roles,page));
+        assert(!amd64_frame_can_share(&roles,page));
+        assert(!amd64_frame_available(&roles,page));
+        assert(amd64_frame_unshare(&roles,page));
+        assert(!amd64_frame_available(&roles,page));
+        assert(amd64_frame_unshare(&roles,page));
+        assert(amd64_frame_available(&roles,page));
+        assert(!amd64_frame_unshare(&roles,page));
+        assert(!amd64_frame_share(&roles,roles.pages));
+        /* Exhaustion does not wrap or mutate a live counter. */
+        mapping(&roles,page,1);
+        assert(amd64_frame_pin(&roles,page));
+        readers[page]=UINT16_MAX;
+        assert(!amd64_frame_share(&roles,page) && readers[page]==UINT16_MAX);
+        readers[page]=0;
+        assert(amd64_frame_unpin(&roles,page));
+        mapping(&roles,page,0);
         transitions++;
     }
     printf("PASS: %u native MFS cache frame lifecycles\n",transitions);

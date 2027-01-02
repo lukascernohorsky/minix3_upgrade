@@ -20,6 +20,8 @@ cat > "$tmp/test.c" <<'C'
 #define NR_PROCS 4
 #define PT64_BOOT_BIND_PAGES 8
 #define AMD64_ROOT_USER 4
+#define MINIX_AMD64_USER_ANON_BASE UINT64_C(0x52000000)
+#define MINIX_AMD64_USER_ANON_END UINT64_C(0x53000000)
 #define PM_PROC_NR 0
 #define NONE (-1)
 #define OK 0
@@ -43,12 +45,13 @@ struct proc {
     struct { uint64_t p_cr3; } p_seg;
     struct { uint64_t pc,sp,bx; } p_reg;
 };
-struct service_root { struct arena arena; struct proc *owner; int endpoint,retired,exec_image; size_t private_offset; };
+struct service_root { struct arena arena; struct proc *owner; int endpoint,retired,exec_image,fork_image; size_t private_offset; };
 static struct service_root services[NR_PROCS],exec_replacements[NR_PROCS];
 static struct proc procs[NR_PROCS],*proc_ptr,*ptproc;
 static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; } exec_start;
 static unsigned char self_frames[LIMIT/PAGE/8],cache_frames[LIMIT/PAGE/8];
-static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE};
+static uint16_t cache_readers[LIMIT/PAGE];
+static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE,cache_readers};
 static size_t offsets[4];
 static struct amd64_native_root_pool released_roots={offsets,0,4};
 static uint64_t tables[16*PAGE/sizeof(uint64_t)];
@@ -99,7 +102,7 @@ static struct service_root *setup(int reverse)
 {
     memset(services,0,sizeof(services));memset(exec_replacements,0,sizeof(exec_replacements));
     memset(procs,0,sizeof(procs));memset(self_frames,0,sizeof(self_frames));
-    memset(cache_frames,0,sizeof(cache_frames));
+    memset(cache_frames,0,sizeof(cache_frames));memset(cache_readers,0,sizeof(cache_readers));
     memset(tables,0xa5,sizeof(tables));memset(offsets,0,sizeof(offsets));released_roots.count=0;
     boot=(struct amd64_boot_vm){.base=16*PAGE,.alias=(uintptr_t)tables,
         .table_pages=2,.next_payload=12,.payload_pages=14,.current={32},
@@ -111,7 +114,7 @@ static struct service_root *setup(int reverse)
     struct service_root *prior=reverse?&exec_replacements[2]:&services[2];
     struct service_root *live=reverse?&services[2]:&exec_replacements[2];
     *prior=(struct service_root){.arena={boot.base+2*PAGE,tables+2*PAGE/sizeof(uint64_t)},
-        .endpoint=NONE,.retired=1,.private_offset=2*PAGE};
+        .endpoint=NONE,.retired=1,.exec_image=1,.private_offset=2*PAGE};
     *live=(struct service_root){.arena={boot.base+4*PAGE,tables+4*PAGE/sizeof(uint64_t)},
         .endpoint=p->p_endpoint,.owner=p,.exec_image=1,.private_offset=4*PAGE};
     p->p_seg.p_cr3=live->arena.base;
@@ -173,6 +176,37 @@ int main(void)
         assert(n==0&&marked(10*PAGE)&&marked(11*PAGE)&&marked(12*PAGE)&&prior->retired);
     }
     puts("PASS: malformed retire inventory, duplicate ownership or already returned root does not mutate live state");
+    for (unsigned i=0;i<32;++i) {
+        struct service_root *prior=setup(i%2);
+        uint64_t pa=10*PAGE;
+        assert(amd64_frame_pin(&frame_roles,10));
+        assert(amd64_frame_share(&frame_roles,10));
+        assert(amd64_frame_share(&frame_roles,10));
+        assert(amd64_frame_share(&frame_roles,10)); /* another root */
+        fixture[0]=(struct amd64_kernel_user_leaf){MINIX_AMD64_USER_ANON_BASE,pa,AMD64_ROOT_USER};
+        fixture[1]=(struct amd64_kernel_user_leaf){MINIX_AMD64_USER_ANON_BASE+PAGE,pa,AMD64_ROOT_USER};
+        struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];size_t n=0;
+        unsigned before=amd64_frame_readers(&frame_roles,10);
+        fixture[1].prot|=2; /* a writable alias must never pass */
+        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        fixture[1].prot=AMD64_ROOT_USER;
+        uint64_t saved=fixture[1].va;fixture[1].va=0x401000;
+        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        fixture[1].va=saved;
+        cache_readers[10]=1;
+        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        cache_readers[10]=before;
+        assert(private_root_retire_preflight(prior,leaves,&n)==OK && n==2);
+        assert(amd64_frame_readers(&frame_roles,10)==3);
+        if(i%2) assert(amd64_frame_unpin(&frame_roles,10));
+        private_root_retire(prior,leaves,n);
+        assert(amd64_frame_readers(&frame_roles,10)==1);
+        assert(marked(pa) && !amd64_frame_available(&frame_roles,10));
+        assert(amd64_frame_cached(&frame_roles,10)==!(i%2));
+        assert(amd64_frame_unshare(&frame_roles,10));
+        assert(marked(pa));
+    }
+    puts("PASS: actual root retirement preserves independent cache owners and sibling read-only leaves (32 lifecycles)");
     return 0;
 }
 C
