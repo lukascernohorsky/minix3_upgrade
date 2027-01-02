@@ -1,0 +1,109 @@
+#!/usr/bin/env tclsh
+# Inert host regression for the exact command plan sent to MINIX. Does not
+# boot a guest or execute its device/mount/package commands on the host.
+source [file join [file dirname [info script]] native-preflight-commands.tcl]
+set commands [dict create]
+set receipts {}
+set count 0
+set longest 0
+set failName ""
+proc assert {condition message} {
+    if {![uplevel 1 [list expr $condition]]} {error $message}
+}
+proc native_receipt {message} {global receipts; lappend receipts $message}
+proc check {name command} {
+    global commands count longest failName
+    incr count
+    assert {![dict exists $commands $name]} "duplicate check $name"
+    # Use the longest signed 32-bit process ID rather than the test's PID.
+    set mark "MINIXPKGQA_2147483647_$count"
+    set line [preflight_line $command $mark]
+    set bytes [string bytelength $line]
+    assert {$bytes <= 240} "overlong $name: $bytes"
+    assert {[string index $line end] eq "\r"} "missing CR $name"
+    set longest [expr {max($longest, $bytes)}]
+    dict set commands $name [list $mark $line]
+    return [expr {$name ne $failName}]
+}
+native_checks ""
+set baselineCount $count
+assert {[dict exists $commands guest-alive] && ![dict exists $commands bmake-medium]} "unexpected no-medium plan"
+set commands [dict create]
+set count 0
+native_checks source.iso
+set allCommands $commands
+set fullCount $count
+assert {$fullCount > $baselineCount && [llength $receipts] == 3} "missing successful complete-plan receipts"
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags bootstrap-medium-unmount guest-alive} {
+    assert {[dict exists $allCommands $name]} "missing $name"
+}
+# The production formatter also refuses a future regression before sending.
+set mark MINIXPKGQA_2147483647_99
+set overhead [string bytelength [preflight_line x $mark]]
+set boundary [string repeat x [expr {241 - $overhead}]]
+assert {[string bytelength [preflight_line $boundary $mark]] == 240} "incorrect boundary"
+assert {[catch {preflight_line ${boundary}x $mark}]} "overlong serial line accepted"
+assert {[catch {preflight_line "echo x\necho y" $mark}]} "multiline serial command accepted"
+# On a configure failure, later stage/claim is omitted, but cleanup and the
+# final liveness check still run; never reinterpret an absent receipt as pass.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName pkgconf-configure
+native_checks source.iso
+assert {![dict exists $commands pkgconf-native-build] && ![dict exists $commands pkgconf-stage]} "build executed after failed configure"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost cleanup/liveness"
+assert {[llength $receipts] == 2} "incorrect receipts after failed configure"
+# Test the exact emitted shell lines with an inert configure fixture, preserving
+# positional arguments across checks and paths containing spaces. No actual
+# package commands, mounts, or device paths are executed in these tests.
+set tmp [exec mktemp -d /tmp/minix-serial-plan.XXXXXX]
+try {
+    set qa [file join $tmp {qa with spaces}]
+    file mkdir [file join $qa prefix lib pkgconfig]
+    set f [open [file join $qa configure] w]
+    puts $f {printf '%s\n' "MAKE=$MAKE" "$@"}
+    close $f
+    set script {qa=$1; cd "$qa" || exit 1}
+    append script \n
+    set expected ""
+    foreach name {pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
+        lassign [dict get $allCommands $name] marker line
+        append script [string trimright $line \r] \n
+        if {$name eq "pkgconf-configure"} {
+            append expected "MAKE=$qa/prefix/bin/bmake\n--prefix=$qa/prefix\n--disable-shared\n--enable-static\n--with-pkg-config-dir=$qa/prefix/lib/pkgconfig:$qa/prefix/share/pkgconfig\n--with-system-libdir=/usr/lib\n--with-system-includedir=/usr/include\n"
+        }
+        append expected ${marker}_PASS \n
+    }
+    foreach name {pkgconf-fixture-path pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source} {
+        lassign [dict get $allCommands $name] marker line
+        append script [string trimright $line \r] \n
+        append expected ${marker}_PASS \n
+    }
+    assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "shell argument or receipt mismatch"
+    set f [open [file join $qa prefix lib pkgconfig native-smoke.pc] r]
+    set pc [read $f]; close $f
+    assert {$pc eq "prefix=$qa/prefix\nName: native-smoke\nDescription: Offline native QA\nVersion: 1.2.3\nCflags: -DMINIX_PKGCONF_SMOKE=123\n"} "split .pc fixture mismatch"
+    set f [open [file join $qa fixture.c] r]
+    set c [read $f]; close $f
+    assert {$c eq "int main(void){return MINIX_PKGCONF_SMOKE != 123;}\n"} "split compiler fixture mismatch"
+    set f [open [file join $qa configure] w]
+    puts $f {exit 7}
+    close $f
+    set script {qa=$1; cd "$qa" || exit 1}
+    append script \n
+    set expected ""
+    foreach name {pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
+        lassign [dict get $allCommands $name] marker line
+        append script [string trimright $line \r] \n
+        if {$name eq "pkgconf-configure"} {
+            append expected ${marker}_FAIL \n
+        } else {
+            append expected ${marker}_PASS \n
+        }
+    }
+    assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "failed configure did not emit failure receipt"
+} finally {
+    file delete -force $tmp
+}
+puts "SERIAL_PLAN_HOST_PASS ($baselineCount baseline/$fullCount full commands, maximum $longest bytes, no native qualification)"

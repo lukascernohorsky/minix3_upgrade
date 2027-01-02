@@ -30,7 +30,9 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "$RUNNER_TEMP/minix-sata.zip"
           sh qa/pkgsrc/restore-minix-sata.sh "$RUNNER_TEMP/minix-baseline.json" "$RUNNER_TEMP/minix-sata.zip" "$RUNNER_TEMP/minix-sata"
       - name: Install trusted host QEMU prerequisites
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect xorriso
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect tcl xorriso
+      - name: Verify serial command plan and shell receipts
+        run: tclsh qa/pkgsrc/test-native-preflight.tcl
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6
         with:

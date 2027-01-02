@@ -68,3 +68,25 @@ s vrácenými příznaky překladače. Tyto kontroly nejsou instalace ani plný
 bootstrap pkgsrc a nenahrazují dřívější povinné předpoklady. Hostitelská
 varianta byla ověřena, nativní běh nových kontrol zatím čeká. ISO se po
 zkoušce odpojí a zkontroluje; síť ani hostitelské adresáře se nesdílejí.
+
+Cílená [CI #5](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53252351331),
+úloha `164912324291`, commit `bee02e8f3ddd24d7ef500dfbd9db16e7f7b5768d`,
+potvrdila skutečný nativní dočasný prefix bmake: přesná verze, výchozí
+`.SYSPATH` i běžná úloha z odděleného pracovního adresáře prošly. Identita
+zdrojů pkgconf a jejich rozbalení také prošly. Výstup configure dosáhl
+`config.status` a souhrnu konfigurace sestavení, ale zaslaný terminálový
+řádek skončil uvnitř `echo MINIX...`. Úplné očekávané potvrzení nepřišlo a
+kontrola vypršela. Sestavení ani instalace pkgconf v MINIXu zatím potvrzeny
+nejsou.
+
+Další kandidát dělí parametry configure na krátké kontrolované příkazy a
+zachovává přesné argumenty pomocí pozičních parametrů shellu. Rozděleny jsou
+také příkazy pro `.pc` soubor a zkušební zdroj C. Skutečný formátovač odmítá
+víceřádkový nebo přes 240 bajtů dlouhý příkaz včetně obou značek výsledku a
+CR. Hostitelská regrese prověřuje shodný plán (18 základních / 50 úplných
+kontrol, maximum 210 bajtů s desetimístným PID), hranici a odmítnutí i
+skutečné argumenty a potvrzení úspěchu/neúspěchu shellu s cestou obsahující
+mezery. Po neúspěšné konfiguraci se nespouští sestavení ani instalace, ale
+odpojení média a kontrola funkčnosti hosta zůstávají. Jde o opravu testu;
+nativní pkgconf a povinné předpoklady instalovaného systému zůstávají
+neověřené.

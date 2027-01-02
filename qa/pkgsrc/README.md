@@ -98,3 +98,25 @@ do not invoke actual pkgsrc bootstrap or claim a native pkgsrc installation.
 The host build/staged consumer path has been tested; native execution of
 these new checks remains pending. The read-only ISO is unmounted and
 rechecked; no guest network or host directory sharing is introduced.
+
+Targeted [CI #5](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53252351331),
+job `164912324291`, source `bee02e8f3ddd24d7ef500dfbd9db16e7f7b5768d`,
+confirmed the actual native staged bmake prefix: exact version, default
+`.SYSPATH`, and ordinary target from the independent consumer directory all
+passed. Verified pkgconf source identification and unpacking also passed.
+The pkgconf configure output reached `config.status` and its build
+configuration summary, but the submitted terminal line was cut off inside
+`echo MINIX...`; the expected complete receipt never arrived and the harness
+timed out. This is not a native pkgconf build or install result.
+
+The next candidate sends the configure arguments as several short checked
+commands, preserving the original arguments through shell positional
+parameters; the `.pc` and compiler fixture commands are likewise split.
+The actual formatter refuses any multiline or over-240-byte submission
+(including the two result markers and carriage return). The host regression
+exercises the same entire command plan (18 baseline / 50 full checks, longest
+210 bytes with a ten-digit PID), exact boundary and refusal behavior, and
+actual shell success/failure receipts and argv with a path containing spaces.
+A failed configure still prevents later build/stage claims and runs cleanup
+and liveness checks. This repairs the test harness; native pkgconf remains
+pending and installed-prerequisite checks remain mandatory.
