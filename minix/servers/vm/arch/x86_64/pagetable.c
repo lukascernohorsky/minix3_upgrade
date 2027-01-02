@@ -905,8 +905,9 @@ int pt_verify_native_borrowed_inventory(struct vmproc *vmp)
         if (r!=OK) goto done;
     }
 done:
-    /* Metadata pointers are borrowed only during this serialized check. */
-    memset(refs,0,count*sizeof(*refs));
+    /* Clear the full fixed-size scratch object. Keep the known object
+     * extent visible to FORTIFY and remove every borrowed pointer. */
+    memset(refs,0,sizeof(refs));
     return r;
 }
 
