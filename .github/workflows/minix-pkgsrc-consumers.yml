@@ -53,6 +53,8 @@ jobs:
           "$RUNNER_TEMP/perl-libc-probe-host"
           cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types qa/pkgsrc/perl-native-dir-probe.c -o "$RUNNER_TEMP/perl-dir-probe-host"
           (cd "$RUNNER_TEMP" && ./perl-dir-probe-host)
+          cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types qa/pkgsrc/perl-native-time-probe.c -o "$RUNNER_TEMP/perl-time-probe-host"
+          "$RUNNER_TEMP/perl-time-probe-host"
           sh qa/pkgsrc/test-openssl-native-options.sh
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6
@@ -84,6 +86,7 @@ jobs:
           sh qa/pkgsrc/prepare-gmake-source.sh .ci-pkgsrc "$RUNNER_TEMP/make-4.4.1.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
           curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/perl-5.44.0.tar.gz" https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz
           sh qa/pkgsrc/prepare-perl-source.sh .ci-pkgsrc "$RUNNER_TEMP/perl-5.44.0.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
+          sh qa/pkgsrc/test-perl-errno-portability.sh "$RUNNER_TEMP/minix-bmake-source/perl.tar"
           sh qa/pkgsrc/test-perl-config-header.sh "$RUNNER_TEMP/minix-bmake-source/perl.tar"
           case "$OPENSSL_CANDIDATE_VERSION" in
             4.1.1) ;;

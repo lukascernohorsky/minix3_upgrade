@@ -271,10 +271,13 @@ proc native_checks {media {openssl_version 4.1.1}} {
         }
         if {$ready} {set ready [check perl-header-portability {sh "$qa/media/patch-perl-config-header.sh" ./config_h.SH}]}
         if {$ready} {set ready [check perl-negation-portability {sh "$qa/media/patch-perl-negation.sh" ./handy.h}]}
+        if {$ready} {set ready [check perl-errno-portability {sh "$qa/media/patch-perl-errno.sh" ./ext/Errno/Errno_pm.PL}]}
         if {$ready} {set ready [check perl-libc-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-libc-probe.c" -o libc-probe}]}
         if {$ready} {set ready [check perl-libc-probe-run {./libc-probe}]}
         if {$ready} {set ready [check perl-dir-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-dir-probe.c" -o dir-probe}]}
         if {$ready} {set ready [check perl-dir-probe-run {./dir-probe}]}
+        if {$ready} {set ready [check perl-time-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-time-probe.c" -o time-probe}]}
+        if {$ready} {set ready [check perl-time-probe-run {./time-probe}]}
         if {$ready} {set ready [check perl-configure-prefix {set -- -des -Dprefix="$perlprefix" -Dsiteprefix="$perlprefix" -Dvendorprefix="$perlprefix"}]}
         if {$ready} {set ready [check perl-configure-scripts {set -- "$@" -Dscriptdir="$perlprefix/bin" -Dsitescript="$perlprefix/bin" -Dvendorscript="$perlprefix/bin"}]}
         if {$ready} {set ready [check perl-configure-profile {set -- "$@" -Dcc=cc -Dmake="$prefix/bin/gmake" -Uuseithreads -Uuseshrplib -Uusemymalloc}]}
@@ -286,6 +289,7 @@ proc native_checks {media {openssl_version 4.1.1}} {
         if {$ready} {set ready [check perl-configure-libc {set -- "$@" -Dd_setenv=define -Dd_unsetenv=define -Dd_time=define -Dtimetype=time_t}]}
         if {$ready} {set ready [check perl-configure-dir {set -- "$@" -Di_dirent=define -Dd_readdir=define -Dd_seekdir=define -Dd_telldir=define -Dd_rewinddir=define}]}
         if {$ready} {set ready [check perl-configure-dirfd {set -- "$@" -Dd_closedir=define -Dd_dirfd=define -Dd_fdopendir=define}]}
+        if {$ready} {set ready [check perl-configure-time {set -- "$@" -Dd_gettimeod=define -Dd_nanosleep=define -Dd_getitimer=define -Dd_setitimer=define}]}
         if {$ready} {
             set timeout 1200
             set ready [check perl-configure {PATH="$prefix/bin:$PATH" sh ./Configure "$@"}]
@@ -309,6 +313,8 @@ proc native_checks {media {openssl_version 4.1.1}} {
             set ready [check perl-native-build {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" -j2}]
         }
         set timeout 60
+        if {$ready} {set ready [check perl-errno-values {./time-probe errno > errno-expected.txt}] }
+        if {$ready} {set ready [check perl-full-time-errno {./perl -Ilib "$qa/media/perl-time-errno-smoke.pl" ./errno-expected.txt}] }
         if {$ready} {set ready [check perl-install-private {sh "$qa/media/verify-perl-prefix.sh" ./config.sh "$perlprefix"}]}
         if {$ready} {
             set timeout 1200
@@ -317,6 +323,8 @@ proc native_checks {media {openssl_version 4.1.1}} {
         set timeout 60
         if {$ready} {set ready [check perl-stage-mode {test -x "$perlprefix/bin/perl" && test ! -g "$perlprefix/bin/perl" && test ! -u "$perlprefix/bin/perl"}]}
         if {$ready} {set ready [check perl-stage-version {test "$("$perlprefix/bin/perl" -e 'print $^V')" = v5.44.0}]}
+        if {$ready} {set ready [check perl-stage-time-path {perltimevals="$perlqa/perl-5.44.0/errno-expected.txt"}] }
+        if {$ready} {set ready [check perl-stage-time-errno {cd "$qa/consumer" && unset PERL5LIB PERLLIB PERL5OPT && "$perlprefix/bin/perl" "$qa/media/perl-time-errno-smoke.pl" "$perltimevals" "$perlprefix"}] }
         if {$ready} {
             set timeout 300
             set ready [check perl-stage-consumer {cd "$qa/consumer" && unset PERL5LIB PERLLIB PERL5OPT && "$perlprefix/bin/perl" "$qa/media/perl-core-smoke.pl" "$perlprefix"}]
