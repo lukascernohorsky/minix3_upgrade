@@ -270,6 +270,7 @@ proc native_checks {media {openssl_version 4.1.1}} {
             set ready [check perl-unpack {cd "$perlqa" && tar xf "$qa/media/perl.tar" && cd perl-5.44.0}]
         }
         if {$ready} {set ready [check perl-header-portability {sh "$qa/media/patch-perl-config-header.sh" ./config_h.SH}]}
+        if {$ready} {set ready [check perl-negation-portability {sh "$qa/media/patch-perl-negation.sh" ./handy.h}]}
         if {$ready} {set ready [check perl-libc-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-libc-probe.c" -o libc-probe}]}
         if {$ready} {set ready [check perl-libc-probe-run {./libc-probe}]}
         if {$ready} {set ready [check perl-configure-prefix {set -- -des -Dprefix="$perlprefix" -Dsiteprefix="$perlprefix" -Dvendorprefix="$perlprefix"}]}
@@ -290,6 +291,8 @@ proc native_checks {media {openssl_version 4.1.1}} {
         if {$ready} {set ready [check perl-configure-private {sh "$qa/media/verify-perl-prefix.sh" ./config.sh "$perlprefix"}]}
         if {$ready} {set ready [check perl-configure-header-build {cc -Werror=incompatible-pointer-types -I. "$qa/media/perl-config-header-smoke.c" -o config-header-smoke}] }
         if {$ready} {set ready [check perl-configure-header-run {./config-header-smoke}] }
+        if {$ready} {set ready [check perl-negation-build {cc -std=c99 -O -DPERL_CORE -I. -Werror=uninitialized "$qa/media/perl-negation-smoke.c" -o negation-smoke}]}
+        if {$ready} {set ready [check perl-negation-run {./negation-smoke}]}
         if {$ready} {
             set timeout 2400
             set ready [check perl-native-miniperl {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" -j2 miniperl}]
