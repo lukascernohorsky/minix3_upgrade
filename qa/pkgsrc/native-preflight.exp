@@ -1,8 +1,11 @@
 #!/usr/bin/env expect
 # Actual installed i386 guest only. No NIC, no USB sharing, no host mounts.
 source [file join [file dirname [info script]] native-preflight-commands.tcl]
-if {$argc ni {3 4}} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd ?bootstrap-source.iso?"; exit 2}
-foreach f $argv {
+if {$argc ni {3 4 5}} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd ?bootstrap-source.iso? ?openssl-version?"; exit 2}
+set openssl_version 4.1.1
+if {$argc == 5} {set openssl_version [lindex $argv 4]}
+if {$openssl_version ni {4.1.1 3.5.10}} {error "unknown OpenSSL candidate"}
+foreach f [lrange $argv 0 3] {
     if {![file isfile $f] || [file type $f] ne "file" || [string first "," $f]>=0} {error "regular input path required"}
 }
 lassign $argv image code vars media
@@ -49,7 +52,7 @@ proc check {name command} {
     }
     return $ok
 }
-native_checks $media
+native_checks $media $openssl_version
 cleanup
 if {[llength $failures]} {puts stderr "MINIX_PKG_NATIVE_PREREQUISITES_MISSING $failures"; exit 1}
 puts "MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)"

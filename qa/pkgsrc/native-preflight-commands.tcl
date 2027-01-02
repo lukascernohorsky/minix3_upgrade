@@ -9,7 +9,8 @@ proc preflight_line {command mark} {
     return $line
 }
 proc native_receipt {message} {puts $message}
-proc native_checks {media} {
+proc native_checks {media {openssl_version 4.1.1}} {
+    if {$openssl_version ni {4.1.1 3.5.10}} {error "unknown OpenSSL candidate"}
     global timeout
     check native-os {uname -a; test "$(uname -s | tr A-Z a-z)" = minix}
     check root {test "$(id -u)" = 0}
@@ -268,6 +269,7 @@ proc native_checks {media} {
             set timeout 900
             set ready [check perl-unpack {cd "$perlqa" && tar xf "$qa/media/perl.tar" && cd perl-5.44.0}]
         }
+        if {$ready} {set ready [check perl-header-portability {sh "$qa/media/patch-perl-config-header.sh" ./config_h.SH}]}
         if {$ready} {set ready [check perl-configure-prefix {set -- -des -Dprefix="$perlprefix" -Dsiteprefix="$perlprefix" -Dvendorprefix="$perlprefix"}]}
         if {$ready} {set ready [check perl-configure-scripts {set -- "$@" -Dscriptdir="$perlprefix/bin" -Dsitescript="$perlprefix/bin" -Dvendorscript="$perlprefix/bin"}]}
         if {$ready} {set ready [check perl-configure-profile {set -- "$@" -Dcc=cc -Dmake="$prefix/bin/gmake" -Uuseithreads -Uuseshrplib -Uusemymalloc}]}
@@ -282,6 +284,8 @@ proc native_checks {media} {
         set timeout 60
         if {$ready} {set ready [check perl-configure-os {grep -qx "osname='minix'" config.sh}]}
         if {$ready} {set ready [check perl-configure-private {sh "$qa/media/verify-perl-prefix.sh" ./config.sh "$perlprefix"}]}
+        if {$ready} {set ready [check perl-configure-header-build {cc -I. "$qa/media/perl-config-header-smoke.c" -o config-header-smoke}] }
+        if {$ready} {set ready [check perl-configure-header-run {./config-header-smoke}] }
         if {$ready} {
             set timeout 2400
             set ready [check perl-native-miniperl {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" -j2 miniperl}]
@@ -308,6 +312,55 @@ proc native_checks {media} {
         }
         set timeout 60
         if {$ready} {native_receipt "MINIX_PERL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or OpenSSL)"}
+        # Separate upstream candidate, never the existing locked pkgsrc recipe.
+        # The caller selects an exact version; all errors stop this candidate.
+        if {$ready} {set ready [check openssl-select "osslver=$openssl_version"]}
+        if {$ready} {set ready [check openssl-source-dir {osslmedia="$qa/media/openssl" && test -d "$osslmedia"}]}
+        if {$ready} {set ready [check openssl-source-id {grep -qx "version=$osslver" "$osslmedia/OPENSSL-CANDIDATE.txt"}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check openssl-source-digest {"$perlprefix/bin/perl" "$osslmedia/verify-openssl-medium.pl" "$osslver" "$osslmedia"}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check openssl-workdir {osslqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" openssl) && test -d "$osslqa"}]}
+        if {$ready} {set ready [check openssl-private-prefix {osslp="$osslqa/prefix" && mkdir "$osslp" "$osslqa/build"}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check openssl-unpack {cd "$osslqa" && tar xf "$osslmedia/openssl.tar" && cd build}]
+        }
+        if {$ready} {set ready [check openssl-environment {unset PERL5LIB PERLLIB PERL5OPT OPENSSL_CONF OPENSSL_MODULES; export PATH="$perlprefix/bin:$prefix/bin:/bin:/usr/bin:/sbin:/usr/sbin"}]}
+        if {$ready} {set ready [check openssl-build-environment {unset DESTDIR MAKEFLAGS MFLAGS INSTALLTOP OPENSSLDIR CC CFLAGS CPPFLAGS LDFLAGS LIBS}]}
+        if {$ready} {set ready [check openssl-posix-build {cc -std=c99 -Werror=implicit-function-declaration "$osslmedia/openssl-native-posix.c" -o posix-smoke}]}
+        if {$ready} {set ready [check openssl-posix-runtime {./posix-smoke}]}
+        if {$ready} {set ready [check openssl-api-options {sh "$osslmedia/openssl-native-options.sh" "$osslqa/options"}]}
+        if {$ready} {set ready [check openssl-configure-profile {set -- BSD-x86-elf no-shared no-asm -std=c99 -D_POSIX_C_SOURCE=200809L}]}
+        if {$ready} {set ready [check openssl-configure-private {set -- "$@" --prefix="$osslp" --libdir=lib --openssldir="$osslp/ssl"}]}
+        if {$ready} {set ready [check openssl-configure-optional {opts=$(cat "$osslqa/options") && set -- "$@" $opts}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check openssl-configure {PERL="$perlprefix/bin/perl" "$perlprefix/bin/perl" "../openssl-$osslver/Configure" "$@"}]
+        }
+        if {$ready} {set ready [check openssl-config-data {sh "$osslmedia/verify-openssl-config.sh" "$perlprefix/bin/perl" "$osslp"}]}
+        if {$ready} {
+            set timeout 2700
+            set ready [check openssl-build {"$prefix/bin/gmake" -j2 build_libs}]
+        }
+        if {$ready} {set ready [check openssl-install-plan {sh "$osslmedia/verify-openssl-config.sh" "$perlprefix/bin/perl" "$osslp"}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check openssl-stage {"$prefix/bin/gmake" install_dev}]
+        }
+        set timeout 90
+        if {$ready} {set ready [check openssl-metadata {export PKG_CONFIG_LIBDIR="$osslp/lib/pkgconfig"; unset PKG_CONFIG_PATH; test "$("$prefix/bin/pkg-config" --modversion openssl)" = "$osslver"}]}
+        if {$ready} {set ready [check openssl-metadata-path {test "$("$prefix/bin/pkg-config" --path openssl)" = "$osslp/lib/pkgconfig/openssl.pc"}]}
+        if {$ready} {set ready [check openssl-metadata-libdir {test "$("$prefix/bin/pkg-config" --variable=libdir openssl)" = "$osslp/lib"}]}
+        if {$ready} {set ready [check openssl-static-files {test -f "$osslp/lib/libssl.a" && test -f "$osslp/lib/libcrypto.a" && test -f "$osslp/include/openssl/ssl.h"}]}
+        if {$ready} {set ready [check openssl-sdk-flags {flags=$("$prefix/bin/pkg-config" --cflags --static --libs openssl) && test -n "$flags"}]}
+        if {$ready} {set ready [check openssl-sdk-args {set -- $flags}]}
+        if {$ready} {set ready [check openssl-sdk-build {cd "$qa/consumer" && cc -std=c99 "$osslmedia/openssl-core-smoke.c" "$@" -o openssl-sdk-smoke}]}
+        if {$ready} {set ready [check openssl-sdk-run {./openssl-sdk-smoke "$osslver"}]}
+        if {$ready} {set ready [check openssl-sdk-static {nm openssl-sdk-smoke | grep -E " [Tt] OpenSSL_version$" && nm openssl-sdk-smoke | grep -E " [Tt] SSL_CTX_new$"}]}
+        if {$ready} {native_receipt "MINIX_OPENSSL_CORE_STAGED_PREFIX_OK $openssl_version (not TLS production or installed pkgsrc)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}

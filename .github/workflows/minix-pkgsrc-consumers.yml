@@ -3,6 +3,16 @@ on:
   push:
     branches: ['qa/minix-pkgsrc-proof-*']
   workflow_dispatch:
+    inputs:
+      openssl_version:
+        description: Explicit upstream OpenSSL candidate
+        type: choice
+        options: ['4.1.1', '3.5.10']
+        default: '4.1.1'
+      openssl_fallback_reason:
+        description: Required demonstrated 4.1-specific API/ABI incompatibility for LTS selection
+        type: string
+        required: false
 permissions:
   contents: read
   actions: read
@@ -12,9 +22,11 @@ concurrency:
 jobs:
   native-i386-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
+      OPENSSL_CANDIDATE_VERSION: ${{ inputs.openssl_version || '4.1.1' }}
+      OPENSSL_FALLBACK_REASON: ${{ inputs.openssl_fallback_reason }}
     steps:
       - uses: actions/checkout@v6
       - name: Verify host metadata and inert restore model
@@ -37,6 +49,7 @@ jobs:
           sh qa/pkgsrc/test-probe-pkgconf-readlink.sh
           sh qa/pkgsrc/test-probe-gmake-confstr.sh
           sh qa/pkgsrc/test-verify-perl-prefix.sh
+          sh qa/pkgsrc/test-openssl-native-options.sh
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6
         with:
@@ -67,13 +80,28 @@ jobs:
           sh qa/pkgsrc/prepare-gmake-source.sh .ci-pkgsrc "$RUNNER_TEMP/make-4.4.1.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
           curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/perl-5.44.0.tar.gz" https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz
           sh qa/pkgsrc/prepare-perl-source.sh .ci-pkgsrc "$RUNNER_TEMP/perl-5.44.0.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
+          sh qa/pkgsrc/test-perl-config-header.sh "$RUNNER_TEMP/minix-bmake-source/perl.tar"
+          case "$OPENSSL_CANDIDATE_VERSION" in
+            4.1.1) ;;
+            3.5.10) test -n "$OPENSSL_FALLBACK_REASON" ;;
+            *) exit 2 ;;
+          esac
+          mkdir "$RUNNER_TEMP/openssl-release-files"
+          url=$(jq -er --arg v "$OPENSSL_CANDIDATE_VERSION" '.candidates[$v].release_url' qa/pkgsrc/openssl-candidates.json)
+          archive=$(jq -er --arg v "$OPENSSL_CANDIDATE_VERSION" '.candidates[$v].filename' qa/pkgsrc/openssl-candidates.json)
+          for suffix in '' .asc .sha256; do
+            curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/openssl-release-files/$archive$suffix" "$url$suffix"
+          done
+          curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/openssl-release-files/pubkeys.asc" https://openssl-library.org/source/pubkeys.asc
+          sh qa/pkgsrc/prepare-openssl-candidate.sh "$OPENSSL_CANDIDATE_VERSION" "$RUNNER_TEMP/openssl-release-files" "$RUNNER_TEMP/minix-bmake-source/openssl"
+          printf '%s\n' "$OPENSSL_FALLBACK_REASON" > "$RUNNER_TEMP/openssl-fallback-reason.txt"
           xorriso -as mkisofs -R -J -V BMAKEQA -o "$RUNNER_TEMP/minix-bmake.iso" "$RUNNER_TEMP/minix-bmake-source"
           sha256sum "$RUNNER_TEMP/minix-bmake.iso" > "$RUNNER_TEMP/minix-bmake-iso.sha256"
       - name: Boot installed MINIX offline and probe actual build prerequisites
         shell: bash
         run: |
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd"
-          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" "$RUNNER_TEMP/minix-bmake.iso" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" "$RUNNER_TEMP/minix-bmake.iso" "$OPENSSL_CANDIDATE_VERSION" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_BMAKE_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKGCONF_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
@@ -84,6 +112,7 @@ jobs:
           grep -x 'MINIX_GMAKE_CORE_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PERL_MINIPERL_BOOTSTRAP_OK (not installed Perl)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PERL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or OpenSSL)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -Fx "MINIX_OPENSSL_CORE_STAGED_PREFIX_OK $OPENSSL_CANDIDATE_VERSION (not TLS production or installed pkgsrc)" "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
       - name: Verify the source medium was not modified
         if: always()
@@ -97,6 +126,9 @@ jobs:
           path: |
             ${{ runner.temp }}/minix-baseline.json
             ${{ runner.temp }}/minix-pkgsrc-preflight.log
+            ${{ runner.temp }}/openssl-fallback-reason.txt
+            ${{ runner.temp }}/minix-bmake-source/openssl/OPENSSL-CANDIDATE.txt
+            ${{ runner.temp }}/minix-bmake-source/openssl/OPENSSL-SHA256
             ${{ runner.temp }}/minix-bmake-source/SOURCE.txt
             ${{ runner.temp }}/minix-bmake-source/SHA256SUMS
             ${{ runner.temp }}/minix-bmake-source/PKGCONF.txt

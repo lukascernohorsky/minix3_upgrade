@@ -5,7 +5,7 @@
 set -eu
 [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || exit 2
 qa=$1 prefix=$2 kind=${3:-tcl}
-case "$kind" in tcl|curl|zlib|gmake|perl) :;; *) exit 2;; esac
+case "$kind" in tcl|curl|zlib|gmake|perl|openssl) :;; *) exit 2;; esac
 space() {
     df -Pk "$1" | awk -v min="$2" 'NR==2 && $4 ~ /^[0-9]+$/ && $4>=min {ok=1} END{exit !ok}'
 }
@@ -15,7 +15,8 @@ space() {
 # that scratch, rather than filling the small existing base-root prefix.
 minimum=131072
 if [ "$kind" = perl ]; then minimum=786432; fi
-if [ "$kind" != perl ] && ! space "$prefix" 32768; then
+if [ "$kind" = openssl ]; then minimum=524288; fi
+if [ "$kind" != perl ] && [ "$kind" != openssl ] && ! space "$prefix" 32768; then
     echo "$kind staged prefix needs 32 MiB free" >&2
     exit 1
 fi
