@@ -195,6 +195,8 @@ int map_free_proc(struct vmproc *vmp);
 #if defined(__x86_64__) && defined(__LP64__)
 struct vm_pt64_user_page;
 int map_boot_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+int map_fork_regions_add(struct vmproc *, struct vmproc *,
+    const struct vm_pt64_user_page *, size_t);
 int map_exec_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_exec_regions_reparent(struct vmproc *);
 int map_exec_fork_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t);

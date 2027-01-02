@@ -170,3 +170,94 @@ retirement fixtures are adapted to the independent pin and continue to
 pass. Actual changed VM/kernel units compile as ELF32 (legacy) and ELF64
 (IPC56/120). This does not yet verify native MFS cache recycling in QEMU,
 nor enable shared user mappings, COW or file-backed mmap in sealed roots.
+
+## Installing one private page for a native data fault
+
+The existing private anonymous map operation can service the exact page of
+a delivered, still waiting native absent data fault, without treating the
+fault as an ordinary receive-from-VM request. Only an admitted dynamic
+post-exec ordinary user in its bounded anonymous arena can use this path.
+The kernel retains the existing initial-VM caller, endpoint/root identity,
+physical frame availability, and RW/NX leaf checks. The fault receipt does
+not authorize a protection-fault replacement, a cache alias, an unmap, or
+more than one page. Success still requires the separate existing completion
+check before the process can resume.
+
+The production entry and mapping bodies are exercised in the host model
+with ordinary read/write faults, delivery through the queued IPC path,
+subsequent synchronous unmap, and page-table allocation failure. There are
+64 added lifecycles in each of the normal and UBSan builds. The actual
+native kernel units build and partially link in IPC56 and IPC120.
+This does not yet prove fault-resume on hardware/QEMU.
+
+### Next file-cache lifecycle qualification
+
+Keep the existing eager anonymous mmap and sealed-root file mmap gate
+until the following prerequisites are implemented and qualified together:
+
+* Represent virtual region topology independently of resident leaves.
+  The current native region inventory requires every anonymous page to
+  be resident, while native fork reconstructs child metadata from copied
+  leaves. Preserve lazy holes and region type/flags, split offsets, file
+  descriptor references and limits in a detached child transaction.
+  A hole does not own a physical frame; resident-leaf accounting must
+  still exactly match the kernel snapshot. Keep the parent and its
+  published root unchanged when allocating the child fails.
+* Distinguish MFS's writable cache mapping, the independent cache pin,
+  shared read-only user leaf references, and a private writable COW
+  frame. Retire a leaf reference only after the actual root no longer
+  owns that leaf; a cache-only or still-shared frame remains unavailable
+  to private allocation. The initial shared path must not make any
+  writable or executable user cache alias. Track each root's resident
+  leaves independently; a detached or exiting root cannot authorize a
+  new mapping.
+* Preserve the file region's adopted fdref and file offset through
+  asynchronous FDIO, fork, split and unmap. A failed I/O or disappearing
+  endpoint cannot publish a leaf. Define cache invalidation and EOF
+  handling before admitting partial pages or file shrink; one-use and
+  partial pages must not be exposed as reusable shared cache leaves.
+* Qualify shared RO and private COW as distinct cases. COW must prepare
+  a fresh private page before replacing a resident file leaf, preserve
+  the original on failure, and retire only that mapping's reference.
+  Fork, exec, exit and munmap must handle all three kinds of leaf plus
+  lazy holes; the last owner must release exactly once.
+* Run normal host tests for repeated file map/read/unmap, mapping before
+  and after fork, child/parent exit order, private write isolation,
+  normal allocation or I/O failure and retained data after cache
+  eviction. Then run the unchanged actual file mmap acceptance probe
+  on both IPC configurations before advancing to AHCI/SATA installation.
+
+No file mmap success is claimed until these live-system checks pass.
+
+## Preserving region topology during native fork preparation
+
+An ordinary native fork now copies its source region boundaries rather
+than reconstructing a child by grouping contiguous equally protected
+pages. In particular two adjacent private anonymous allocations remain
+separate regions after fork. The copied anonymous origin is recorded
+explicitly with a native fork provenance flag and survives subsequent
+fork and retirement inventory. Its physical owner is still the detached
+construction tree, so this metadata marker does not make the child
+region mutable, permit a fault on an absent page, or change which
+allocator frees a copied frame. Source regions and frame references are
+validated before constructing any child metadata, and failure discards
+only the new metadata while the existing clone rollback retains
+responsibility for all detached payload frames.
+
+The host regression runs the actual metadata preparation and inventory
+bodies for three regions, including adjacent equal-protection
+anonymous allocations, a repeated fork and retirement inventory.
+All 16 ordinary metadata allocation failure stages roll back to the
+original child accounting and leave the parent unchanged, in both
+normal and UBSan builds. The actual region code builds in ELF32 and
+the region/pagetable units compile and partially link in both native
+IPC profiles. No QEMU run is claimed for this step.
+
+The current clone still requires all source pages to be resident.
+Changing the anonymous provenance into real ordinary ownership
+requires transferring copied anonymous leaves from the private
+construction tree to the normal region allocator in a rollback-safe
+detached transaction, followed by qualifying kernel/VM fork-child
+map and unmap handling. Only then can absent region slots be copied as
+holes and lazily populated. This step does not introduce a lazy
+anonymous mapping or a new file-backed mapping.

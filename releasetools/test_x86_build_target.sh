@@ -1465,6 +1465,7 @@ sh releasetools/test_amd64_mfs_grant_direction.sh
 sh releasetools/test_amd64_native_frame_roles.sh
 sh releasetools/test_amd64_init_anon.sh
 sh releasetools/test_amd64_exec_retirement.sh
+sh releasetools/test_amd64_fork_topology.sh
 sh releasetools/test_amd64_exec_vm_reap.sh
 sh releasetools/test_amd64_login_reexec_probe.sh
 sh releasetools/test_amd64_getty_gate.sh

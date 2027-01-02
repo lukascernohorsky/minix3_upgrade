@@ -1433,9 +1433,16 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
     if (!p || !slot || p!=proc_addr(p->p_nr) || slot!=service_slot(p) ||
         !amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm || !service_matches(p) ||
-        !RTS_ISSET(p,RTS_RECEIVING) || p->p_getfrom_e!=VM_PROC_NR ||
         (remove!=0 && remove!=1) || pages<1 || pages>1024 ||
         (va&(PAGE-1))) return EINVAL;
+    /* The existing synchronous IPC path is unchanged for non-faulting
+     * processes. A blocked hardware fault may install exactly its missing
+     * private page but cannot remove a leaf, map a cache alias or replace
+     * a present mapping. All arena and physical ownership checks follow. */
+    if (!(RTS_ISSET(p,RTS_RECEIVING) && p->p_getfrom_e==VM_PROC_NR &&
+            !RTS_ISSET(p,RTS_PAGEFAULT)) &&
+        !(user && !remove && !cache_remap &&
+            amd64_boot_fault_allows_private_map(p,va,pages))) return EINVAL;
     int heap=!user && va>=slot->service_heap_limit && va<slot->service_heap_end;
     uint64_t limit;
     if (user) {

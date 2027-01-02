@@ -1,0 +1,262 @@
+#!/bin/sh
+# Actual native fork region metadata preparation on inert owned frames.
+# A local bounded fixture replaces the slab, AVL and page-table machinery.
+set -eu
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$work/test.c" <<'C'
+#include <assert.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define OK 0
+#define NONE (-1)
+#define NR_PROCS 8
+#define NR_BOOT_MODULES 2
+#define INIT_PROC_NR 0
+#define RS_PROC_NR 1
+#define PT64_BOOT_BIND_PAGES 16
+#define PT64_VM_INACTIVE 1
+#define PT64_VM_SEALED 2
+#define VMF_INUSE 1
+#define VMF_EXITING 2
+#define VM_PT64_USER 1u
+#define VM_PT64_WRITE 2u
+#define VM_PT64_EXEC 4u
+#define VM_PAGE_SIZE UINT64_C(4096)
+#define MINIX_AMD64_USER_ANON_BASE UINT64_C(0x52000000)
+#define MINIX_AMD64_USER_ANON_END UINT64_C(0x53000000)
+#define MINIX_AMD64_BOOT_ANON_BASE UINT64_C(0x50000000)
+#define MINIX_AMD64_BOOT_ANON_END UINT64_C(0x51000000)
+#define MINIX_AMD64_BOOT_ALLOC_LIMIT UINT64_C(0x80000000)
+#define MAP_NONE UINT64_MAX
+#define VR_ANON 0x100
+#define VR_WRITABLE 0x001
+#define VR_BOOT_PINNED 0x1000
+#define VR_BOOT_EXEC 0x2000
+#define VR_BOOT_FORK_ANON 0x4000
+#define USE(x,code) do { (void)(x); code } while(0)
+#define panic(...) abort()
+typedef uint64_t phys_bytes,vir_bytes;
+typedef uint32_t u32_t;
+struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
+typedef struct mem_type {int dummy;} mem_type_t;
+static mem_type_t boot_pinned_type,mem_type_anon;
+struct phys_block;
+struct phys_region {
+    struct phys_block *ph;
+    struct vir_region *parent;
+    vir_bytes offset;
+    mem_type_t *memtype;
+    struct phys_region *next_ph_list;
+};
+struct phys_block {struct phys_region *firstregion;phys_bytes phys;u32_t refcount;unsigned flags;};
+struct vir_region {
+    struct vmproc *parent;
+    vir_bytes vaddr,length;
+    unsigned flags;
+    mem_type_t *def_memtype;
+    struct phys_region **physblocks;
+};
+typedef struct {struct vir_region *r[8];size_t n;} avl_t;
+typedef struct {avl_t *a;size_t i;} region_iter;
+struct vmproc {
+    int vm_slot,vm_endpoint,vm_flags;
+    void *vm_boot;
+    struct {int state;} vm_pt;
+    vir_bytes vm_total,vm_total_max;
+    avl_t vm_regions_avl;
+};
+static struct vmproc vmproc[NR_PROCS];
+static struct {uint64_t user_end;} kernel_boot_info={UINT64_C(1)<<47};
+static unsigned allocs,live,fail_at;
+static void *allocate(size_t size)
+{
+    if (++allocs==fail_at) return NULL;
+    void *p=calloc(1,size);
+    assert(p);++live;return p;
+}
+static void release(void *p){assert(p&&live);--live;free(p);}
+static struct vir_region *region_search_root(avl_t *a){return a->n ? a->r[0] : NULL;}
+static void region_start_iter_least(avl_t *a,region_iter *it){*it=(region_iter){a,0};}
+static struct vir_region *region_get_iter(region_iter *it)
+{return it->i<it->a->n?it->a->r[it->i]:NULL;}
+static void region_incr_iter(region_iter *it){++it->i;}
+static void region_insert(avl_t *a,struct vir_region *r)
+{
+    assert(a->n<8 && (!a->n||a->r[a->n-1]->vaddr+a->r[a->n-1]->length<=r->vaddr));
+    a->r[a->n++]=r;
+}
+static void region_remove(avl_t *a,vir_bytes va)
+{
+    assert(a->n && a->r[0]->vaddr==va);
+    memmove(a->r,a->r+1,(--a->n)*sizeof(*a->r));
+    a->r[a->n]=NULL;
+}
+static struct vir_region *region_new(struct vmproc *p,vir_bytes va,vir_bytes len,
+    unsigned flags,mem_type_t *mt)
+{
+    struct vir_region *r=allocate(sizeof(*r));
+    if(!r)return NULL;
+    r->physblocks=allocate(len/VM_PAGE_SIZE*sizeof(*r->physblocks));
+    if(!r->physblocks){release(r);return NULL;}
+    r->parent=p;r->vaddr=va;r->length=len;r->flags=flags;r->def_memtype=mt;
+    return r;
+}
+static struct phys_region *physblock_get(struct vir_region *r,vir_bytes off)
+{assert(off<r->length && !(off%VM_PAGE_SIZE));return r->physblocks[off/VM_PAGE_SIZE];}
+static struct phys_block *pb_new(phys_bytes pa)
+{struct phys_block *pb=allocate(sizeof(*pb)); if(pb)pb->phys=pa;return pb;}
+static void pb_free(struct phys_block *pb)
+{assert(!pb->refcount&&pb->phys==MAP_NONE);release(pb);}
+static struct phys_region *pb_reference(struct phys_block *pb,vir_bytes off,
+    struct vir_region *r,mem_type_t *mt)
+{
+    struct phys_region *pr=allocate(sizeof(*pr));if(!pr)return NULL;
+    assert(!pb->refcount&&!r->physblocks[off/VM_PAGE_SIZE]);
+    pr->parent=r;pr->ph=pb;pr->offset=off;pr->memtype=mt;
+    pb->firstregion=pr;pb->refcount=1;r->physblocks[off/VM_PAGE_SIZE]=pr;
+    r->parent->vm_total+=VM_PAGE_SIZE;
+    if(r->parent->vm_total>r->parent->vm_total_max)
+        r->parent->vm_total_max=r->parent->vm_total;
+    return pr;
+}
+static int map_free(struct vir_region *r)
+{
+    /* The fixture never frees a physical payload; pinned metadata and
+     * the original source allocation are separate host objects. */
+    for(vir_bytes off=0;off<r->length;off+=VM_PAGE_SIZE) {
+        struct phys_region *pr=physblock_get(r,off);
+        if(!pr)continue;
+        assert(pr->ph->refcount==1&&pr->ph->firstregion==pr);
+        r->parent->vm_total-=VM_PAGE_SIZE;
+        release(pr->ph);release(pr);
+    }
+    release(r->physblocks);release(r);return OK;
+}
+static int vm_native_rs_image(struct vmproc *p){(void)p;return 0;}
+static int pt_checkrange(void *pt,vir_bytes va,size_t size,int write)
+{
+    assert(size==VM_PAGE_SIZE);
+    for(int s=0;s<NR_PROCS;s++) if(pt==&vmproc[s].vm_pt) {
+        avl_t *a=&vmproc[s].vm_regions_avl;
+        for(size_t i=0;i<a->n;i++) {
+            struct vir_region *r=a->r[i];
+            if(va>=r->vaddr&&va-r->vaddr<r->length)
+                return !write||r->flags&VR_WRITABLE?OK:EACCES;
+        }
+    }
+    return EFAULT;
+}
+C
+# The reference-list checks and fork metadata transaction are the original
+# production implementations, not separate test reimplementations.
+awk '/^#define PBF_INCACHE/{p=1} /^typedef struct vir_region/{p=0} p{print}' \
+    "$root/minix/servers/vm/region.h" >> "$work/test.c"
+awk '/^static unsigned boot_region_flags\(/{p=1}
+    /^static int map_native_regions_add\(/{p=0}
+    p{print}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^int map_fork_regions_add\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^static int map_native_region_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^int map_retired_exec_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^int map_boot_regions_check\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+cat >> "$work/test.c" <<'C'
+static void init(struct vmproc *p,int state)
+{
+    memset(p,0,sizeof(*p));p->vm_slot=(int)(p-vmproc);p->vm_pt.state=state;
+    p->vm_endpoint=state==PT64_VM_SEALED?40+p->vm_slot:NONE;
+    p->vm_flags=VMF_INUSE;
+}
+static void source_region(struct vmproc *p,vir_bytes va,size_t n,mem_type_t *mt,
+    unsigned flags,phys_bytes pa,struct vm_pt64_user_page *children,
+    unsigned prot,phys_bytes child_base)
+{
+    struct vir_region *r=region_new(p,va,n*VM_PAGE_SIZE,flags,mt);
+    assert(r);region_insert(&p->vm_regions_avl,r);
+    for(size_t i=0;i<n;i++) {
+        struct phys_block *pb=pb_new(pa+i*VM_PAGE_SIZE);assert(pb);
+        assert(pb_reference(pb,i*VM_PAGE_SIZE,r,mt));
+        children[i]=(struct vm_pt64_user_page){va+i*VM_PAGE_SIZE,
+            child_base+i*VM_PAGE_SIZE,prot};
+    }
+}
+static void clear_source(struct vmproc *p)
+{
+    while(region_search_root(&p->vm_regions_avl)) {
+        struct vir_region *r=region_search_root(&p->vm_regions_avl);
+        region_remove(&p->vm_regions_avl,r->vaddr);assert(map_free(r)==OK);
+    }
+}
+int main(void)
+{
+    struct vmproc *parent=&vmproc[2],*child=&vmproc[3],*grand=&vmproc[4];
+    struct vm_pt64_user_page child_pages[5],grand_pages[5];
+    const vir_bytes base=MINIX_AMD64_USER_ANON_BASE;
+    init(parent,PT64_VM_SEALED);
+    source_region(parent,base-2*VM_PAGE_SIZE,1,&boot_pinned_type,
+        VR_BOOT_PINNED|VR_BOOT_EXEC,0x10000,child_pages,VM_PT64_USER|VM_PT64_EXEC,0x30000);
+    source_region(parent,base,2,&mem_type_anon,VR_ANON|VR_WRITABLE,
+        0x20000,child_pages+1,VM_PT64_USER|VM_PT64_WRITE,0x40000);
+    source_region(parent,base+2*VM_PAGE_SIZE,2,&mem_type_anon,VR_ANON|VR_WRITABLE,
+        0x22000,child_pages+3,VM_PT64_USER|VM_PT64_WRITE,0x42000);
+    unsigned source_live=live;
+    struct vmproc source=*parent;
+    init(child,PT64_VM_INACTIVE);allocs=0;
+    assert(map_fork_regions_add(parent,child,child_pages,5)==OK);
+    const unsigned prep_allocs=allocs;
+    assert(child->vm_regions_avl.n==3&&child->vm_total==5*VM_PAGE_SIZE);
+    for(size_t i=0;i<3;i++) {
+        struct vir_region *r=child->vm_regions_avl.r[i],*old=parent->vm_regions_avl.r[i];
+        assert(r->vaddr==old->vaddr&&r->length==old->length&&r->def_memtype==&boot_pinned_type);
+        assert(!!(r->flags&VR_BOOT_FORK_ANON)==(i!=0));
+    }
+    child->vm_pt.state=PT64_VM_SEALED;child->vm_endpoint=43;
+    assert(map_boot_regions_check(child,child_pages,5)==OK);
+    for(size_t i=0;i<5;i++){grand_pages[i]=child_pages[i];grand_pages[i].phys+=0x20000;}
+    init(grand,PT64_VM_INACTIVE);
+    assert(map_fork_regions_add(child,grand,grand_pages,5)==OK);
+    assert(grand->vm_regions_avl.n==3);
+    for(size_t i=0;i<3;i++) {
+        struct vir_region *r=grand->vm_regions_avl.r[i],*old=child->vm_regions_avl.r[i];
+        assert(r->flags==old->flags&&r->vaddr==old->vaddr&&r->length==old->length);
+    }
+    grand->vm_pt.state=PT64_VM_SEALED;grand->vm_endpoint=44;
+    assert(map_boot_regions_check(grand,grand_pages,5)==OK);
+    struct vm_pt64_user_page retired[PT64_BOOT_BIND_PAGES];
+    size_t nr=5;
+    memcpy(retired,grand_pages,sizeof(grand_pages));
+    assert(map_retired_exec_inventory(grand,retired,&nr,PT64_BOOT_BIND_PAGES,0)==OK && nr==5);
+    for(size_t i=0;i<nr;i++) {
+        assert(retired[i].va==grand_pages[i].va&&retired[i].phys==grand_pages[i].phys&&
+            retired[i].prot==grand_pages[i].prot);
+    }
+    grand->vm_pt.state=child->vm_pt.state=PT64_VM_INACTIVE;
+    map_boot_regions_clear(grand);map_boot_regions_clear(child);
+    assert(live==source_live&&!memcmp(parent,&source,sizeof(source)));
+
+    /* Ordinary memory-allocation failures at every stage of preparation. */
+    for(unsigned n=1;n<=prep_allocs;n++) {
+        init(child,PT64_VM_INACTIVE);child->vm_total_max=123;
+        allocs=0;fail_at=n;
+        assert(map_fork_regions_add(parent,child,child_pages,5)==ENOMEM);
+        assert(live==source_live&&child->vm_total==0&&child->vm_total_max==123&&
+            !child->vm_regions_avl.n&&!memcmp(parent,&source,sizeof(source)));
+    }
+    fail_at=0;clear_source(parent);assert(!live);
+    printf("PASS: native fork preserves independent region boundaries, anonymous provenance and repeated fork (%u allocation rollback stages)\n",prep_allocs);
+    return 0;
+}
+C
+for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
+    ${CC:-cc} -std=c17 -Wall -Wextra -Werror -O2 $flags "$work/test.c" -o "$work/test"
+    "$work/test"
+done

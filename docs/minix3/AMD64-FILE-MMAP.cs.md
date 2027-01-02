@@ -154,3 +154,94 @@ Změněné skutečné jednotky VM/jádra se přeložily do ELF32 (legacy)
 a ELF64 (IPC56/120). Recyklace cache nativní MFS zatím není ověřená
 v QEMU; sdílené uživatelské mapování, COW ani souborové mmap uzavřených
 kořenů tím ještě nejsou povoleny.
+
+## Mapování jedné soukromé stránky při nativním datovém page faultu
+
+Existující operace soukromého anonymního mapování může obsloužit právě
+stránku skutečně doručeného a stále čekajícího nativního datového page
+faultu nepřítomné stránky, aniž by byl page fault vydáván za běžné čekání
+na odpověď VM. Cesta je omezená na přijatý dynamický běžný uživatelský
+proces po exec v jeho omezeném anonymním prostoru. Zůstává kontrola
+počáteční VM, přesné identity endpointu a kořene, dostupnosti fyzické
+stránky a listu RW/NX. Evidence faultu nepovoluje výměnu již přítomného
+listu při chybě ochrany, alias cache, odmapování ani více stránek.
+Před návratem procesu se stále vyžaduje samostatná kontrola dokončení.
+
+Host model spouští skutečné vstupní a mapovací funkce pro běžný datový
+page fault čtení i zápisu, doručení čekající zprávy, následující běžný
+munmap a selhání alokace tabulky. Přidáno 64 cyklů s UBSan i bez něj.
+Skutečné nativní jednotky jádra se přeložily a částečně slinkovaly
+v IPC56 a IPC120. Návrat po skutečném page faultu zatím na QEMU
+ani fyzickém stroji ověřen není.
+
+### Navazující kvalifikace životního cyklu souborové cache
+
+Dosavadní eager anonymní mmap a uzavření souborového mmap ponechat,
+dokud nebudou společně implementovány a ověřeny tyto předpoklady:
+
+* Evidovat topologii virtuálních regionů nezávisle na přítomných
+  listech. Dosavadní nativní inventář vyžaduje všechny anonymní
+  stránky přítomné a nativní fork z kopírovaných listů vytváří metadata
+  potomka. V oddělené transakci potomka zachovat i nepřítomné stránky,
+  typ, příznaky a limity regionu, offsety při rozdělení a reference
+  souboru. Nepřítomná stránka nevlastní fyzický rámec; inventář
+  přítomných listů se musí shodovat se skutečným kořenem jádra.
+  Selhání alokace potomka nesmí změnit rodiče.
+* Rozlišit zapisovatelné mapování cache MFS, samostatné připnutí
+  cache, reference sdílených uživatelských RO listů a soukromé
+  zapisovatelné rámce COW. Referenci listu uvolnit až po zrušení
+  skutečného listu v kořeni; stránka vlastněná pouze cache nebo
+  sdílená nadále není dostupná soukromé alokaci. Počáteční sdílená
+  cesta nesmí vytvořit zapisovatelný ani spustitelný uživatelský
+  alias cache. Evidovat přítomné listy každého kořene samostatně;
+  odpojený nebo končící proces nezíská nové mapování.
+* Zachovat přijatý fdref i souborový offset přes asynchronní FDIO,
+  fork, rozdělení a unmap. Selhání I/O či zánik endpointu nesmí
+  zveřejnit list. Před povolením neúplných stránek a zkrácení
+  souboru vyřešit invalidaci cache a EOF; jednorázové a neúplné
+  stránky nesmí být zveřejněny jako znovupoužitelné sdílené
+  listy cache.
+* Ověřit sdílené RO a soukromé COW odděleně. COW musí připravit
+  novou soukromou stránku před výměnou souborového listu, zachovat
+  původní při selhání a uvolnit právě jednu referenci. Fork, exec,
+  exit a munmap musí obsloužit všechny tři druhy listů i nepřítomné
+  stránky; poslední vlastník uvolní stránku právě jednou.
+* Běžná host regrese opakovaného map/read/unmap, mapování před
+  a po fork, různá pořadí ukončení rodiče/potomka, izolace
+  soukromého zápisu, selhání alokace/I/O a zachování dat po
+  vyřazení z cache. Poté nezměněný skutečný souborový mmap probe
+  v obou IPC profilech, teprve následně AHCI/SATA instalace.
+
+Dokončení souborového mmap zatím nelze tvrdit.
+
+## Zachování topologie regionů při přípravě nativního fork
+
+Běžný nativní fork nyní kopíruje hranice zdrojových regionů namísto
+rekonstrukce potomka seskupováním sousedních stránek se stejnou
+ochranou. Dvě sousední soukromé anonymní alokace tak po fork zůstávají
+samostatnými regiony. Původ kopírovaného anonymního regionu je
+výslovně evidován příznakem native fork a zůstává zachován i při
+dalším fork a inventáři uvolnění. Fyzickým vlastníkem zůstává
+oddělený konstrukční strom: příznak metadat neumožňuje měnit
+mapování potomka, doplňovat nepřítomné stránky ani měnit,
+který alokátor uvolní kopírovaný rámec. Zdrojové regiony i reference
+stránek se kontrolují před vytvořením metadat potomka. Při selhání
+se zruší pouze nová metadata, fyzické stránky nadále uvolňuje
+dosavadní rollback oddělené kopie.
+
+Host regrese spouští skutečnou přípravu metadat a inventář tří regionů,
+včetně dvou sousedních anonymních alokací se stejnou ochranou,
+opakovaného fork a inventáře uvolnění. Všech 16 běžných míst selhání
+alokace metadat obnoví původní evidenci potomka a nezmění rodiče,
+s UBSan i bez něj. Skutečný region se přeložil do ELF32 a jednotky
+region/pagetable se přeložily a částečně slinkovaly v obou nativních
+IPC profilech. Pro tento krok zatím neproběhlo ověření v QEMU.
+
+Dosavadní klon stále vyžaduje všechny zdrojové stránky přítomné.
+Převod evidence anonymního původu na skutečné běžné vlastnictví
+vyžaduje převedení kopírovaných anonymních listů ze soukromého
+konstrukčního stromu do běžného alokátoru regionů v oddělené
+transakci s bezpečným rollbackem; následně je nutné ověřit mapování
+a odmapování potomka přes VM/jádro. Teprve poté lze kopírovat
+nepřítomná místa regionů a doplňovat je lazily. Tento krok
+nezavádí lazy anonymní ani nové souborové mmap.

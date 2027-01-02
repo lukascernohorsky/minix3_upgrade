@@ -905,7 +905,12 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
     for (size_t i=0;i<count;++i)
         inventory[i]=(struct vm_pt64_user_page){req.pages[i].va,
             req.pages[i].phys,req.pages[i].prot};
-    r=map_boot_regions_add(child,inventory,count);
+    /* RS's detached heap inventory is a separate boot-service path.
+     * Ordinary fork copies retain virtual region boundaries and the
+     * anonymous origin of each copied region without transferring its
+     * construction-tree payload ownership. */
+    r=parent==&vmproc[RS_PROC_NR] ? map_boot_regions_add(child,inventory,count) :
+        map_fork_regions_add(parent,child,inventory,count);
     if (r!=OK) goto discard;
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot) { r=EFAULT; goto regions; }

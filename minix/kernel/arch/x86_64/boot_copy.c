@@ -1344,6 +1344,27 @@ boot_pagefault_user(struct proc *p)
         !(priv(p)->s_flags&SYS_PROC) && priv(p)->s_sig_mgr==PM_PROC_NR;
 }
 
+/* Authorize only the page of a delivered, still waiting ordinary absent
+ * data fault. The caller must additionally validate the VM identity,
+ * live root and free physical frame through the existing map operation.
+ * A protection fault is not permission to replace a shared or RO leaf. */
+int
+amd64_boot_fault_allows_private_map(struct proc *p, uint64_t va, int pages)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        pages!=1 || (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
+        va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END)
+        return 0;
+    const struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    return amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+        AMD64_NATIVE_FAULT_WAIT) && r->address>=va &&
+        r->address-va<AMD64_BOOTSTRAP_PAGE_SIZE && r->address<kinfo.user_end &&
+        (r->error&AMD64_NATIVE_PF_USER) &&
+        !(r->error&AMD64_NATIVE_PF_PRESENT) &&
+        !(r->error&~AMD64_NATIVE_PF_DATA_MASK);
+}
+
 static int
 boot_pagefault_signal_pending(struct proc *p)
 {

@@ -102,7 +102,8 @@ int main(void)
     vir_bytes mem=0,len=0,mem_s=0;
     phys_bytes phys=0,physlen=0;
     int wr=0,flags=0;
-    message pf={0};
+    message pf;
+    memset(&pf,0,sizeof(pf));
     pf.m_type=VM_PAGEFAULT;
     pf.VPF_ADDR=address;
     pf.VPF_FLAGS=7;
