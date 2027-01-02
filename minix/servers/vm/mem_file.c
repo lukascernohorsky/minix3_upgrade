@@ -124,10 +124,11 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 			return EFAULT;
 		}
 
-                if(vfs_request(VMVFSREQ_FDIO, procfd, vmp, referenced_offset,
-			VM_PAGE_SIZE, cb, NULL, state, statelen) != OK) {
+                int r=vfs_request(VMVFSREQ_FDIO, procfd, vmp, referenced_offset,
+			VM_PAGE_SIZE, cb, NULL, state, statelen);
+		if(r != OK) {
 			printf("VM: mappedfile_pagefault: vfs_request failed\n");
-			return ENOMEM;
+			return r==EBUSY?EBUSY:ENOMEM;
 		}
 		*io = 1;
 		return SUSPEND;

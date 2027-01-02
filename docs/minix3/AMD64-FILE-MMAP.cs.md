@@ -825,3 +825,20 @@ Testy skutečných hostitelských zdrojových funkcí ověřují běžné potvrz
 a 32 běžných ukončení s nevyřízeným dokončeným předchůdcem exec, včetně
 VM žurnálu a pořadí uvolnění, běžně i pod UBSan. Nativní QEMU mmap a SATA
 zatím nejsou ověřeny.
+
+Nativní transakce exec nyní používá bariéru VFS callbacků konkrétního
+obrazu. Před přípravou vyžaduje, aby pro přesný endpoint nečekalo
+FDLOOKUP/FDIO; během bariéry nelze zařadit nový takový požadavek daného
+endpointu. Synchronní nativní běžný fork ověřuje stejné zklidnění.
+Chyby přípravy a potvrzený abort bariéru uvolňují po rollbacku; úspěšný
+exec až po publikaci nového obrazu a metadat zachovaného předchůdce.
+Ostatní endpointy a rezervované FDCLOSE zachovávají pořadí FIFO.
+Obsazený cíl dostane běžnou chybu namísto čekání ve VM, když VFS může
+čekat na VM. Exit nadále využívá stávající kontroly přesného endpointu
+a VMF_EXITING a FIFO rezervovaných uzavření; nepřidává se nový
+selhávající VM_WILLEXIT. Test skutečné fronty a fdref prošel 64 běžnými
+cykly přechodu v každém host modelu IPC 64/128 bajtů, normálně i pod
+UBSan, včetně čekajících a aktivních FDIO/FDLOOKUP, dokončení callbacku,
+nezávislého čtení a uzavření. Skutečná koordinace abortu zachovává
+bariéru při čekání na kernel a uvolňuje ji po úklidu přípravy. Veřejná
+brána nativního souborového mmap ani oprávnění fork mapování se nemění.

@@ -62,6 +62,56 @@ _Static_assert(sizeof(((union vfs_request_state *)0)->bytes) >= sizeof(message),
  * reach VFS in FIFO order. Cancellation never touches an active request:
  * its eventual reply owns the descriptor and callback completion. */
 static int dispatching;
+/* A native image replacement preserves its endpoint generation. A delayed
+ * FDLOOKUP or FDIO must not act on the replacement image. The VM main loop
+ * serializes this barrier with the request FIFO and image transactions.
+ * Descriptor-close nodes are independent of an image and remain ordered. */
+static endpoint_t image_transition=NONE;
+static unsigned completing;
+
+static int image_request(const struct vfs_request_node *node,endpoint_t endpoint)
+{
+	return node && node->who==endpoint &&
+	    (node->reqmsg.VFS_VMCALL_REQ==VMVFSREQ_FDIO ||
+	     node->reqmsg.VFS_VMCALL_REQ==VMVFSREQ_FDLOOKUP);
+}
+
+static int image_pending(endpoint_t endpoint)
+{
+	/* No image transition may nest inside a VFS callback or dispatch. */
+	if (dispatching || completing || image_request(active,endpoint)) return 1;
+	for (const struct vfs_request_node *node=first_queued;node;node=node->next)
+		if (image_request(node,endpoint)) return 1;
+	return 0;
+}
+
+int vfs_image_busy(endpoint_t endpoint)
+{
+	return (image_transition!=NONE && image_transition==endpoint) || image_pending(endpoint);
+}
+
+int vfs_image_transition_begin(endpoint_t endpoint)
+{
+	int slot;
+	if (vm_isokendpt(endpoint,&slot)!=OK ||
+	    (vmproc[slot].vm_flags&VMF_EXITING)) return EINVAL;
+	if (image_transition!=NONE || image_pending(endpoint)) return EBUSY;
+	image_transition=endpoint;
+	return OK;
+}
+
+int vfs_image_transition_held(endpoint_t endpoint)
+{
+	return endpoint!=NONE && image_transition==endpoint && !image_pending(endpoint);
+}
+
+int vfs_image_transition_end(endpoint_t endpoint)
+{
+	if (!vfs_image_transition_held(endpoint)) return EBUSY;
+	image_transition=NONE;
+	return OK;
+}
+
 static void activate(void)
 {
 	assert(!active);
@@ -170,6 +220,8 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
 
 	if (statelen < 0 || (size_t)statelen > STATELEN ||
 	    (statelen != 0 && state == NULL)) return EINVAL;
+	if ((reqno==VMVFSREQ_FDLOOKUP || reqno==VMVFSREQ_FDIO) &&
+	    image_transition!=NONE && image_transition==vmp->vm_endpoint) return EBUSY;
 	/* FDLOOKUP callbacks receive an internal adoption flag, not an
 	 * arbitrary opaque argument. Only adoption of the actual descriptor consumes
 	 * the VFS-owned duplicate; deduplication leaves it here to close. */
@@ -245,6 +297,7 @@ int do_vfs_reply(message *m)
 	 * Do not install a mapping or send a reply to that endpoint. A
 	 * successful unused duplicate belongs to VM's VFS descriptor table;
 	 * reuse the original request allocation to close it even under OOM. */
+	++completing;
 	if (lookup) {
 		if (vmp && !(vmp->vm_flags & VMF_EXITING) && req_callback)
 			req_callback(vmp, m, &handled,
@@ -254,6 +307,7 @@ int do_vfs_reply(message *m)
 		    orignode->reqstate ? orignode->reqstate->bytes : NULL);
 	}
 
+	--completing;
 	if (orignode->reqstate) SLABFREE(orignode->reqstate);
 	if (lookup && m->VMV_RESULT == OK && !handled) {
 		vfs_close_reserved(orignode, m->VMV_FD, orignode->who);

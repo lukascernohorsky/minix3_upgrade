@@ -362,10 +362,11 @@ int do_mmap(message *m)
 			return ENXIO;
 		}
 
-		if(vfs_request(VMVFSREQ_FDLOOKUP, m->m_mmap.fd, vmp, 0, 0,
-			mmap_file_cont, NULL, m, sizeof(*m)) != OK) {
+		int fd_result=vfs_request(VMVFSREQ_FDLOOKUP, m->m_mmap.fd, vmp, 0, 0,
+			mmap_file_cont, NULL, m, sizeof(*m));
+		if(fd_result != OK) {
 			printf("VM: vfs_request for mmap failed\n");
-			return ENXIO;
+			return fd_result==EBUSY?EBUSY:ENXIO;
 		}
 
 		/* request queued; don't reply. */

@@ -1167,6 +1167,8 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
         child->vm_endpoint!=NONE || child->vm_boot ||
         retired_execs[child->vm_slot].valid ||
         child->vm_pt.state!=PT64_VM_EMPTY) return EINVAL;
+    if (parent->vm_slot>=NR_BOOT_MODULES && vfs_image_busy(parent->vm_endpoint))
+        return EBUSY;
     size_t count;
     memset(&req,0,sizeof(req));
     int r=pt_clone_boot_root(parent,&child->vm_pt,req.pages,
@@ -1565,6 +1567,8 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     struct exec_info ex;
     int r=native_image_input(VFS_PROC_NR,vmp->vm_endpoint,grant,&request,&reader,&ex);
     if (r!=OK) return r;
+    r=vfs_image_transition_begin(vmp->vm_endpoint);
+    if (r!=OK) return r;
     memset(&exec_pending,0,sizeof(exec_pending));
     exec_pending.target=vmp->vm_endpoint;
     struct vmproc *child=&exec_pending.vmp;
@@ -1577,7 +1581,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     child->vm_minor_page_fault=child->vm_major_page_fault=0;
     region_init(&child->vm_regions_avl);
     r=pt_new(&child->vm_pt);
-    if (r!=OK) return r;
+    if (r!=OK) goto unblock;
     const struct pt64_vm_boot_ops ops={service_alloc,native_exec_detach,service_free,
         native_exec_read};
     struct pt64_vm_boot_service *next=&exec_pending.bind.service;
@@ -1588,7 +1592,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
         pt_free(&child->vm_pt);
         if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)
             panic("VM: native exec stage rollback not confirmed");
-        return r;
+        goto unblock;
     }
     const size_t count=next->image.page_count;
     struct private_pt *slot=private_slot(&child->vm_pt);
@@ -1619,6 +1623,10 @@ discard:
     if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)
         panic("VM: native exec inventory rollback not confirmed");
     pt_discard_boot_clone(&child->vm_pt,native_image_pages,count);
+unblock:
+    if (vfs_image_transition_end(vmp->vm_endpoint)!=OK)
+        panic("VM: native exec stage callback barrier");
+    memset(&exec_pending,0,sizeof(exec_pending));
     return r;
 }
 
@@ -1627,11 +1635,14 @@ pt_abort_native_exec(struct vmproc *vmp)
 {
     if (!vmp || !exec_pending.prepared ||
         exec_pending.target!=vmp->vm_endpoint) return EINVAL;
+    if (!vfs_image_transition_held(vmp->vm_endpoint)) return EFAULT;
     int r=native_exec_abort_receipts(vmp->vm_endpoint);
     if (r!=OK) return r;
     map_boot_regions_clear(&exec_pending.vmp);
     pt_discard_boot_clone(&exec_pending.vmp.vm_pt,exec_pending.bind.pages,
         exec_pending.bind.service.image.page_count);
+    if (vfs_image_transition_end(vmp->vm_endpoint)!=OK)
+        panic("VM: native exec abort callback barrier");
     memset(&exec_pending,0,sizeof(exec_pending));
     return OK;
 }
@@ -1645,6 +1656,7 @@ pt_commit_native_exec(struct vmproc *vmp)
         !exec_pending.prepared || retired_execs[vmp->vm_slot].valid ||
         exec_pending.target!=vmp->vm_endpoint ||
         vmp->vm_pt.state!=PT64_VM_SEALED) return EINVAL;
+    if (!vfs_image_transition_held(vmp->vm_endpoint)) return EBUSY;
     /* Revalidate all old region references before kernel publication. The
      * image remains live on every failure, including anonymous metadata. */
     static struct vm_pt64_user_page old_pages[PT64_BOOT_BIND_PAGES];
@@ -1714,6 +1726,8 @@ pt_commit_native_exec(struct vmproc *vmp)
     /* Count this predecessor only after the active record stops owning
      * its regions. The VM main loop serializes this metadata move. */
     retired->valid=1;
+    if (vfs_image_transition_end(vmp->vm_endpoint)!=OK)
+        panic("VM: native exec commit callback barrier");
     memset(&exec_pending,0,sizeof(exec_pending));
     return OK;
 }

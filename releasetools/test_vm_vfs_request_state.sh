@@ -35,7 +35,7 @@ _Static_assert(sizeof(message)==IPC_BYTES, "fixture IPC envelope");
 struct vmproc { endpoint_t vm_endpoint; int vm_flags; };
 static struct vmproc vmproc[2]={{10,0},{9,0}};
 typedef void (*vfs_callback_t)(struct vmproc *,message *,void *,void *);
-enum { OK=0, SUSPEND=-1, VFS_VMCALL=1, VFS_PROC_NR=2, AMF_NOREPLY=4,
+enum { OK=0, SUSPEND=-1, NONE=-1, VFS_VMCALL=1, VFS_PROC_NR=2, AMF_NOREPLY=4,
     VMF_EXITING=2, VMVFSREQ_FDLOOKUP=11, VMVFSREQ_FDCLOSE=12, VMVFSREQ_FDIO=13 };
 static int allocs, fail_after=-1, sends, endpoint_live=1;
 static message sent;
@@ -93,12 +93,17 @@ struct vir_region {
 };
 #include "fdref.inc"
 static unsigned called;
+static int check_quiescence_callback;
 static message want;
 static void ready(struct vmproc *p,message *reply,void *arg,void *state)
 {
     (void)reply;
     assert(p==&vmproc[1] && arg==&want && state);
     assert(!memcmp(state,&want,sizeof(want)));
+    if(check_quiescence_callback) {
+        assert(vfs_image_busy(p->vm_endpoint));
+        assert(vfs_image_transition_begin(p->vm_endpoint)==EBUSY);
+    }
     ++called;
 }
 static unsigned lookup_called;
@@ -255,6 +260,41 @@ int main(void)
         assert(!allocs && !active && !first_queued && !last_queued);
         endpoint_live=1; vmproc[1].vm_flags=0;
     }
+    for (unsigned i=0;i<64;++i) {
+        assert(!vfs_image_busy(9)&&!vfs_image_busy(10));
+        assert(vfs_request(VMVFSREQ_FDIO,50,&vmproc[0],0,1,NULL,NULL,NULL,0)==OK);
+        assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+            lookup_done,NULL,&want,sizeof(want))==OK);
+        assert(vfs_request(VMVFSREQ_FDIO,51,&vmproc[1],0,1,
+            ready,&want,&want,sizeof(want))==OK);
+        assert(vfs_image_busy(9)&&vfs_image_busy(10));
+        assert(vfs_image_transition_begin(9)==EBUSY); /* queued */
+        reply();
+        assert(vfs_image_transition_begin(9)==EBUSY); /* active lookup */
+        take_lookup=1;reply_with(OK,3);
+        assert(vfs_image_transition_begin(9)==EBUSY); /* active read */
+        check_quiescence_callback=1;reply();check_quiescence_callback=0;
+        assert(vfs_image_transition_begin(9)==OK&&vfs_image_transition_held(9));
+        /* Existing descriptor closes and unrelated live work may proceed
+         * while the ordinary image transition excludes new target I/O. */
+        struct vfs_request_node *close=vfs_close_reserve();assert(close);
+        vfs_close_reserved(close,51,9);
+        int before_allocs=allocs,before_sends=sends;
+        assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+            lookup_done,NULL,&want,sizeof(want))==EBUSY);
+        assert(vfs_request(VMVFSREQ_FDIO,51,&vmproc[1],0,1,
+            ready,&want,&want,sizeof(want))==EBUSY);
+        assert(allocs==before_allocs&&sends==before_sends);
+        assert(vfs_request(VMVFSREQ_FDIO,52,&vmproc[0],0,1,NULL,NULL,NULL,0)==OK);
+        assert(vfs_image_transition_held(9));
+        reply();reply();
+        assert(vfs_image_transition_held(9)&&vfs_image_transition_end(9)==OK);
+        assert(vfs_request(VMVFSREQ_FDIO,53,&vmproc[1],0,1,
+            ready,&want,&want,sizeof(want))==OK);
+        reply();
+        assert(!allocs&&!active&&!first_queued&&!last_queued&&!vfs_image_busy(9));
+    }
+    puts("PASS: ordinary VFS image-transition quiescence, FIFO descriptor close and unrelated requests (64 lifecycles)");
     puts("PASS: real VM VFS FIFO, full callback state, descriptor adoption, reserved final close and cancellation of unsent I/O");
     return 0;
 }

@@ -327,6 +327,10 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset,
 	u32_t len, vfs_callback_t reply_callback, void *cbarg, void *state,
 	int statelen);
 int do_vfs_reply(message *m);
+int vfs_image_busy(endpoint_t);
+int vfs_image_transition_begin(endpoint_t);
+int vfs_image_transition_held(endpoint_t);
+int vfs_image_transition_end(endpoint_t);
 struct vfs_request_node;
 struct vfs_request_node *vfs_close_reserve(void);
 void vfs_close_reserved(struct vfs_request_node *, int fd, endpoint_t who);

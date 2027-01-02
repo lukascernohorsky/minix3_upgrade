@@ -58,7 +58,8 @@ static struct vm_pt64_page boot_region_seen[8];
 static int check_ok=1,bind_ok=1,snapshot_ok=1,inventory_ok=1,dma_owner;
 static int release_pinned,release_anon,release_tree,release_staged;
 static struct private_pt *inventory_fail_slot;
-static unsigned live_preflight,prior_preflight,abort_calls;
+static unsigned live_preflight,prior_preflight,abort_calls,transition_ends;
+static int transition_active;
 static int abort_result,alias_mode,exit_receipt_result;
 static unsigned exit_checks,exit_acks,expected_release_count;
 static unsigned exec_checks,exec_acks;
@@ -109,6 +110,13 @@ static void pt_discard_boot_clone(pt_t *pt,struct pt64_vm_boot_page *pages,size_
 {
     assert(pt->state==PT64_VM_INACTIVE&&pages[0].phys==0x10000+0x1000*(unsigned)pt->pt_tree&&count==1);
     pt->state=0;release_tree++;
+}
+static int vfs_image_transition_held(endpoint_t ep)
+{return ep==42&&transition_active;}
+static int vfs_image_transition_end(endpoint_t ep)
+{
+    assert(ep==42&&transition_active&&release_staged==1&&release_tree==1);
+    transition_active=0;++transition_ends;return OK;
 }
 static int native_exec_abort_receipts(endpoint_t ep)
 {assert(ep==42);abort_calls++;return abort_result;}
@@ -194,6 +202,7 @@ static void reset(int fork)
     release_pinned=release_anon=release_tree=release_staged=0;
     inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=exit_checks=exit_acks=0;
     abort_result=exit_receipt_result=OK;expected_release_count=2;
+    transition_active=0;transition_ends=0;
     exec_checks=exec_acks=0;
 }
 int main(void)
@@ -286,7 +295,7 @@ int main(void)
     oldslot.kernel_endpoint=43;fixture_reserve(3);
     memset(&retired_execs[2],0,sizeof retired_execs[2]);
     stagedslot=(struct private_pt){.arena={8},.kernel_endpoint=NONE};
-    exec_pending.target=42;exec_pending.prepared=1;
+    exec_pending.target=42;exec_pending.prepared=1;transition_active=1;
     exec_pending.vmp=(struct vmproc){.vm_slot=2,.vm_endpoint=NONE,.vm_total=4096,
         .vm_pt={PT64_VM_INACTIVE,&stagedslot,3}};
     exec_pending.bind.pages[0]=(struct pt64_vm_boot_page){0x400000,0x13000,4};
@@ -297,10 +306,12 @@ int main(void)
     assert(pt_abort_native_exec(NULL)==EINVAL&&pt_abort_native_exec(&wrong)==EINVAL&&!abort_calls);
     abort_result=EFAULT;
     assert(pt_abort_native_exec(&vmproc[2])==EFAULT&&abort_calls==1);
+    assert(transition_active&&!transition_ends);
     assert(!release_tree&&!release_staged&&!memcmp(pending,&exec_pending,sizeof pending));
     assert(!memcmp(&live,&vmproc[2],sizeof live)&&!retired_execs[2].valid&&!memcmp(&prior,&retired_execs[3],sizeof prior));
     abort_result=OK;
     assert(pt_abort_native_exec(&vmproc[2])==OK&&abort_calls==2);
+    assert(!transition_active&&transition_ends==1);
     assert(!exec_pending.prepared&&release_staged==1&&release_tree==1&&!release_anon&&!release_pinned);
     assert(!memcmp(&live,&vmproc[2],sizeof live)&&!retired_execs[2].valid&&!memcmp(&prior,&retired_execs[3],sizeof prior));
     assert(pt_abort_native_exec(&vmproc[2])==EINVAL&&abort_calls==2&&release_staged==1&&release_tree==1);

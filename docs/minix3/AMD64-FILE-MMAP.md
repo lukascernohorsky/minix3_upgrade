@@ -845,3 +845,21 @@ and file mmap gate are unchanged. Actual source host fixtures exercise
 normal check/ack and 32 ordinary exits with an outstanding completed
 exec predecessor, including the VM journal and release ordering, in
 normal and UBSan modes. Native QEMU file mmap and SATA remain unqualified.
+
+The native exec transaction now has an image-specific VFS callback barrier.
+Before staging it requires no pending FDLOOKUP/FDIO for the exact endpoint;
+while the barrier is held, no new such request for that endpoint can be
+queued. The synchronous native ordinary fork checks the same quiescence
+condition. All stage failures and confirmed aborts release the barrier
+after rollback; successful exec releases it only after the new image and
+retained predecessor metadata are published. Other endpoints and reserved
+FDCLOSEs retain FIFO order. A busy target gets an ordinary error rather
+than waiting in VM while VFS may be waiting on VM. Exit still relies on
+the existing exact endpoint/VMF_EXITING callback checks and reserved
+descriptor-close FIFO, without a new fallible VM_WILLEXIT operation.
+The actual queue/fdref fixture passes 64 normal transition cycles in
+each 64/128-byte host IPC model, normal and UBSan, including queued and
+active read/lookup work, callback completion, unrelated reads and closes.
+The actual abort coordination fixture preserves the barrier while kernel
+abort completion is pending and releases it after staged cleanup.
+No public native file mmap gate or fork mapping authority is extended.
