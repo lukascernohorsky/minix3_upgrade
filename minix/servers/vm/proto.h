@@ -207,6 +207,10 @@ int map_retired_exec_inventory(struct vmproc *, struct vm_pt64_user_page *, size
 struct vm_native_borrowed_file_ref;
 int map_native_borrowed_file_inventory(const struct vmproc *,
     struct vm_native_borrowed_file_ref *, size_t *, size_t);
+struct vm_native_predecessor_page;
+int map_native_predecessor_inventory(const struct vmproc *,
+    const struct vm_pt64_user_page *, size_t,
+    struct vm_native_predecessor_page *, size_t *, size_t);
 int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);

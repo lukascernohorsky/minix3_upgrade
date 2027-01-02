@@ -772,3 +772,41 @@ zapůjčených referencí s přesným ověřením živého kořene. Změněné n
 ELF64 jednotky jádra a VM se sestavily pro oba profily IPC56/120.
 Jde o lokální testy a sestavení, nikoli o nativní kvalifikaci mmap
 v QEMU nebo instalaci SATA.
+
+### Typovaná inventura předchozího obrazu před nativním exec
+
+Omezená skalární inventura rozlišuje stránky konstrukčního obrazu, běžné
+soukromé anonymní stránky, soukromé souborové stránky po COW, vypůjčené
+rezidentní souborové stránky a souborové díry. Díra zachovává identitu
+souboru a offset, ale nevlastní fyzický rámec. Anonymní díra nadále není
+vlastněnou stránkou. Běžný exec porovnává výhradně vlastněné skalární položky
+se stávajícím nezávisle ověřovaným vstupem kernelové transakce. U souborových
+položek se kontroluje skutečný kořen, identita vypůjčené stránky pouze pro
+čtení, přístup k soukromé COW stránce a nepřítomnost díry; pouhá kontrola
+přístupu neprokazuje fyzickou identitu. Žádná souborová položka se nevynechává
+s cílem povolit starou výhradní transakci. Normální a UBSan testy ověřují 64
+životních cyklů aktivní a odpojené evidence bez uvolňování vlastníků.
+Inventura není potvrzení odpojení kernelem: trvalý nezávislý doklad odpojení,
+fork a exit, povolení nativního mmap a kvalifikace SATA zůstávají otevřené.
+
+Kernel nezávisle klasifikuje výhradní a vypůjčené stránky předchůdce podle
+vlastních rolí fyzických rámců. Omezený jednobajtový záznam role na stránku
+uchovává společně s přesným potvrzením VA/PA/oprávnění během běžného exec.
+Před uvolněním původního kořene se role znovu ověří; SYS_CLEAR používá stejnou
+okamžitou typovanou kontrolu a uvolnění. Starý výhradní exec nadále odmítá
+vypůjčené role před publikací. Souborové identity patří do VM/VFS/MFS,
+nikoli do kernelu. Hostitelský test skutečného zdroje ověřuje 32 smíšených
+běžných cyklů se zachováním samostatného vlastníka cache a dalšího čtenáře.
+Nejde o povolení nového uživatelského mmap ani o kvalifikaci SATA.
+
+Společný omezený VM žurnál rezervuje přesné skalární položky předchozího
+obrazu před stávajícím výhradním exec. Souhrnná kapacita je čtyřnásobkem
+kapacity inventury stránek, nikoli plná inventura pro každý proces. Při
+běžném nedostatku místa zůstane původní obraz beze změny; při selhání commit
+se rezervace uvolní. Normální odklizení i ukončení procesu před uvolněním
+předchůdce porovnají endpoint, starý kořen a všechny skalární položky;
+žurnál se uvolní až po stávajících kontrolách a skutečném uvolnění. Model
+ověřuje 64 cyklů rezervace, rollbacku, opakovaného použití a nezávislé
+souběžné záznamy, včetně běžného vyčerpání kapacity. ELF64 objekt pagetable
+zvětšuje BSS přibližně o 254 KiB. Samostatné potvrzení dokončeného vyřazení
+kernelem a souborové fork/exec/exit zůstávají podmínkou povolení mmap.

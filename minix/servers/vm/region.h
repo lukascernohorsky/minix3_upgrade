@@ -121,6 +121,23 @@ struct vm_native_borrowed_file_ref {
     const struct phys_block *block;
     enum vm_native_borrowed_kind kind;
 };
+/* Scalar inventory for an ordinary predecessor. No metadata pointers survive
+ * the observation; neither an entry nor a matching inventory is a receipt
+ * for kernel retirement. */
+enum vm_native_predecessor_kind {
+    VM_NATIVE_PREDECESSOR_PINNED,
+    VM_NATIVE_PREDECESSOR_ANON,
+    VM_NATIVE_PREDECESSOR_PRIVATE_COW,
+    VM_NATIVE_PREDECESSOR_BORROWED,
+    VM_NATIVE_PREDECESSOR_FILE_HOLE
+};
+struct vm_native_predecessor_page {
+    vir_bytes va;
+    phys_bytes phys;
+    u64_t dev, ino, file_offset;
+    unsigned prot;
+    enum vm_native_predecessor_kind kind;
+};
 #endif
 
 /* map_page_region_flags */

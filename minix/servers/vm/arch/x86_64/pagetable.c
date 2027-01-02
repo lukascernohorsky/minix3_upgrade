@@ -911,6 +911,65 @@ done:
     return r;
 }
 
+/* Verify only the file part here: the existing exclusive inventory and
+ * kernel exec transaction verify the owned predecessor separately. The
+ * private COW range check is an access check, not a physical receipt. */
+static int pt_verify_native_predecessor_files(struct vmproc *vmp,
+    const struct vm_native_predecessor_page *pages,size_t count)
+{
+    size_t i;
+    for (i=0;i<count;++i)
+        if (pages[i].kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+            pages[i].kind!=VM_NATIVE_PREDECESSOR_ANON) break;
+    if (i==count) return OK;
+    endpoint_t endpoint;
+    phys_bytes root;
+    vmctl_pdbr_t admitted_root=0;
+    if (native_pt_target(&vmp->vm_pt,&endpoint,&root)!=OK ||
+        endpoint!=vmp->vm_endpoint ||
+        sys_vmctl_get_pdbr(endpoint,&admitted_root)!=OK ||
+        root!=admitted_root) return EFAULT;
+    for (;i<count;++i) {
+        const struct vm_native_predecessor_page *p=&pages[i];
+        if (p->kind==VM_NATIVE_PREDECESSOR_FILE_HOLE) {
+            if (pt_checkrange(&vmp->vm_pt,p->va,VM_PAGE_SIZE,0)!=EFAULT)
+                return EFAULT;
+        } else if (p->kind==VM_NATIVE_PREDECESSOR_PRIVATE_COW) {
+            if (pt_checkrange(&vmp->vm_pt,p->va,VM_PAGE_SIZE,1)!=OK)
+                return EFAULT;
+        } else if (p->kind==VM_NATIVE_PREDECESSOR_BORROWED) {
+            message verify;
+            memset(&verify,0,sizeof(verify));
+            verify.SVMCTL_WHO=endpoint;
+            verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
+            verify.SVMCTL_PTROOT_V=(void *)p->va;
+            verify.SVMCTL_PTROOT=p->phys;
+            verify.SVMCTL_VALUE=1;
+            int r=_kernel_call(SYS_VMCTL,&verify);
+            if (r!=OK) return r;
+        }
+    }
+    return OK;
+}
+
+/* The existing transaction still consumes only exactly the old exclusive
+ * inventory. Do not silently drop borrowed, COW or hole records from a
+ * typed inventory in order to call the exclusive kernel transaction. */
+static int pt_native_predecessor_matches_exclusive(
+    const struct vm_native_predecessor_page *pages,size_t count,
+    const struct vm_pt64_user_page *owned,size_t owned_count)
+{
+    if (count!=owned_count) return EFAULT;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_native_predecessor_page *p=&pages[i];
+        if ((p->kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+            p->kind!=VM_NATIVE_PREDECESSOR_ANON) ||
+            p->va!=owned[i].va || p->phys!=owned[i].phys ||
+            p->prot!=owned[i].prot) return EFAULT;
+    }
+    return OK;
+}
+
 /* Eager copy of the real quiescent parent into an unpublished, independently
  * owned tree. VM allocates each payload frame, copies the actual live page
  * using the existing request-scoped virtual-copy path and retires its RW/NX
@@ -986,7 +1045,90 @@ failed:
 static struct retired_exec_slot {
     struct vmproc image;
     int valid;
+    size_t journal_count;
+    endpoint_t journal_endpoint;
+    phys_bytes journal_root;
 } retired_execs[NR_PROCS];
+
+/* A bounded, process-shared journal. Independent retired images consume
+ * only their actual record count; no allocation is needed after commit.
+ * Zero owner tags are free; nonzero tags identify an ordinary VM slot.
+ * The VM main loop serializes reservation, comparison and release. */
+#define NATIVE_RETIRED_JOURNAL_PAGES (4u*PT64_BOOT_BIND_PAGES)
+_Static_assert(NR_PROCS<65535u,"retired journal owner capacity");
+static struct vm_native_predecessor_page retired_journal[NATIVE_RETIRED_JOURNAL_PAGES];
+static uint16_t retired_journal_owner[NATIVE_RETIRED_JOURNAL_PAGES];
+
+static int native_retired_journal_reserve(int slot,endpoint_t endpoint,
+    phys_bytes root,const struct vm_native_predecessor_page *pages,size_t count)
+{
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS || !pages || !count ||
+        count>PT64_BOOT_BIND_PAGES || !root || root%VM_PAGE_SIZE ||
+        root>=MINIX_AMD64_BOOT_ALLOC_LIMIT || vmproc[slot].vm_slot!=slot ||
+        vmproc[slot].vm_endpoint!=endpoint) return EINVAL;
+    struct retired_exec_slot *record=&retired_execs[slot];
+    if (record->valid || record->journal_count) return EBUSY;
+    uint16_t owner=slot+1;
+    size_t available=0;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i) {
+        if (retired_journal_owner[i]==owner) return EFAULT;
+        if (!retired_journal_owner[i]) ++available;
+    }
+    if (available<count) return ENOMEM;
+    size_t copied=0;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES && copied<count;++i) {
+        if (retired_journal_owner[i]) continue;
+        retired_journal[i]=pages[copied++];
+        retired_journal_owner[i]=owner;
+    }
+    record->journal_count=count;
+    record->journal_endpoint=endpoint;
+    record->journal_root=root;
+    return OK;
+}
+
+static int native_retired_journal_matches(int slot,endpoint_t endpoint,
+    phys_bytes root,const struct vm_native_predecessor_page *pages,size_t count)
+{
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS || !pages || !count ||
+        count>PT64_BOOT_BIND_PAGES) return EINVAL;
+    const struct retired_exec_slot *record=&retired_execs[slot];
+    if (!record->valid || record->journal_count!=count ||
+        record->journal_endpoint!=endpoint || record->journal_root!=root)
+        return EFAULT;
+    uint16_t owner=slot+1;
+    size_t found=0;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i) {
+        if (retired_journal_owner[i]!=owner) continue;
+        if (found>=count) return EFAULT;
+        const struct vm_native_predecessor_page *a=&retired_journal[i];
+        const struct vm_native_predecessor_page *b=&pages[found++];
+        if (a->va!=b->va || a->phys!=b->phys || a->dev!=b->dev ||
+            a->ino!=b->ino || a->file_offset!=b->file_offset ||
+            a->prot!=b->prot || a->kind!=b->kind) return EFAULT;
+    }
+    return found==count?OK:EFAULT;
+}
+
+static int native_retired_journal_release(int slot)
+{
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS) return EINVAL;
+    struct retired_exec_slot *record=&retired_execs[slot];
+    uint16_t owner=slot+1;
+    size_t found=0;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)
+        if (retired_journal_owner[i]==owner) ++found;
+    if (!found || found!=record->journal_count) return EFAULT;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i) {
+        if (retired_journal_owner[i]!=owner) continue;
+        memset(&retired_journal[i],0,sizeof(retired_journal[i]));
+        retired_journal_owner[i]=0;
+    }
+    record->journal_count=0;
+    record->journal_endpoint=NONE;
+    record->journal_root=0;
+    return OK;
+}
 
 /* A retired image remains a metadata owner while map_free_proc removes
  * its regions. Never use this accessor for live endpoint or root calls. */
@@ -1093,6 +1235,15 @@ pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
         boot_region_seen,__arraycount(boot_region_seen),slot->arena.count,
         snapshot,__arraycount(snapshot),&pinned)!=VM_PT64_OK || !pinned)
         return EFAULT;
+    if (image->vm_slot>=NR_BOOT_MODULES && image->vm_slot<NR_PROCS &&
+        image==&retired_execs[image->vm_slot].image) {
+        static struct vm_native_predecessor_page current[PT64_BOOT_BIND_PAGES];
+        size_t n;
+        if (map_native_predecessor_inventory(image,snapshot,pinned,current,&n,
+                __arraycount(current))!=OK ||
+            native_retired_journal_matches(image->vm_slot,endpoint,slot->kernel_root,
+                current,n)!=OK) return EFAULT;
+    }
     for (size_t i=0;i<pinned;i++)
         pages[i]=(struct pt64_vm_boot_page){snapshot[i].va,snapshot[i].phys,
             snapshot[i].prot};
@@ -1165,6 +1316,8 @@ pt_reap_native_exec(void)
                 frames,&frame_count,1)!=OK)
             continue;
         pt_release_image(old,pages,count);
+        if (native_retired_journal_release(i)!=OK)
+            panic("VM: native predecessor journal release");
         memset(retired,0,sizeof(*retired));
     }
 }
@@ -1216,7 +1369,11 @@ pt_release_user_root(struct vmproc *vmp)
     if (r!=OK) return r;
     for (size_t j=0;j<n;j++)
         pt_release_image(images[j],pages[j],count[j]);
-    if (retired->valid) memset(retired,0,sizeof(*retired));
+    if (retired->valid) {
+        if (native_retired_journal_release(vmp->vm_slot)!=OK)
+            panic("VM: native predecessor journal exit release");
+        memset(retired,0,sizeof(*retired));
+    }
     if (native_exit_receipt(endpoint,root,1)!=OK)
         panic("VM: native exit release acknowledgement failed");
     return OK;
@@ -1462,8 +1619,16 @@ pt_commit_native_exec(struct vmproc *vmp)
     if (!oldslot || vm_dma_has_owner(vmp->vm_endpoint) ||
         pt_boot_region_snapshot(vmp,&old_count)!=OK || !old_count) return EFAULT;
     memcpy(old_pages,boot_region_snapshot,old_count*sizeof(*old_pages));
+    static struct vm_native_predecessor_page predecessor[PT64_BOOT_BIND_PAGES];
+    size_t predecessor_count;
+    if (map_native_predecessor_inventory(vmp,old_pages,old_count,predecessor,
+            &predecessor_count,__arraycount(predecessor))!=OK ||
+        pt_verify_native_predecessor_files(vmp,predecessor,predecessor_count)!=OK)
+        return EFAULT;
     if (map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK)
         return EFAULT;
+    if (pt_native_predecessor_matches_exclusive(predecessor,predecessor_count,
+            old_pages,old_count)!=OK) return EFAULT;
     exec_pending.bind.previous_count=old_count;
     for (size_t i=0;i<old_count;++i)
         exec_pending.bind.previous[i]=(struct pt64_vm_boot_page){old_pages[i].va,
@@ -1478,8 +1643,15 @@ pt_commit_native_exec(struct vmproc *vmp)
     m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_COMMIT;
     m.SVMCTL_PTROOT_V=&exec_pending.bind;
     m.SVMCTL_VALUE=sizeof(exec_pending.bind);
-    int r=_kernel_call(SYS_VMCTL,&m);
+    int r=native_retired_journal_reserve(vmp->vm_slot,vmp->vm_endpoint,
+        oldslot->kernel_root,predecessor,predecessor_count);
     if (r!=OK) return r;
+    r=_kernel_call(SYS_VMCTL,&m);
+    if (r!=OK) {
+        if (native_retired_journal_release(vmp->vm_slot)!=OK)
+            panic("VM: native predecessor journal rollback");
+        return r;
+    }
     vmctl_pdbr_t root=0;
     /* The kernel now owns the new root and keeps the process inhibited.
      * GET_PDBR is allowed while inhibited; normal range checks resume

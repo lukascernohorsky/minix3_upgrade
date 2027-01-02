@@ -790,3 +790,43 @@ passes 64 ordinary borrowed observations with exact live verification.
 Local kernel and VM ELF64 COW units compiled against both installed
 IPC56/120 header profiles. These are local tests and compilation, not
 native QEMU mmap or SATA installation qualification.
+
+### Typed predecessor observation before native exec
+
+The bounded scalar predecessor inventory distinguishes construction-owned
+pages, ordinary private anonymous pages, private file COW pages, borrowed
+resident file pages and file holes. A file hole retains the file identity
+and offset; it owns no frame. Anonymous holes still consume no owned leaf.
+The ordinary exec path compares the exclusive scalar projection with the
+existing independently verified kernel transaction input. With file slots,
+the live verifier checks the admitted root, borrowed read-only leaf identities,
+private COW access and absent holes without treating access checks as a proof
+of physical identity. No borrowed slot is omitted to qualify the old exclusive
+transaction. The normal and UBSan source fixtures compare 64 active and retired
+metadata lifecycles without releasing ownership. The scalar inventory is not a
+kernel retirement receipt; durable independent retirement, actual fork and exit
+lifecycle, and native mmap admission and SATA qualification remain open.
+
+The kernel independently classifies the predecessor's owned and borrowed
+leaves from its own frame roles and keeps the bounded one-byte-per-leaf
+journal alongside its exact VA/PA/protection receipt across ordinary exec.
+Final exec rechecks that journal before retiring the root, and SYS_CLEAR
+uses the same immediate typed preflight and release. The legacy exclusive
+exec request still refuses borrowed roles before publication. Filesystem
+identity (device, inode and offset) belongs to VM/VFS/MFS, not the kernel.
+The host source retirement fixture verifies 32 mixed ordinary lifecycles
+with an independent cache owner and peer reader preserved; no new user
+mapping admission or SATA qualification is implied.
+
+A process-shared bounded VM journal reserves the exact scalar predecessor
+records before the existing exclusive exec commit. It uses four times the
+leaf inventory capacity in aggregate, not a full inventory per process.
+The ordinary allocation-failure path leaves the original image unchanged;
+failed commit releases its reservation. Both normal reap and exit compare
+retained endpoint, old root and every scalar field before freeing the
+predecessor, and release the journal only after the existing retirement
+checks and actual release. The current model tests 64 reserve/rollback/reuse
+lifecycles and independent interleaved records, plus normal capacity
+exhaustion and reuse; the ELF64 pagetable object adds roughly 254 KiB BSS.
+The explicit completed kernel receipt and full file-backed fork/exec/exit
+transaction still require qualification before changing admission.

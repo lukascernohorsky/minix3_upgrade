@@ -90,7 +90,7 @@ struct vmproc {
     avl_t vm_regions_avl;
 };
 static struct vmproc vmproc[NR_PROCS];
-static struct retired_exec_slot {struct vmproc image;int valid;} retired_execs[NR_PROCS];
+static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root;} retired_execs[NR_PROCS];
 static struct {uint64_t user_end;} kernel_boot_info={UINT64_C(1)<<47};
 static unsigned allocs,live,fail_at;
 static unsigned transfers,fail_transfer,track_owners,released_frames[5];
@@ -196,7 +196,7 @@ static int map_free(struct vir_region *r)
 }
 static int vm_native_rs_image(struct vmproc *p){(void)p;return 0;}
 static int vm_native_user_anon_owner(struct vmproc *p){return p==&vmproc[p->vm_slot] && p->vm_pt.state==PT64_VM_SEALED;}
-static unsigned borrowed_verifications;
+static unsigned borrowed_verifications,typed_fixture;
 static int native_pt_target(pt_t *pt,endpoint_t *ep,phys_bytes *root){
     assert(pt==&vmproc[5].vm_pt);*ep=vmproc[5].vm_endpoint;*root=0x9000;return OK;
 }
@@ -206,6 +206,7 @@ static int _kernel_call(int call,message *m){
     assert(call==SYS_VMCTL&&m->SVMCTL_WHO==vmproc[5].vm_endpoint&&
         m->SVMCTL_PARAM==VMCTL_AMD64_VERIFY_USER_CACHE&&m->SVMCTL_VALUE==1);
     vir_bytes va=(vir_bytes)m->SVMCTL_PTROOT_V;
+    if(typed_fixture){assert(va==base+VM_PAGE_SIZE&&m->SVMCTL_PTROOT==0x3000);++borrowed_verifications;return OK;}
     assert(((va==base||va==base+3*VM_PAGE_SIZE)&&m->SVMCTL_PTROOT==0x2000)||
         (va==base+2*VM_PAGE_SIZE&&m->SVMCTL_PTROOT==0x3000));
     ++borrowed_verifications;return OK;
@@ -243,11 +244,16 @@ awk '/^void map_fork_regions_discard\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 sed -n '/^enum vm_native_borrowed_kind {/,/^};/p; /^struct vm_native_borrowed_file_ref {/,/^};/p' \
     "$root/minix/servers/vm/region.h" >> "$work/test.c"
+sed -n '/^enum vm_native_predecessor_kind {/,/^};/p; /^struct vm_native_predecessor_page {/,/^};/p' "$root/minix/servers/vm/region.h" >> "$work/test.c"
 printf 'const struct vmproc *\n' >> "$work/test.c"
 sed -n '/^pt_native_retired_metadata_at(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int native_borrowed_file_slot(/,/^}/p; /^int map_native_borrowed_file_inventory(/,/^}/p' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
+sed -n '/^int map_native_predecessor_inventory(/,/^}/p' "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
+sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
+sed -n '/^static int pt_verify_native_predecessor_files(/,/^}/p; /^static int pt_native_predecessor_matches_exclusive(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^int pt_verify_native_borrowed_inventory(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 awk '/^static int map_native_region_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
@@ -349,6 +355,111 @@ static void check_borrowed_observation(void)
     assert(map_native_borrowed_file_inventory(p,NULL,&count,0)==OK&&count==0);
     borrowed_verifications=0;
     assert(pt_verify_native_borrowed_inventory(p)==OK&&!borrowed_verifications);
+}
+static void check_typed_predecessor(void)
+{
+    struct vmproc *p=&vmproc[5],*old=&retired_execs[5].image;
+    init(p,PT64_VM_SEALED);
+    const vir_bytes base=MINIX_AMD64_USER_ANON_BASE;
+    struct vm_pt64_user_page pinned,unused;
+    source_region(p,base-VM_PAGE_SIZE,1,&boot_pinned_type,
+        VR_BOOT_PINNED,0x1000,&pinned,VM_PT64_USER,0x1000);
+    source_region(p,base,1,&mem_type_anon,VR_ANON|VR_WRITABLE,
+        0x2000,&unused,VM_PT64_USER|VM_PT64_WRITE,0x2000);
+    struct vm_native_predecessor_page exclusive[2];
+    struct vm_pt64_user_page owned[2]={pinned};
+    size_t nr=0,nowned=1;
+    assert(map_native_predecessor_inventory(p,&pinned,1,exclusive,&nr,2)==OK&&nr==2);
+    assert(pt_verify_native_predecessor_files(p,exclusive,nr)==OK);
+    assert(map_exec_fork_inventory(p,owned,&nowned,2)==OK&&nowned==2);
+    assert(pt_native_predecessor_matches_exclusive(exclusive,nr,owned,nowned)==OK);
+    struct fdref fd={.fd=7,.refcount=1,.dev=9,.ino=8,.close_request=&unused};
+    struct phys_block shared={.phys=0x3000,.refcount=2,.flags=PBF_INCACHE|PBF_NATIVE_CACHE};
+    struct phys_block private={.phys=0x4000,.refcount=1};
+    struct phys_region *slots[3]={0};
+    struct vir_region file={.parent=p,.vaddr=base+VM_PAGE_SIZE,.length=3*VM_PAGE_SIZE,
+        .flags=VR_WRITABLE,.def_memtype=&mem_type_mappedfile,.physblocks=slots,
+        .param.file={1,&fd,0,0}};
+    struct phys_region ro={.parent=&file,.ph=&shared,.memtype=&mem_type_mappedfile};
+    struct phys_region rw={.parent=&file,.ph=&private,.memtype=&mem_type_anon,
+        .offset=VM_PAGE_SIZE};
+    shared.firstregion=&ro;private.firstregion=&rw;slots[0]=&ro;slots[1]=&rw;
+    region_insert(&p->vm_regions_avl,&file);p->vm_total+=2*VM_PAGE_SIZE;
+    struct vm_native_predecessor_page before[5],after[5];
+    size_t count=0;
+    assert(map_native_predecessor_inventory(p,&pinned,1,NULL,&count,5)==OK&&count==5);
+    assert(map_native_predecessor_inventory(p,&pinned,1,before,&count,5)==OK&&count==5);
+    assert(before[0].kind==VM_NATIVE_PREDECESSOR_PINNED&&before[0].phys==0x1000);
+    assert(before[1].kind==VM_NATIVE_PREDECESSOR_ANON&&before[1].phys==0x2000);
+    assert(before[2].kind==VM_NATIVE_PREDECESSOR_BORROWED&&before[2].phys==0x3000&&
+        before[2].prot==VM_PT64_USER&&before[2].dev==9&&before[2].ino==8&&before[2].file_offset==0);
+    assert(before[3].kind==VM_NATIVE_PREDECESSOR_PRIVATE_COW&&before[3].phys==0x4000&&
+        before[3].prot==(VM_PT64_USER|VM_PT64_WRITE)&&before[3].file_offset==VM_PAGE_SIZE);
+    assert(before[4].kind==VM_NATIVE_PREDECESSOR_FILE_HOLE&&!before[4].phys&&
+        !before[4].prot&&before[4].file_offset==2*VM_PAGE_SIZE);
+    typed_fixture=1;borrowed_verifications=0;
+    assert(pt_verify_native_predecessor_files(p,before,count)==OK&&borrowed_verifications==1);
+    typed_fixture=0;
+    assert(native_retired_journal_reserve(5,p->vm_endpoint,0x9000,before,count)==OK);
+    assert(native_retired_journal_release(5)==OK); /* unstaged rollback */
+    assert(native_retired_journal_reserve(5,p->vm_endpoint,0x9000,before,count)==OK);
+    struct vmproc *other=&vmproc[6],*other_old=&retired_execs[6].image;
+    init(other,PT64_VM_SEALED);
+    struct vm_pt64_user_page other_pin;
+    source_region(other,base-2*VM_PAGE_SIZE,1,&boot_pinned_type,
+        VR_BOOT_PINNED,0x10000,&other_pin,VM_PT64_USER,0x10000);
+    struct vm_native_predecessor_page other_pages[1];
+    size_t other_count=0;
+    assert(map_native_predecessor_inventory(other,&other_pin,1,other_pages,&other_count,1)==OK&&other_count==1);
+    assert(native_retired_journal_reserve(6,other->vm_endpoint,0xa000,other_pages,other_count)==OK);
+    *other_old=*other;
+    other_old->vm_regions_avl.r[0]->parent=other_old;
+    other->vm_regions_avl.n=0;retired_execs[6].valid=1;
+    *old=*p;
+    for(size_t i=0;i<old->vm_regions_avl.n;i++)old->vm_regions_avl.r[i]->parent=old;
+    p->vm_regions_avl.n=0;retired_execs[5].valid=1;
+    assert(map_native_predecessor_inventory(old,&pinned,1,after,&count,5)==OK&&count==5);
+    assert(native_retired_journal_matches(5,old->vm_endpoint,0x9000,after,count)==OK);
+    for(size_t i=0;i<count;i++) {
+        assert(before[i].kind==after[i].kind&&before[i].va==after[i].va&&
+            before[i].phys==after[i].phys&&before[i].prot==after[i].prot&&
+            before[i].dev==after[i].dev&&before[i].ino==after[i].ino&&
+            before[i].file_offset==after[i].file_offset);
+    }
+    assert(shared.refcount==2&&private.refcount==1&&fd.refcount==1);
+    assert(native_retired_journal_release(5)==OK);
+    assert(map_native_predecessor_inventory(other_old,&other_pin,1,other_pages,&other_count,1)==OK);
+    assert(native_retired_journal_matches(6,other_old->vm_endpoint,0xa000,other_pages,other_count)==OK);
+    assert(native_retired_journal_release(6)==OK);
+    *other=*other_old;retired_execs[6].valid=0;other->vm_regions_avl.r[0]->parent=other;
+    clear_source(other);
+    *p=*old;retired_execs[5].valid=0;
+    for(size_t i=0;i<p->vm_regions_avl.n;i++)p->vm_regions_avl.r[i]->parent=p;
+    p->vm_regions_avl.n=2;p->vm_total-=2*VM_PAGE_SIZE;
+    clear_source(p);assert(!live);
+}
+static void check_journal_capacity(void)
+{
+    const size_t n=PT64_BOOT_BIND_PAGES;
+    struct vm_native_predecessor_page pages[PT64_BOOT_BIND_PAGES];
+    for (int slot=2;slot<=6;++slot) {
+        init(&vmproc[slot],PT64_VM_SEALED);
+        memset(&retired_execs[slot],0,sizeof(retired_execs[slot]));
+        for (size_t i=0;i<n;++i)
+            pages[i]=(struct vm_native_predecessor_page){.va=MINIX_AMD64_USER_ANON_BASE+i*VM_PAGE_SIZE,
+                .phys=(slot*n+i+1)*VM_PAGE_SIZE,.kind=VM_NATIVE_PREDECESSOR_ANON,
+                .prot=VM_PT64_USER|VM_PT64_WRITE};
+        assert(native_retired_journal_reserve(slot,vmproc[slot].vm_endpoint,
+            (slot+1)*VM_PAGE_SIZE,pages,n)==(slot==6?ENOMEM:OK));
+    }
+    assert(!retired_execs[6].journal_count);
+    assert(native_retired_journal_release(3)==OK);
+    assert(native_retired_journal_reserve(6,vmproc[6].vm_endpoint,7*VM_PAGE_SIZE,pages,n)==OK);
+    for (int slot=2;slot<=6;++slot) if(slot!=3)
+        assert(native_retired_journal_release(slot)==OK);
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i)
+        assert(!retired_journal_owner[i]);
+    puts("PASS: bounded ordinary journal capacity, allocation failure and reuse");
 }
 int main(void)
 {
@@ -523,6 +634,9 @@ int main(void)
     }
     clear_source(parent);assert(!live);
     for(unsigned i=0;i<64;i++) check_borrowed_observation();
+    for(unsigned i=0;i<64;i++) check_typed_predecessor();
+    puts("PASS: typed ordinary predecessor metadata and durable reservation/rollback/reuse (64 lifecycles)");
+    check_journal_capacity();
     puts("PASS: 64 ordinary borrowed-file metadata observations, exact live verification and unchanged exclusive admission");
     puts("PASS: sparse anonymous topology, fork/retirement inventory and exact resident owner transfer (32 lifecycles)");
     printf("PASS: native fork preserves independent region boundaries, anonymous provenance and repeated fork (%u allocation rollback stages)\n",prep_allocs);

@@ -959,6 +959,122 @@ int map_native_borrowed_file_inventory(const struct vmproc *vmp,
     return OK;
 }
 
+/* Capture a complete ordinary metadata predecessor before any transfer of
+ * ownership. The old exclusive inventory remains the only admission path.
+ * Pinned entries are matched to the caller's construction inventory; file
+ * holes never own physical memory. This performs no kernel operations. */
+int map_native_predecessor_inventory(const struct vmproc *vmp,
+    const struct vm_pt64_user_page *pinned_pages,size_t pinned_count,
+    struct vm_native_predecessor_page *out,size_t *count,size_t capacity)
+{
+    static struct vm_native_predecessor_page observed[PT64_BOOT_BIND_PAGES];
+    if (!vmp || !pinned_pages || !pinned_count || !count ||
+        pinned_count>PT64_BOOT_BIND_PAGES || capacity>PT64_BOOT_BIND_PAGES ||
+        vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || vmp->vm_pt.state!=PT64_VM_SEALED ||
+        (vmp!=&vmproc[vmp->vm_slot] &&
+         vmp!=pt_native_retired_metadata_at(vmp->vm_slot))) return EINVAL;
+    if (!native_region_pages_valid(pinned_pages,pinned_count)) return EFAULT;
+    region_avl entries=vmp->vm_regions_avl;
+    region_iter it;
+    struct vir_region *vr;
+    size_t used=0,pinned=0,resident=0;
+    vir_bytes previous_end=0;
+    region_start_iter_least(&entries,&it);
+    while ((vr=region_get_iter(&it))) {
+        int file=vr->def_memtype==&mem_type_mappedfile;
+        int anon=vr->def_memtype==&mem_type_anon;
+        if (vr->parent!=vmp || !vr->length || vr->length%VM_PAGE_SIZE ||
+            !vr->vaddr || vr->vaddr%VM_PAGE_SIZE || vr->vaddr<previous_end ||
+            vr->vaddr>=kernel_boot_info.user_end ||
+            vr->length>kernel_boot_info.user_end-vr->vaddr) return EFAULT;
+        previous_end=vr->vaddr+vr->length;
+        if (anon || file) {
+            if (vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
+                vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
+                vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr) return EFAULT;
+        } else if (vr->def_memtype!=&boot_pinned_type) return ENOTSUP;
+        if (anon && vr->flags!=(VR_ANON|VR_WRITABLE)) return ENOTSUP;
+        if (file) {
+            const struct fdref *fd=vr->param.file.fdref;
+            if ((vr->flags!=0 && vr->flags!=VR_WRITABLE) ||
+                !vr->param.file.inited || vr->param.file.clearend ||
+                !fd || fd->fd<0 || fd->refcount<=0 || !fd->close_request ||
+                fd->dev==NO_DEV || fd->ino==VMC_NO_INODE ||
+                vr->param.file.offset%VM_PAGE_SIZE ||
+                vr->param.file.offset>INT64_MAX ||
+                vr->length>(u64_t)INT64_MAX-vr->param.file.offset)
+                return ENOTSUP;
+        }
+        for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
+            const struct phys_region *pr=physblock_get(vr,off);
+            if (!pr && anon) continue;
+            if (used>=capacity) return E2BIG;
+            struct vm_native_predecessor_page page={.va=vr->vaddr+off};
+            if (file) {
+                page.dev=vr->param.file.fdref->dev;
+                page.ino=vr->param.file.fdref->ino;
+                page.file_offset=vr->param.file.offset+off;
+                if (pr && pr->memtype==&mem_type_anon) {
+                    if (vr->flags!=VR_WRITABLE || !pb_exclusive_mapping(pr) ||
+                        pr->ph->flags || pr->parent!=vr || pr->offset!=off)
+                        return EFAULT;
+                    page.kind=VM_NATIVE_PREDECESSOR_PRIVATE_COW;
+                    page.phys=pr->ph->phys;
+                    page.prot=VM_PT64_USER|VM_PT64_WRITE;
+                } else {
+                    struct vm_native_borrowed_file_ref ref;
+                    int r=native_borrowed_file_slot(vr,off,&ref);
+                    if (r!=OK) return r;
+                    if (ref.kind==VM_NATIVE_BORROWED_RESIDENT) {
+                        page.kind=VM_NATIVE_PREDECESSOR_BORROWED;
+                        page.phys=ref.block->phys;
+                        page.prot=VM_PT64_USER;
+                    } else {
+                        page.kind=VM_NATIVE_PREDECESSOR_FILE_HOLE;
+                    }
+                }
+            } else {
+                if (!pb_exclusive_mapping(pr) || pr->ph->flags ||
+                    pr->parent!=vr || pr->offset!=off ||
+                    pr->memtype!=vr->def_memtype) return EFAULT;
+                page.phys=pr->ph->phys;
+                if (anon) {
+                    page.kind=VM_NATIVE_PREDECESSOR_ANON;
+                    page.prot=VM_PT64_USER|VM_PT64_WRITE;
+                } else {
+                    if (pinned>=pinned_count || pinned_pages[pinned].va!=page.va ||
+                        pinned_pages[pinned].phys!=page.phys ||
+                        !boot_pinned_region_flags_match(vmp,vr,pinned_pages[pinned].prot))
+                        return EFAULT;
+                    page.kind=VM_NATIVE_PREDECESSOR_PINNED;
+                    page.prot=pinned_pages[pinned++].prot;
+                }
+            }
+            if (page.kind!=VM_NATIVE_PREDECESSOR_FILE_HOLE) {
+                if (!page.phys || page.phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+                    page.phys%VM_PAGE_SIZE) return EFAULT;
+                ++resident;
+                for (size_t j=0;j<used;++j) {
+                    const struct vm_native_predecessor_page *prior=&observed[j];
+                    if (prior->phys!=page.phys) continue;
+                    if (page.kind!=VM_NATIVE_PREDECESSOR_BORROWED ||
+                        prior->kind!=VM_NATIVE_PREDECESSOR_BORROWED ||
+                        prior->dev!=page.dev || prior->ino!=page.ino ||
+                        prior->file_offset!=page.file_offset) return EFAULT;
+                }
+            }
+            observed[used++]=page;
+        }
+        region_incr_iter(&it);
+    }
+    if (pinned!=pinned_count || resident*VM_PAGE_SIZE!=vmp->vm_total)
+        return EFAULT;
+    if (out) memcpy(out,observed,used*sizeof(*out));
+    *count=used;
+    return OK;
+}
+
 /* The sealed construction tree covers the ELF, heap and stack. Later
  * anonymous mappings exist only in the live kernel root and VM regions.
  * Merge these inventories in VA order. The kernel independently compares

@@ -48,7 +48,7 @@ struct proc {
 struct service_root { struct arena arena; struct proc *owner; int endpoint,retired,exec_image,fork_image; size_t private_offset; };
 static struct service_root services[NR_PROCS],exec_replacements[NR_PROCS];
 static struct proc procs[NR_PROCS],*proc_ptr,*ptproc;
-static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; } exec_start;
+static struct { int endpoint,pending; vir_bytes pc,sp,ps; struct service_root *prior; size_t previous_count; struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES]; unsigned char previous_role[PT64_BOOT_BIND_PAGES]; } exec_start;
 static unsigned char self_frames[LIMIT/PAGE/8],cache_frames[LIMIT/PAGE/8];
 static uint16_t cache_readers[LIMIT/PAGE];
 static struct amd64_native_frame_roles frame_roles={self_frames,cache_frames,LIMIT/PAGE,cache_readers};
@@ -88,6 +88,7 @@ C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 }
+sed -n '/^enum native_retire_role {/,/^};/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 extract private_root_offset_valid 'static int'
 extract service_slot 'static struct service_root *'
 extract private_root_retire_preflight 'static int'
@@ -125,7 +126,12 @@ static struct service_root *setup(int reverse)
     fixture[2]=(struct amd64_kernel_user_leaf){boot.public_page.user_va,boot.public_page.phys,AMD64_ROOT_USER};
     fixture_count=3;exec_start.previous_count=2;
     for(size_t i=0;i<2;++i)exec_start.previous[i]=(struct pt64_vm_boot_page){fixture[i].va,fixture[i].phys,fixture[i].prot};
-    mark(10*PAGE);mark(11*PAGE);mark(12*PAGE);return prior;
+    mark(10*PAGE);mark(11*PAGE);mark(12*PAGE);
+    struct amd64_kernel_user_leaf observed[PT64_BOOT_BIND_PAGES+1];size_t n=0;
+    assert(private_root_retire_preflight(prior,observed,exec_start.previous_role,&n)==OK&&n==2);
+    assert(exec_start.previous_role[0]==NATIVE_RETIRE_OWNED &&
+        exec_start.previous_role[1]==NATIVE_RETIRE_OWNED);
+    return prior;
 }
 int main(void)
 {
@@ -133,8 +139,10 @@ int main(void)
         struct service_root *prior=setup(reverse);struct proc *p=&procs[2];
         struct service_root *live=service_slot(p);
         struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];size_t n=0;
-        assert(private_root_retire_preflight(prior,leaves,&n)==OK&&n==2);
+        unsigned char roles[PT64_BOOT_BIND_PAGES];
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)==OK&&n==2);
         assert(private_root_inventory_matches(leaves,n,exec_start.previous,2));
+        assert(!memcmp(roles,exec_start.previous_role,n));
         assert(!private_root_inventory_matches(leaves,n,exec_start.previous,1));
         exec_start.previous[1].phys++;
         assert(!private_root_inventory_matches(leaves,n,exec_start.previous,2));
@@ -172,7 +180,8 @@ int main(void)
         case 5: offsets[0]=prior->private_offset;released_roots.count=1;break;
         }
         struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];size_t n=0;
-        assert(private_root_retire_preflight(prior,leaves,&n)!=OK);
+        unsigned char roles[PT64_BOOT_BIND_PAGES];
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)!=OK);
         assert(n==0&&marked(10*PAGE)&&marked(11*PAGE)&&marked(12*PAGE)&&prior->retired);
     }
     puts("PASS: malformed retire inventory, duplicate ownership or already returned root does not mutate live state");
@@ -186,20 +195,22 @@ int main(void)
         fixture[0]=(struct amd64_kernel_user_leaf){MINIX_AMD64_USER_ANON_BASE,pa,AMD64_ROOT_USER};
         fixture[1]=(struct amd64_kernel_user_leaf){MINIX_AMD64_USER_ANON_BASE+PAGE,pa,AMD64_ROOT_USER};
         struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];size_t n=0;
+        unsigned char roles[PT64_BOOT_BIND_PAGES];
         unsigned before=amd64_frame_readers(&frame_roles,10);
         fixture[1].prot|=2; /* a writable alias must never pass */
-        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)!=OK && n==0);
         fixture[1].prot=AMD64_ROOT_USER;
         uint64_t saved=fixture[1].va;fixture[1].va=0x401000;
-        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)!=OK && n==0);
         fixture[1].va=saved;
         cache_readers[10]=1;
-        assert(private_root_retire_preflight(prior,leaves,&n)!=OK && n==0);
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)!=OK && n==0);
         cache_readers[10]=before;
-        assert(private_root_retire_preflight(prior,leaves,&n)==OK && n==2);
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)==OK && n==2);
         assert(amd64_frame_readers(&frame_roles,10)==3);
         if(i%2) assert(amd64_frame_unpin(&frame_roles,10));
-        private_root_retire(prior,leaves,n);
+        assert(roles[0]==NATIVE_RETIRE_BORROWED&&roles[1]==NATIVE_RETIRE_BORROWED);
+        private_root_retire(prior,leaves,roles,n);
         assert(amd64_frame_readers(&frame_roles,10)==1);
         assert(marked(pa) && !amd64_frame_available(&frame_roles,10));
         assert(amd64_frame_cached(&frame_roles,10)==!(i%2));
@@ -207,6 +218,23 @@ int main(void)
         assert(marked(pa));
     }
     puts("PASS: actual root retirement preserves independent cache owners and sibling read-only leaves (32 lifecycles)");
+    for (unsigned i=0;i<32;++i) {
+        struct service_root *prior=setup(i%2);
+        assert(amd64_frame_pin(&frame_roles,11));
+        assert(amd64_frame_share(&frame_roles,11));
+        assert(amd64_frame_share(&frame_roles,11)); /* another ordinary reader */
+        fixture[1]=(struct amd64_kernel_user_leaf){MINIX_AMD64_USER_ANON_BASE,11*PAGE,AMD64_ROOT_USER};
+        struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];size_t n=0;
+        unsigned char roles[PT64_BOOT_BIND_PAGES];
+        assert(private_root_retire_preflight(prior,leaves,roles,&n)==OK&&n==2);
+        assert(roles[0]==NATIVE_RETIRE_OWNED&&roles[1]==NATIVE_RETIRE_BORROWED);
+        private_root_retire(prior,leaves,roles,n);
+        assert(!marked(10*PAGE)&&marked(11*PAGE)&&marked(12*PAGE));
+        assert(amd64_frame_cached(&frame_roles,11)&&amd64_frame_readers(&frame_roles,11)==1);
+        assert(amd64_frame_unshare(&frame_roles,11));
+        assert(amd64_frame_unpin(&frame_roles,11));
+    }
+    puts("PASS: typed root retirement preserves independent owned and borrowed lifetimes (32 lifecycles)");
     return 0;
 }
 C

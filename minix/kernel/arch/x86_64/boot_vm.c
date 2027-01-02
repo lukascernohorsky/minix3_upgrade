@@ -801,12 +801,19 @@ private_root_commit(struct amd64_boot_vm *b, struct service_root *slot,size_t of
     }
     slot->private_offset=off;
 }
+/* Independent kernel classification of the previous image. Keep the
+ * role with its checked VA/PA/protection identity across final exec. */
+enum native_retire_role {
+    NATIVE_RETIRE_OWNED,
+    NATIVE_RETIRE_BORROWED
+};
 static struct {
     endpoint_t endpoint;
     vir_bytes pc, sp, ps;
     struct service_root *prior;
     size_t previous_count;
     struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES];
+    unsigned char previous_role[PT64_BOOT_BIND_PAGES];
     int pending;
 } exec_start;
 
@@ -826,7 +833,7 @@ service_slot(struct proc *p)
  * shared public page is never owned by an individual process. */
 static int
 private_root_retire_preflight(struct service_root *slot,
-    struct amd64_kernel_user_leaf *leaves, size_t *count)
+    struct amd64_kernel_user_leaf *leaves, unsigned char *roles, size_t *count)
 {
     struct amd64_boot_vm *b=configured;
     if (!slot || !private_root_offset_valid(b,slot->private_offset) ||
@@ -848,6 +855,7 @@ private_root_retire_preflight(struct service_root *slot,
         if (!pa || pa>=LIMIT || (pa&(PAGE-1)) || pa==pub->phys) return EFAULT;
         unsigned readers=amd64_frame_readers(&frame_roles,bit);
         if (readers) {
+            roles[i]=NATIVE_RETIRE_BORROWED;
             /* Only admitted user cache leaves can share these frames.
              * Count every alias in this root, including duplicate PAs. */
             if ((!slot->exec_image && !slot->fork_image) ||
@@ -858,6 +866,7 @@ private_root_retire_preflight(struct service_root *slot,
             for (size_t j=0;j<i;++j) if (leaves[j].phys==pa) ++refs;
             if (refs>readers) return EFAULT;
         } else {
+            roles[i]=NATIVE_RETIRE_OWNED;
             if (!amd64_frame_mapped(&frame_roles,bit) ||
                 amd64_frame_cached(&frame_roles,bit)) return EFAULT;
             for (size_t j=0;j<i;++j)
@@ -886,16 +895,23 @@ private_root_inventory_matches(const struct amd64_kernel_user_leaf *live,
  * preflight and no CPU or process can use the old root. */
 static void
 private_root_retire(struct service_root *slot,
-    const struct amd64_kernel_user_leaf *leaves,size_t count)
+    const struct amd64_kernel_user_leaf *leaves,const unsigned char *roles,size_t count)
 {
     size_t off=slot->private_offset;
     memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
     for (size_t i=0;i<count;++i) {
         uint64_t bit=leaves[i].phys/PAGE;
-        if (amd64_frame_readers(&frame_roles,bit)) {
+        if (roles[i]==NATIVE_RETIRE_BORROWED) {
             if (!amd64_frame_unshare(&frame_roles,bit))
                 panic("native shared root retirement invariant");
-        } else self_frames[bit/8]&=(unsigned char)~(1u<<(bit%8));
+        } else {
+            if (roles[i]!=NATIVE_RETIRE_OWNED ||
+                amd64_frame_readers(&frame_roles,bit) ||
+                amd64_frame_cached(&frame_roles,bit) ||
+                !amd64_frame_mapped(&frame_roles,bit))
+                panic("native exclusive root retirement invariant");
+            self_frames[bit/8]&=(unsigned char)~(1u<<(bit%8));
+        }
     }
     memset(slot,0,sizeof(*slot));
     if (!amd64_native_root_pool_add(&released_roots,&off,1))
@@ -1256,14 +1272,19 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     struct amd64_boot_vm_workspace *w=b->work;
     const struct amd64_kernel_root old={p->p_seg.p_cr3,p->p_seg.p_cr3_v,
         p->p_seg.p_cr3_pages,p->p_seg.p_cr3_phys_bits};
+    static unsigned char previous_role[PT64_BOOT_BIND_PAGES];
     size_t old_count;
     if (!service_matches(p)) return EFAULT;
-    int r=private_root_retire_preflight(prior,snapshot,&old_count);
+    int r=private_root_retire_preflight(prior,snapshot,previous_role,&old_count);
     if (r!=OK) return r;
     /* Cross-check the VM's accounting with the kernel-owned live root.
      * The old image must remain untouched for any mismatch. */
     if (!private_root_inventory_matches(snapshot,old_count,req->previous,
         req->previous_count)) return EFAULT;
+    /* The existing request is exclusive. A typed borrowed predecessor
+     * request requires an independently designed VM retirement receipt. */
+    for (size_t i=0;i<old_count;++i)
+        if (previous_role[i]!=NATIVE_RETIRE_OWNED) return EFAULT;
     memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
     int pc=0,sp=0,ps=0,ps_end=0;
     for (size_t i=0;i<n;++i) {
@@ -1368,6 +1389,7 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     exec_start.prior=prior;
     exec_start.previous_count=old_count;
     memcpy(exec_start.previous,req->previous,old_count*sizeof(req->previous[0]));
+    memcpy(exec_start.previous_role,previous_role,old_count);
     exec_start.endpoint=p->p_endpoint;
     exec_start.pc=svc->image.pc;
     exec_start.sp=svc->sp;
@@ -1419,16 +1441,18 @@ amd64_boot_exec_finish(struct proc *p)
      * supervisor root, retire exactly the independently recorded predecessor. */
     struct service_root *prior=exec_start.prior;
     static struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];
+    static unsigned char roles[PT64_BOOT_BIND_PAGES];
     size_t count;
     if (!amd64_boot_kernel_active() || !prior ||
         prior!=(slot==&services[p->p_nr] ? &exec_replacements[p->p_nr] : &services[p->p_nr]) ||
         prior->owner || prior->endpoint!=NONE || !prior->retired ||
         prior->arena.base==slot->arena.base || get_cpulocal_var(ptproc)==p ||
-        private_root_retire_preflight(prior,leaves,&count)!=OK)
+        private_root_retire_preflight(prior,leaves,roles,&count)!=OK)
         panic("native exec predecessor release invariant");
     if (!private_root_inventory_matches(leaves,count,exec_start.previous,
-        exec_start.previous_count)) panic("native exec predecessor inventory changed");
-    private_root_retire(prior,leaves,count);
+        exec_start.previous_count) || memcmp(roles,exec_start.previous_role,count))
+        panic("native exec predecessor inventory changed");
+    private_root_retire(prior,leaves,roles,count);
     memset(&exec_start,0,sizeof(exec_start));
     RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
 }
@@ -1874,6 +1898,7 @@ release_address_space(struct proc *p)
      * an exec has already been retired at final SYS_EXEC. */
     if (p->p_nr>=NR_BOOT_MODULES) {
         static struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];
+        static unsigned char roles[PT64_BOOT_BIND_PAGES];
         size_t count;
         struct service_root *other=slot==&services[p->p_nr] ?
             &exec_replacements[p->p_nr] : &services[p->p_nr];
@@ -1883,12 +1908,12 @@ release_address_space(struct proc *p)
             get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
             !RTS_ISSET(p,RTS_PROC_STOP) || priv(p)!=priv_addr(USER_PRIV_ID) ||
             (priv(p)->s_flags&SYS_PROC)) return EPERM;
-        int r=private_root_retire_preflight(slot,leaves,&count);
+        int r=private_root_retire_preflight(slot,leaves,roles,&count);
         if (r!=OK) return r;
         /* Capture identity before private_root_retire clears the root.
          * The receipt is not usable until do_clear marks the slot FREE. */
         const phys_bytes root=slot->arena.base;
-        private_root_retire(slot,leaves,count);
+        private_root_retire(slot,leaves,roles,count);
         *receipt=(struct native_exit_receipt){p->p_endpoint,root,0};
     } else {
         memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
