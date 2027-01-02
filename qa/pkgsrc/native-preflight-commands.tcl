@@ -349,10 +349,10 @@ proc native_checks {media {openssl_version 4.1.1}} {
         }
         if {$ready} {set ready [check openssl-environment {unset PERL5LIB PERLLIB PERL5OPT OPENSSL_CONF OPENSSL_MODULES; export PATH="$perlprefix/bin:$prefix/bin:/bin:/usr/bin:/sbin:/usr/sbin"}]}
         if {$ready} {set ready [check openssl-build-environment {unset DESTDIR MAKEFLAGS MFLAGS INSTALLTOP OPENSSLDIR CC CFLAGS CPPFLAGS LDFLAGS LIBS}]}
-        if {$ready} {set ready [check openssl-posix-build {cc -std=c99 -Werror=implicit-function-declaration "$osslmedia/openssl-native-posix.c" -o posix-smoke}]}
+        if {$ready} {set ready [check openssl-posix-build {cc -std=c99 -D_POSIX_C_SOURCE=200809L -D_NETBSD_SOURCE=1 -Werror=implicit-function-declaration "$osslmedia/openssl-native-posix.c" -o posix-smoke}]}
         if {$ready} {set ready [check openssl-posix-runtime {./posix-smoke}]}
         if {$ready} {set ready [check openssl-api-options {sh "$osslmedia/openssl-native-options.sh" "$osslqa/options"}]}
-        if {$ready} {set ready [check openssl-configure-profile {set -- BSD-x86-elf no-shared no-asm -std=c99 -D_POSIX_C_SOURCE=200809L}]}
+        if {$ready} {set ready [check openssl-configure-profile {set -- BSD-x86-elf no-shared no-asm -std=c99 -D_POSIX_C_SOURCE=200809L -D_NETBSD_SOURCE=1}]}
         if {$ready} {set ready [check openssl-configure-private {set -- "$@" --prefix="$osslp" --libdir=lib --openssldir="$osslp/ssl"}]}
         if {$ready} {set ready [check openssl-configure-optional {opts=$(cat "$osslqa/options") && set -- "$@" $opts}]}
         if {$ready} {
@@ -376,7 +376,7 @@ proc native_checks {media {openssl_version 4.1.1}} {
         if {$ready} {set ready [check openssl-static-files {test -f "$osslp/lib/libssl.a" && test -f "$osslp/lib/libcrypto.a" && test -f "$osslp/include/openssl/ssl.h"}]}
         if {$ready} {set ready [check openssl-sdk-flags {flags=$("$prefix/bin/pkg-config" --cflags --static --libs openssl) && test -n "$flags"}]}
         if {$ready} {set ready [check openssl-sdk-args {set -- $flags}]}
-        if {$ready} {set ready [check openssl-sdk-build {cd "$qa/consumer" && cc -std=c99 "$osslmedia/openssl-core-smoke.c" "$@" -o openssl-sdk-smoke}]}
+        if {$ready} {set ready [check openssl-sdk-build {cd "$qa/consumer" && cc -std=c99 -D_POSIX_C_SOURCE=200809L -D_NETBSD_SOURCE=1 "$osslmedia/openssl-core-smoke.c" "$@" -o openssl-sdk-smoke}]}
         if {$ready} {set ready [check openssl-sdk-run {./openssl-sdk-smoke "$osslver"}]}
         if {$ready} {set ready [check openssl-sdk-static {nm openssl-sdk-smoke | grep -E " [Tt] OpenSSL_version$" && nm openssl-sdk-smoke | grep -E " [Tt] SSL_CTX_new$"}]}
         if {$ready} {native_receipt "MINIX_OPENSSL_CORE_STAGED_PREFIX_OK $openssl_version (not TLS production or installed pkgsrc)"}

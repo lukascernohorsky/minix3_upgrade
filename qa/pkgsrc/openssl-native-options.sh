@@ -12,7 +12,7 @@ options=''
 probe() {
     name=$1; disable=$2; shift 2
     cat > "$work/$name.c"
-    if cc -std=c99 -D_POSIX_C_SOURCE=200809L -Werror=implicit-function-declaration "$work/$name.c" "$@" -o "$work/$name"; then
+    if cc -std=c99 -D_POSIX_C_SOURCE=200809L -D_NETBSD_SOURCE=1 -Werror=implicit-function-declaration "$work/$name.c" "$@" -o "$work/$name"; then
         "$work/$name" || return 1
         printf 'OPENSSL_OPTIONAL_API_AVAILABLE %s\n' "$name" >&2
     else

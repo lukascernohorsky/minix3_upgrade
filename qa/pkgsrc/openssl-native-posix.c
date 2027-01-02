@@ -1,6 +1,5 @@
 /* Native prerequisite: ordinary filesystem, POSIX clocks, local descriptors,
  * and actual OS random device. No network, substitute RNG or seed injection. */
-#define _POSIX_C_SOURCE 200809L
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>

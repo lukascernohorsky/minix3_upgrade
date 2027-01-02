@@ -7,7 +7,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/openssl-option-test.XXXXXX")
 trap 'rm -rf "$work"' 0
 trap 'exit 1' 1 2 15
 cd "$work"
-"$realcc" -std=c99 -Wall -Wextra -Werror "$here/openssl-native-posix.c" -o posix
+"$realcc" -std=c99 -D_POSIX_C_SOURCE=200809L -D_NETBSD_SOURCE=1 -Wall -Wextra -Werror "$here/openssl-native-posix.c" -o posix
 ./posix
 sh "$here/openssl-native-options.sh" actual-options
 mkdir mock
