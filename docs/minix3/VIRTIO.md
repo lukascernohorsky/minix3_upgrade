@@ -1388,3 +1388,12 @@ directions per service start. Capture must match the exact 7680-byte
 silent reference; both output files are cleaned up. Four host tests
 passed; the actual QEMU run remains pending. The silent backend does
 not verify audible physical output or the number of DMA periods.
+
+Sound CI #6 (53225339154, job 164825516943) verified actual login,
+all 19 commands, four partial 1280 × 6 transfers and unchanged source
+image. The next VirtIO-FS qualification checks an exact 4096-byte read
+at offset 3072, a nine-byte EOF tail and exact enumeration of 128 files
+on both mounts. All existing read-only, metadata, unmount, export and
+image checks remain. All six host tests passed, including a real
+seekable anonymous file and independent shell references; the new QEMU
+qualification remains pending.

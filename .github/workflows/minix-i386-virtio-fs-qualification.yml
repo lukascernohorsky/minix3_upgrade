@@ -20,8 +20,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      BASE_RUN: '53087546324'
-      BASE_SHA: 91c434bbdfe27dba73a585a11ddb821b58a861a6
+      BASE_RUN: '53143322791'
+      BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
+      BASE_ARTIFACT_ID: 18405028850
+      BASE_ARTIFACT_DIGEST: sha256:867d40d8b03912f308a96a663d6c3f8e77f0a86768ae576ba23e6125ea51cb9c
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,11 +36,14 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .head_sha)" = "$BASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN/artifacts" --jq '.artifacts[] | select(.name == "minix-images" and .expired == false) | [.id, .workflow_run.head_sha, .digest] | @tsv' > "$RUNNER_TEMP/fs-artifact"
+          test "$(wc -l < "$RUNNER_TEMP/fs-artifact")" -eq 1
+          grep -Fx "$(printf '%s\t%s\t%s' "$BASE_ARTIFACT_ID" "$BASE_SHA" "$BASE_ARTIFACT_DIGEST")" "$RUNNER_TEMP/fs-artifact"
           python3 -B releasetools/test_qa_virtio_fs.py
       - uses: actions/download-artifact@v4
         with:
           name: minix-images
-          run-id: 53087546324
+          run-id: 53143322791
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/minix-fs-image
       - name: Restore and verify unchanged raw boot fixture

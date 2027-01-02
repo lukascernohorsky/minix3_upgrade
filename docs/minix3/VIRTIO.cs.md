@@ -1136,3 +1136,12 @@ Záznam musí mít přesně 7680 bajtů a odpovídat tiché referenci; oba
 výstupy se uklidí. Čtyři hostitelské testy prošly, skutečný QEMU test
 čeká. Tichý backend neprokazuje zvukový výstup na fyzickém zařízení
 ani počet DMA period.
+
+Sound CI #6 (53225339154, job 164825516943) potvrdilo skutečné
+přihlášení, všech 19 příkazů, čtyři dílčí přenosy 1280 × 6 a nezměněný
+zdrojový obraz. Nová VirtIO-FS kvalifikace ověřuje při dvou připojeních
+přesné čtení 4096 bajtů od offsetu 3072, devítibajtový konec souboru
+a přesný výpis 128 souborů. Dosavadní kontroly pouze pro čtení, metadat,
+odpojení, exportu a obrazu zůstávají. Všech šest hostitelských testů
+prošlo, včetně skutečného seekovatelného anonymního souboru a
+referenčního výstupu shellu; nové QEMU ověření zatím čeká.

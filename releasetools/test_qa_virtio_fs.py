@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Model checks for the private FS fixture, not a guest qualification."""
 from pathlib import Path
+import os
+import re
 import stat
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -62,9 +64,9 @@ class VirtioFsFixture(unittest.TestCase):
 
     def test_guest_commands(self):
         plan = guest_plan("uefi12345678")
-        self.assertEqual(len(plan), 25)
+        self.assertEqual(len(plan), 40)
         self.assertEqual(sum("wc -c" in command and "cat " in command for command, _, _ in plan), 2)
-        self.assertEqual(sum("cmp " in command for command, _, _ in plan), 4)
+        self.assertEqual(sum("cmp " in command for command, _, _ in plan), 10)
         self.assertEqual(len({marker for _, marker, _ in plan}), len(plan))
         for command, _, _ in plan:
             self.assertLessEqual(len(command.encode("ascii")), 240)
@@ -73,6 +75,44 @@ class VirtioFsFixture(unittest.TestCase):
         for bad in ("", "evil;echo", "a" * 25, "../"):
             with self.assertRaises(ValueError):
                 guest_plan(bad)
+
+
+    def test_offset_and_directory_references(self):
+        plan = guest_plan("uefi12345678")
+        refs = {}
+        for command, marker, _ in plan:
+            for label in ("seek-reference", "tail-reference", "dir-ref"):
+                if marker.endswith("-" + label):
+                    # Run the actual shell-generated reference body without
+                    # its guest output path. Compare independently generated
+                    # expected host export bytes.
+                    body = command.split("(umask 077; ", 1)[1].split(' >"$f")', 1)[0]
+                    refs[label] = subprocess.run(
+                        ["sh", "-c", body], capture_output=True, check=True).stdout
+        self.assertEqual(refs["seek-reference"], FILES["seek"][3072:7168])
+        self.assertEqual(len(refs["seek-reference"]), 4096)
+        self.assertEqual(refs["tail-reference"], FILES["seek"][8192:])
+        names = sorted(name.split("/", 1)[1] for name in FILES if name.startswith("many/"))
+        self.assertEqual(len(names), 128)
+        self.assertEqual(refs["dir-ref"], ("\n".join(names) + "\n").encode("ascii"))
+        self.assertGreater(len(refs["dir-ref"]), 4096)
+
+        # Real seekable local anonymous file. CI uses Linux memfd; other
+        # hosts may use an ordinary private temporary file instead.
+        fixture = (os.fdopen(os.memfd_create("virtiofs-seek"), "w+b")
+                   if hasattr(os, "memfd_create") else tempfile.TemporaryFile())
+        with fixture as source:
+            source.write(FILES["seek"])
+            source.flush()
+            for command, marker, _ in plan:
+                for label in ("seek", "tail"):
+                    if marker.endswith("-" + label + "-read"):
+                        args = re.search(r"bs=1024 skip=[0-9]+ count=[0-9]+", command).group(0)
+                        source.seek(0)
+                        result = subprocess.run(
+                            ["dd", *args.split()], stdin=source,
+                            capture_output=True, check=True)
+                        self.assertEqual(result.stdout, refs[label + "-reference"])
 
     def test_receipt_requires_complete_ordered_guest_and_driver(self):
         nonce = "uefi12345678"

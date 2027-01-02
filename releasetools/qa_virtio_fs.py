@@ -3,13 +3,19 @@ from pathlib import Path
 import re
 import stat
 
-RECEIPT = "two private VirtIO-FS read-only mount/read/metadata/unmount cycles"
+RECEIPT = "two private VirtIO-FS read-only mount/offset/EOF/directory/unmount cycles"
 LINE = "minix-virtio-fs-ordinary-block-0123456789"
 REPEATS = 300
 FILES = {"test-file": b"minix-virtio-fs-readonly\n",
          "blocks": ((LINE + "\n") * REPEATS).encode("ascii"),
          "nested/item": b"nested-ordinary\n"}
-DIRS = {"nested"}
+SEEK_TAIL = "seek-tail"
+FILES["seek"] = b"".join(f"{i:01024d}".encode("ascii") for i in range(8)) + SEEK_TAIL.encode("ascii")
+DIR_COUNT = 128
+DIR_NAME = "item-%03d-ordinary-directory-entry"
+FILES.update({("many/" + DIR_NAME % i): f"ordinary item {i}\n".encode("ascii")
+              for i in range(DIR_COUNT)})
+DIRS = {"nested", "many"}
 
 
 def create_export(root):
@@ -70,6 +76,12 @@ def guest_plan(nonce):
     step("prepare", f"mkdir {mount} && test ! -e {reference} && test ! -e {reference}.copy")
     step("reference", f"i=0; while [ \"$i\" -lt {REPEATS} ]; do "
          f"printf '%s\\n' {LINE} || exit 1; i=$((i+1)); done >{reference}")
+    step("seek-reference", f'f={reference}.seek; test ! -e "$f" && test ! -L "$f" && '
+         '(umask 077; i=3; while [ "$i" -lt 7 ]; do printf "%01024d" "$i" || exit 1; i=$((i+1)); done >"$f")')
+    step("tail-reference", f'f={reference}.tail; test ! -e "$f" && test ! -L "$f" && '
+         f"(umask 077; printf '%s' {SEEK_TAIL} >\"$f\")")
+    step("dir-ref", f'f={reference}.dir; test ! -e "$f" && test ! -L "$f" && '
+         f'(umask 077; i=0; while [ "$i" -lt {DIR_COUNT} ]; do printf "{DIR_NAME}\\n" "$i" || exit 1; i=$((i+1)); done >"$f")')
     for attempt in (1, 2):
         prefix = str(attempt) + "-"
         step(prefix + "mount", f"mount -r -t virtio_fs none {mount}")
@@ -81,13 +93,19 @@ def guest_plan(nonce):
         step(prefix + "blocks-size", f'c={reference}.copy; cat {mount}/blocks >"$c" && '
              f'test "$(wc -c <"$c")" -eq {len(FILES["blocks"])} && rm "$c"')
         step(prefix + "blocks", f"cmp {reference} {mount}/blocks")
+        step(prefix + "seek-read", f'c={reference}.copy; test ! -e "$c" && test ! -L "$c" && dd if={mount}/seek bs=1024 skip=3 count=4 of="$c"')
+        step(prefix + "seek-compare", f'c={reference}.copy; test $(wc -c <"$c") -eq 4096 && cmp {reference}.seek "$c" && rm "$c"')
+        step(prefix + "tail-read", f'c={reference}.copy; test ! -e "$c" && test ! -L "$c" && dd if={mount}/seek bs=1024 skip=8 count=2 of="$c"')
+        step(prefix + "tail-compare", f'c={reference}.copy; test $(wc -c <"$c") -eq {len(SEEK_TAIL)} && cmp {reference}.tail "$c" && rm "$c"')
+        step(prefix + "many-list", f'c={reference}.copy; test ! -e "$c" && test ! -L "$c" && LC_ALL=C ls -1 {mount}/many >"$c"')
+        step(prefix + "many-compare", f'c={reference}.copy; cmp {reference}.dir "$c" && rm "$c"')
         step(prefix + "deny-write", f"! (printf forbidden >{mount}/new-file)")
         step(prefix + "deny-mkdir", f"! mkdir {mount}/new-dir")
         step(prefix + "unchanged", f"test ! -e {mount}/new-file && test ! -e {mount}/new-dir && "
              f"cmp {reference} {mount}/blocks")
         step(prefix + "unmount", f"umount {mount}")
         step(prefix + "detached", f"test ! -e {mount}/test-file")
-    step("cleanup", f"rm {reference} && rmdir {mount}")
+    step("cleanup", f"rm {reference} {reference}.seek {reference}.tail {reference}.dir && rmdir {mount}")
     if any(len(command.encode("ascii")) > 240 for command, _, _ in checks):
         raise ValueError("VirtIO-FS serial command too long")
     return checks
