@@ -51,6 +51,8 @@ jobs:
           sh qa/pkgsrc/test-verify-perl-prefix.sh
           cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types qa/pkgsrc/perl-native-libc-probe.c -o "$RUNNER_TEMP/perl-libc-probe-host"
           "$RUNNER_TEMP/perl-libc-probe-host"
+          cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types qa/pkgsrc/perl-native-dir-probe.c -o "$RUNNER_TEMP/perl-dir-probe-host"
+          (cd "$RUNNER_TEMP" && ./perl-dir-probe-host)
           sh qa/pkgsrc/test-openssl-native-options.sh
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6

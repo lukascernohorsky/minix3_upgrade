@@ -12,7 +12,7 @@ tree=$(jq -er .tree "$here/pkgsrc-lock.json")
 [ "$(git -C "$source" rev-parse HEAD:lang/perl5)" = 6400dd17b0a0e818eb3e0e6c11792b7dac19ef3d ]
 [ -f "$distfile" ] && [ ! -L "$distfile" ] || exit 1
 [ -d "$out" ] && [ ! -L "$out" ] && [ -f "$out/SOURCE.txt" ] || exit 1
-for name in perl.tar PERL.txt PERL-SHA256 verify-perl-prefix.sh perl-miniperl-smoke.pl perl-core-smoke.pl patch-perl-config-header.sh perl-config-header-smoke.c perl-native-libc-probe.c patch-perl-negation.sh perl-negation-smoke.c; do
+for name in perl.tar PERL.txt PERL-SHA256 verify-perl-prefix.sh perl-miniperl-smoke.pl perl-core-smoke.pl patch-perl-config-header.sh perl-config-header-smoke.c perl-native-libc-probe.c patch-perl-negation.sh perl-negation-smoke.c perl-native-dir-probe.c; do
     [ ! -e "$out/$name" ] && [ ! -L "$out/$name" ] || exit 1
 done
 # All three values are from the locked lang/perl5/distinfo.
@@ -21,7 +21,7 @@ done
 [ "$(openssl dgst -blake2s256 "$distfile" | awk '{print $NF}')" = 86f9f491bed4ca44cfbb562dc74aeac9cae42568c7c47f3d67e7fd827b13d16b ]
 gzip -dc "$distfile" > "$out/perl.tar"
 printf '%s\n' '7da0fe0c2e9d1baa8740956d2feb28c6b81eb8b0e92c5434a533049af1db465b  perl.tar' > "$out/PERL-SHA256"
-for name in verify-perl-prefix.sh perl-miniperl-smoke.pl perl-core-smoke.pl patch-perl-config-header.sh perl-config-header-smoke.c perl-native-libc-probe.c patch-perl-negation.sh perl-negation-smoke.c; do
+for name in verify-perl-prefix.sh perl-miniperl-smoke.pl perl-core-smoke.pl patch-perl-config-header.sh perl-config-header-smoke.c perl-native-libc-probe.c patch-perl-negation.sh perl-negation-smoke.c perl-native-dir-probe.c; do
     cp "$here/$name" "$out/$name"
     (cd "$out" && sha256sum "$name" >> PERL-SHA256)
 done

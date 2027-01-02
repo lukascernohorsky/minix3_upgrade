@@ -273,6 +273,8 @@ proc native_checks {media {openssl_version 4.1.1}} {
         if {$ready} {set ready [check perl-negation-portability {sh "$qa/media/patch-perl-negation.sh" ./handy.h}]}
         if {$ready} {set ready [check perl-libc-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-libc-probe.c" -o libc-probe}]}
         if {$ready} {set ready [check perl-libc-probe-run {./libc-probe}]}
+        if {$ready} {set ready [check perl-dir-probe-build {cc -std=c99 -Werror=implicit-function-declaration -Werror=incompatible-pointer-types "$qa/media/perl-native-dir-probe.c" -o dir-probe}]}
+        if {$ready} {set ready [check perl-dir-probe-run {./dir-probe}]}
         if {$ready} {set ready [check perl-configure-prefix {set -- -des -Dprefix="$perlprefix" -Dsiteprefix="$perlprefix" -Dvendorprefix="$perlprefix"}]}
         if {$ready} {set ready [check perl-configure-scripts {set -- "$@" -Dscriptdir="$perlprefix/bin" -Dsitescript="$perlprefix/bin" -Dvendorscript="$perlprefix/bin"}]}
         if {$ready} {set ready [check perl-configure-profile {set -- "$@" -Dcc=cc -Dmake="$prefix/bin/gmake" -Uuseithreads -Uuseshrplib -Uusemymalloc}]}
@@ -282,6 +284,8 @@ proc native_checks {media {openssl_version 4.1.1}} {
         if {$ready} {set ready [check perl-configure-libraries {set -- "$@" '-Dlibswanted=m crypt c' -Dglibpth=/usr/lib}]}
         # Only the preceding real header-resolved compile/link/runtime probe enables these measured upstream cache values.
         if {$ready} {set ready [check perl-configure-libc {set -- "$@" -Dd_setenv=define -Dd_unsetenv=define -Dd_time=define -Dtimetype=time_t}]}
+        if {$ready} {set ready [check perl-configure-dir {set -- "$@" -Di_dirent=define -Dd_readdir=define -Dd_seekdir=define -Dd_telldir=define -Dd_rewinddir=define}]}
+        if {$ready} {set ready [check perl-configure-dirfd {set -- "$@" -Dd_closedir=define -Dd_dirfd=define -Dd_fdopendir=define}]}
         if {$ready} {
             set timeout 1200
             set ready [check perl-configure {PATH="$prefix/bin:$PATH" sh ./Configure "$@"}]
