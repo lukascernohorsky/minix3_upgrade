@@ -11,6 +11,7 @@
 #include "glo.h"
 #include "pt64_vm_range.h"
 #include "pt64_vm_arena.h"
+#include "cache.h"
 
 static int native_pt_target(pt_t *, endpoint_t *, phys_bytes *);
 
@@ -429,6 +430,84 @@ pt_assert(pt_t *pt)
     panic("VM: unexpected page-table owner");
 }
 
+/* A native file leaf must still describe the authenticated ordinary file
+ * region. This is a VM-side consistency check, not a kernel map receipt. */
+static int native_file_leaf_metadata(const struct vmproc *vmp,
+    const struct vir_region *vr, vir_bytes va)
+{
+    if (!vr || vr->parent!=vmp || vr->def_memtype!=&mem_type_mappedfile ||
+        !vr->param.file.inited) return EFAULT;
+    const struct fdref *file=vr->param.file.fdref;
+    if (!file || file->fd<0 || file->refcount<=0 ||
+        !file->close_request || file->dev==NO_DEV || file->ino==VMC_NO_INODE ||
+        vr->param.file.clearend || (vr->flags!=0 && vr->flags!=VR_WRITABLE) ||
+        (vr->param.file.shared && (vr->flags&VR_WRITABLE)) ||
+        va<vr->vaddr || va-vr->vaddr>=vr->length ||
+        (va-vr->vaddr)%VM_PAGE_SIZE || vr->param.file.offset%VM_PAGE_SIZE ||
+        vr->param.file.offset>INT64_MAX ||
+        va-vr->vaddr>(u64_t)INT64_MAX-vr->param.file.offset)
+        return EFAULT;
+    return OK;
+}
+
+/* A new alias must originate from the exact current file-cache entry.
+ * Existing aliases may outlive that entry, so this check is used only
+ * after the kernel has reported that the leaf is absent. */
+static int native_file_cache_source(const struct vir_region *vr,
+    const struct phys_region *pr)
+{
+    const struct fdref *file=vr->param.file.fdref;
+    const struct phys_block *pb=pr->ph;
+    if ((pb->flags&(PBF_INCACHE|PBF_NATIVE_CACHE))!=
+        (PBF_INCACHE|PBF_NATIVE_CACHE)) return ENOTSUP;
+    const struct cached_page *cp=find_cached_page_byino(file->dev,
+        file->ino,vr->param.file.offset+pr->offset,0);
+    if (!cp || cp->page!=pb || (cp->flags&VMSF_ONCE)) return ENOTSUP;
+    return OK;
+}
+
+/* Before detaching ordinary file leaves, prove every resident borrowed
+ * leaf against the existing kernel verifier. Holes own no live page.
+ * The kernel performs the atomic page-table retirement afterwards; VM
+ * does not release a cache or region reference while any preflight fails. */
+static int native_file_unmap_preflight(struct vmproc *vmp,
+    endpoint_t endpoint, vir_bytes va, size_t bytes)
+{
+    for (size_t off=0;off<bytes;off+=VM_PAGE_SIZE) {
+        vir_bytes addr=va+off;
+        struct phys_region *pr=NULL;
+        struct vir_region *vr=map_lookup(vmp,addr,&pr);
+        if (!vr || vr->def_memtype!=&mem_type_mappedfile) continue;
+        int r=native_file_leaf_metadata(vmp,vr,addr);
+        if (r!=OK) return r;
+        if (pr && (!pr->ph || pr->parent!=vr || pr->offset!=addr-vr->vaddr))
+            return EFAULT;
+        if (!pr || pr->ph->phys==MAP_NONE) {
+            if (pt_checkrange(&vmp->vm_pt,addr,VM_PAGE_SIZE,0)!=EFAULT)
+                return EFAULT;
+            continue;
+        }
+        if (pr->memtype==&mem_type_anon) {
+            /* Private COW is not a cache release. Preserve the existing
+             * exclusive-owner and kernel private-page retirement path. */
+            if (vr->param.file.shared || !(vr->flags&VR_WRITABLE) ||
+                pr->ph->flags || !pb_exclusive_mapping(pr)) return EFAULT;
+            continue;
+        }
+        if (pr->memtype!=&mem_type_mappedfile) return EFAULT;
+        message verify;
+        memset(&verify,0,sizeof(verify));
+        verify.SVMCTL_WHO=endpoint;
+        verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
+        verify.SVMCTL_PTROOT_V=(void *)addr;
+        verify.SVMCTL_PTROOT=pr->ph->phys;
+        verify.SVMCTL_VALUE=1;
+        r=_kernel_call(SYS_VMCTL,&verify);
+        if (r!=OK) return r;
+    }
+    return OK;
+}
+
 int
 pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
     size_t bytes, u32_t flags, u32_t wmf)
@@ -461,6 +540,10 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
         m.SVMCTL_PTROOT_V=(void *)va;
         m.SVMCTL_VALUE=bytes/VM_PAGE_SIZE;
         if (pa==MAP_NONE && !flags) {
+            if (user && vmp->vm_slot>=NR_BOOT_MODULES) {
+                int r=native_file_unmap_preflight(vmp,ep,va,bytes);
+                if (r!=OK) return r;
+            }
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_UNMAP_USER_ANON : VMCTL_AMD64_UNMAP_BOOT_ANON;
         } else if (pa!=MAP_NONE && flags==(PTF_PRESENT|PTF_USER|PTF_WRITE)) {
             m.SVMCTL_PARAM=user ? VMCTL_AMD64_MAP_USER_ANON : VMCTL_AMD64_MAP_BOOT_ANON;
@@ -471,7 +554,7 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
                 /* mem_cow stages its private candidate without changing
                  * the original mapped-file reference. A present leaf
                  * requires the separate exact write-fault transaction;
-                 * a genuinely absent leaf uses normal private admission. */
+                 * an absent leaf must not publish the COW candidate. */
                 if (vr && pr && vr->parent==vmp && pr->parent==vr &&
                     pr->offset==va-vr->vaddr &&
                     vr->flags==VR_WRITABLE &&
@@ -479,6 +562,8 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
                     vr->param.file.inited && vr->param.file.fdref &&
                     pr->memtype==&mem_type_mappedfile && pr->ph &&
                     pr->ph->phys!=MAP_NONE && pr->ph->phys!=pa) {
+                    int metadata=native_file_leaf_metadata(vmp,vr,va);
+                    if (metadata!=OK || vr->param.file.shared) return EFAULT;
                     phys_bytes predecessor=pr->ph->phys;
                     if (!predecessor || predecessor>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
                         predecessor%VM_PAGE_SIZE) return EFAULT;
@@ -489,7 +574,7 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
                     if (r==OK) {
                         m.SVMCTL_PARAM=VMCTL_AMD64_COW_USER_CACHE;
                         m.SVMCTL_VALUE=predecessor/VM_PAGE_SIZE;
-                    } else if (r!=ENOENT) return r;
+                    } else return r;
                 }
             }
             /* Cache recycling has a distinct kernel operation. Only an
@@ -523,6 +608,8 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
                 pr->memtype!=&mem_type_mappedfile ||
                 !vr->param.file.inited || !vr->param.file.fdref ||
                 vr->param.file.clearend || pr->ph->phys!=pa) return ENOTSUP;
+            int metadata=native_file_leaf_metadata(vmp,vr,va);
+            if (metadata!=OK) return metadata;
             /* Reading an already-published leaf must not establish a
              * second reference or require another fault receipt. Prove
              * its physical identity and exact RO/NX protection in the
@@ -532,7 +619,8 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
             verify.SVMCTL_PARAM=VMCTL_AMD64_VERIFY_USER_CACHE;
             int r=_kernel_call(SYS_VMCTL,&verify);
             if (r!=ENOENT) return r;
-            if (!(pr->ph->flags&PBF_NATIVE_CACHE)) return ENOTSUP;
+            r=native_file_cache_source(vr,pr);
+            if (r!=OK) return r;
             m.SVMCTL_PARAM=VMCTL_AMD64_MAP_USER_CACHE;
         } else return ENOTSUP;
         return _kernel_call(SYS_VMCTL,&m);
@@ -970,6 +1058,70 @@ static int pt_native_predecessor_matches_exclusive(
     return OK;
 }
 
+/* Project the already validated VM predecessor into the existing kernel
+ * exec manifest. Only resident leaves appear in that manifest, with the
+ * exact role that the kernel independently derives from the live root.
+ * Lazy file regions remain in the VM retirement journal. */
+static int native_predecessor_exec_projection(
+    const struct vm_native_predecessor_page *pages,size_t count,
+    struct pt64_vm_boot_page *resident,unsigned char *roles,size_t capacity,
+    size_t *written)
+{
+    if (!pages || !count || !resident || !roles || !written ||
+        count>PT64_BOOT_BIND_PAGES || capacity>PT64_BOOT_BIND_PAGES)
+        return EINVAL;
+    size_t n=0;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_native_predecessor_page *p=&pages[i];
+        unsigned char role;
+        switch (p->kind) {
+        case VM_NATIVE_PREDECESSOR_FILE_HOLE:
+            continue;
+        case VM_NATIVE_PREDECESSOR_BORROWED:
+            role=PT64_EXEC_PREVIOUS_BORROWED;
+            break;
+        case VM_NATIVE_PREDECESSOR_PINNED:
+        case VM_NATIVE_PREDECESSOR_ANON:
+        case VM_NATIVE_PREDECESSOR_PRIVATE_COW:
+            role=PT64_EXEC_PREVIOUS_OWNED;
+            break;
+        default:
+            return EFAULT;
+        }
+        if (n>=capacity) return E2BIG;
+        resident[n]=(struct pt64_vm_boot_page){p->va,p->phys,p->prot};
+        roles[n++]=role;
+    }
+    if (!n) return EFAULT;
+    *written=n;
+    return OK;
+}
+
+/* A fork duplicates owned resident data, while clean file pages keep their
+ * backing descriptor and start as absent child leaves. The kernel checks
+ * the complete parent root and independently identifies the same omissions. */
+static int native_predecessor_fork_projection(
+    const struct vm_native_predecessor_page *pages,size_t count,
+    struct vm_pt64_user_page *owned,size_t capacity,size_t *written)
+{
+    size_t n=0;
+    if (!pages || !count || !owned || !written || count>PT64_BOOT_BIND_PAGES ||
+        capacity>PT64_BOOT_BIND_PAGES) return EINVAL;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_native_predecessor_page *p=&pages[i];
+        if (p->kind==VM_NATIVE_PREDECESSOR_BORROWED ||
+            p->kind==VM_NATIVE_PREDECESSOR_FILE_HOLE) continue;
+        if (p->kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+            p->kind!=VM_NATIVE_PREDECESSOR_ANON &&
+            p->kind!=VM_NATIVE_PREDECESSOR_PRIVATE_COW) return EFAULT;
+        if (n>=capacity) return E2BIG;
+        owned[n++]=(struct vm_pt64_user_page){p->va,p->phys,p->prot};
+    }
+    if (!n) return EFAULT;
+    *written=n;
+    return OK;
+}
+
 /* Eager copy of the real quiescent parent into an unpublished, independently
  * owned tree. VM allocates each payload frame, copies the actual live page
  * using the existing request-scoped virtual-copy path and retires its RW/NX
@@ -986,9 +1138,27 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
     int r=pt_boot_region_snapshot(parent,&nr);
     if (r!=OK) return r;
     if (!nr || nr>capacity || nr>PT64_BOOT_BIND_PAGES) return E2BIG;
-    /* INIT, post-exec and fork-child roots all retain a separate
-     * pinned construction inventory and ordinary anonymous regions. */
-    r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
+    /* INIT and RS retain their established exclusive path. For an ordinary
+     * dynamic user, validate all file references before selecting only
+     * the leaves that the child actually has to copy. */
+    static struct vm_native_predecessor_page source_records[PT64_BOOT_BIND_PAGES];
+    size_t source_count=0;
+    int files=0;
+    if (parent->vm_slot>=NR_BOOT_MODULES && !parent->vm_boot) {
+        r=map_native_predecessor_inventory(parent,boot_region_snapshot,nr,
+            source_records,&source_count,__arraycount(source_records));
+        if (r!=OK) return r;
+        r=pt_verify_native_predecessor_files(parent,source_records,source_count);
+        if (r!=OK) return r;
+        for (size_t i=0;i<source_count;++i)
+            if (source_records[i].kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+                source_records[i].kind!=VM_NATIVE_PREDECESSOR_ANON) files=1;
+    }
+    if (files)
+        r=native_predecessor_fork_projection(source_records,source_count,
+            boot_region_snapshot,capacity,&nr);
+    else
+        r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
     if (r!=OK) return r;
     if (parent==&vmproc[RS_PROC_NR]) {
         r=rs_heap_inventory(parent,boot_region_snapshot,&nr,capacity);
@@ -1007,6 +1177,10 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
         for (size_t j=0;j<nr;++j)
             if (pa==boot_region_snapshot[j].phys)
                 panic("VM: clone received parent frame");
+        if (files) for (size_t j=0;j<source_count;++j)
+            if (source_records[j].kind==VM_NATIVE_PREDECESSOR_BORROWED &&
+                pa==source_records[j].phys)
+                panic("VM: clone received file cache frame");
         for (size_t j=0;j<done;++j)
             if (pa==pages[j].phys)
                 panic("VM: clone received duplicate child frame");
@@ -1224,47 +1398,82 @@ discard:
     return r;
 }
 
-/* Inventory the pinned construction image and validate every owned VM
- * region, including anonymous pages which are absent from this tree.
- * No object is mutated before complete validation. */
+/* Two images may refer to a common file page without sharing ownership of
+ * any private frame. Compare validated records, not just physical numbers.
+ * Holes do not refer to a physical frame. */
+static int native_retirement_inventories_compatible(
+    const struct vm_native_predecessor_page *first,size_t first_count,
+    const struct vm_native_predecessor_page *second,size_t second_count)
+{
+    for (size_t i=0;i<first_count;++i) {
+        const struct vm_native_predecessor_page *a=&first[i];
+        if (a->kind==VM_NATIVE_PREDECESSOR_FILE_HOLE) continue;
+        for (size_t j=0;j<second_count;++j) {
+            const struct vm_native_predecessor_page *b=&second[j];
+            if (b->kind==VM_NATIVE_PREDECESSOR_FILE_HOLE || a->phys!=b->phys)
+                continue;
+            if (a->kind!=VM_NATIVE_PREDECESSOR_BORROWED ||
+                b->kind!=VM_NATIVE_PREDECESSOR_BORROWED ||
+                a->dev!=b->dev || a->ino!=b->ino || a->file_offset!=b->file_offset)
+                return EFAULT;
+        }
+    }
+    return OK;
+}
+
+/* Inventory the pinned construction image and every ordinary region.
+ * No object is mutated before complete validation. Independently checked
+ * kernel receipts still gate the later release of either address space. */
 static int
 pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
     struct pt64_vm_boot_page *pages,size_t *count,
-    phys_bytes *frames,size_t *frame_count,int compare)
+    struct vm_native_predecessor_page *frames,size_t *frame_count,int compare)
 {
     static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
+    static struct vm_native_predecessor_page current[PT64_BOOT_BIND_PAGES];
     struct private_pt *slot=private_slot(&image->vm_pt);
-    size_t pinned;
+    size_t pinned,total;
     if (!slot || image->vm_pt.state!=PT64_VM_SEALED ||
         image->vm_endpoint!=endpoint || slot->kernel_endpoint!=endpoint ||
         !slot->kernel_root || vm_pt64_snapshot_user(&image->vm_pt.pt_tree,
         boot_region_seen,__arraycount(boot_region_seen),slot->arena.count,
         snapshot,__arraycount(snapshot),&pinned)!=VM_PT64_OK || !pinned)
         return EFAULT;
-    if (image->vm_slot>=NR_BOOT_MODULES && image->vm_slot<NR_PROCS &&
-        image==&retired_execs[image->vm_slot].image) {
-        static struct vm_native_predecessor_page current[PT64_BOOT_BIND_PAGES];
-        size_t n;
-        if (map_native_predecessor_inventory(image,snapshot,pinned,current,&n,
-                __arraycount(current))!=OK ||
-            native_retired_journal_matches(image->vm_slot,endpoint,slot->kernel_root,
-                current,n)!=OK) return EFAULT;
-    }
+    if (map_native_predecessor_inventory(image,snapshot,pinned,current,&total,
+            __arraycount(current))!=OK || !total || total>__arraycount(current))
+        return EFAULT;
+    const int retired=image->vm_slot>=NR_BOOT_MODULES && image->vm_slot<NR_PROCS &&
+        image==&retired_execs[image->vm_slot].image;
+    if (retired && native_retired_journal_matches(image->vm_slot,endpoint,
+            slot->kernel_root,current,total)!=OK) return EFAULT;
     for (size_t i=0;i<pinned;i++)
         pages[i]=(struct pt64_vm_boot_page){snapshot[i].va,snapshot[i].phys,
             snapshot[i].prot};
-    size_t total=pinned;
-    if (map_retired_exec_inventory(image,snapshot,&total,
-        __arraycount(snapshot),1)!=OK) return EFAULT;
-    /* The merged inventory also contains eager anonymous pages. A
-     * distinct root alone does not establish disjoint frame ownership. */
-    if (!total || total>__arraycount(snapshot)) return EFAULT;
+    int files=0;
+    for (size_t i=0;i<total;++i)
+        if (current[i].kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+            current[i].kind!=VM_NATIVE_PREDECESSOR_ANON) files=1;
+    if (!files) {
+        /* Retain the proven exclusive cross-check for ordinary images. */
+        size_t exclusive=pinned;
+        if (map_retired_exec_inventory(image,snapshot,&exclusive,
+                __arraycount(snapshot),1)!=OK || exclusive!=total) return EFAULT;
+        for (size_t i=0;i<total;++i)
+            if (current[i].va!=snapshot[i].va || current[i].phys!=snapshot[i].phys ||
+                current[i].prot!=snapshot[i].prot) return EFAULT;
+    } else if (!retired && !(image->vm_flags&VMF_EXITING)) {
+        /* A live successor is only being compared, not released. Its
+         * borrowed leaves must match the live kernel root. An exiting
+         * image has already lost its root and will instead be compared
+         * against the exact kernel-owned exit journal before release. */
+        if (pt_verify_native_predecessor_files(image,current,total)!=OK)
+            return EFAULT;
+    }
     if (compare) {
-        for (size_t i=0;i<total;i++)
-            for (size_t j=0;j<*frame_count;j++)
-                if (snapshot[i].phys==frames[j]) return EFAULT;
+        if (native_retirement_inventories_compatible(frames,*frame_count,
+                current,total)!=OK) return EFAULT;
     } else {
-        for (size_t i=0;i<total;i++) frames[i]=snapshot[i].phys;
+        memcpy(frames,current,total*sizeof(*frames));
         *frame_count=total;
     }
     *count=pinned;
@@ -1291,6 +1500,44 @@ pt_release_image(struct vmproc *image,struct pt64_vm_boot_page *pages,
 
 /* Natively completed predecessor receipt, separate from the exit receipt.
  * It contains only the scalar identities already bound by the journal. */
+/* Derive the scalar retirement receipt from the journal's actual typed
+ * records. File holes own no resident frame; each borrowed leaf counts
+ * as a reference but not an owned frame. The kernel still independently
+ * checks every count against its completed transaction. */
+static int native_retired_journal_counts(const struct retired_exec_slot *record,
+    uint32_t *resident, uint32_t *owned, uint32_t *borrowed)
+{
+    const int slot=record->image.vm_slot;
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS || record!=&retired_execs[slot] ||
+        !record->valid || !record->journal_count ||
+        record->journal_count>PT64_BOOT_BIND_PAGES) return EFAULT;
+    uint32_t o=0,b=0;
+    size_t seen=0;
+    for (size_t i=0;i<NATIVE_RETIRED_JOURNAL_PAGES;++i) {
+        if (retired_journal_owner[i]!=(uint16_t)(slot+1)) continue;
+        if (++seen>record->journal_count) return EFAULT;
+        switch (retired_journal[i].kind) {
+        case VM_NATIVE_PREDECESSOR_PINNED:
+        case VM_NATIVE_PREDECESSOR_ANON:
+        case VM_NATIVE_PREDECESSOR_PRIVATE_COW:
+            ++o;
+            break;
+        case VM_NATIVE_PREDECESSOR_BORROWED:
+            ++b;
+            break;
+        case VM_NATIVE_PREDECESSOR_FILE_HOLE:
+            break;
+        default:
+            return EFAULT;
+        }
+    }
+    if (seen!=record->journal_count || !o) return EFAULT;
+    *resident=o+b;
+    *owned=o;
+    *borrowed=b;
+    return OK;
+}
+
 static int native_exec_receipt(const struct retired_exec_slot *record,
     phys_bytes current_root,int ack)
 {
@@ -1301,9 +1548,10 @@ static int native_exec_receipt(const struct retired_exec_slot *record,
     struct pt64_exec_retirement_receipt_request request={
         .transaction=record->journal_transaction,
         .old_root=record->journal_root,.new_root=record->journal_new_root,
-        .resident_count=record->journal_count,
-        .owned_count=record->journal_count,.ack=ack
+        .ack=ack
     };
+    if (native_retired_journal_counts(record,&request.resident_count,
+            &request.owned_count,&request.borrowed_count)!=OK) return EFAULT;
     message m;
     memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=record->journal_endpoint;
@@ -1336,7 +1584,7 @@ pt_reap_native_exec(void)
             pt_bind(&vmp->vm_pt,vmp)!=OK || !vmp->vm_boot_heap_floor ||
             pt_checkrange(&vmp->vm_pt,vmp->vm_boot_heap_floor,1,0)!=OK)
             continue;
-        static phys_bytes frames[PT64_BOOT_BIND_PAGES];
+        static struct vm_native_predecessor_page frames[PT64_BOOT_BIND_PAGES];
         size_t count, frame_count;
         if (pt_release_image_preflight(vmp,vmp->vm_endpoint,pages,&count,
                 frames,&frame_count,0)!=OK ||
@@ -1355,15 +1603,45 @@ pt_reap_native_exec(void)
 }
 
 static int
-native_exit_receipt(endpoint_t endpoint, phys_bytes root, int ack)
+native_exit_receipt(endpoint_t endpoint, phys_bytes root,int ack,
+    const struct vm_native_predecessor_page *frames,size_t count)
 {
+    static struct pt64_exit_retirement_request req;
     message m;
+    if (!frames || !count || count>PT64_BOOT_BIND_PAGES || !root ||
+        (ack!=0 && ack!=1)) return EINVAL;
+    memset(&req,0,sizeof(req));
+    req.root=root;
+    req.ack=ack;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_native_predecessor_page *p=&frames[i];
+        unsigned char role;
+        switch (p->kind) {
+        case VM_NATIVE_PREDECESSOR_FILE_HOLE:
+            continue;
+        case VM_NATIVE_PREDECESSOR_BORROWED:
+            role=PT64_EXEC_PREVIOUS_BORROWED;
+            break;
+        case VM_NATIVE_PREDECESSOR_PINNED:
+        case VM_NATIVE_PREDECESSOR_ANON:
+        case VM_NATIVE_PREDECESSOR_PRIVATE_COW:
+            role=PT64_EXEC_PREVIOUS_OWNED;
+            break;
+        default:
+            return EFAULT;
+        }
+        req.pages[req.count]=(struct pt64_vm_boot_page){p->va,p->phys,p->prot};
+        req.role[req.count++]=role;
+    }
+    if (!req.count) return EFAULT;
     memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=endpoint;
     m.SVMCTL_PARAM=VMCTL_AMD64_EXIT_RECEIPT;
-    m.SVMCTL_PTROOT=root;
-    m.SVMCTL_VALUE=ack;
-    return _kernel_call(SYS_VMCTL,&m);
+    m.SVMCTL_PTROOT_V=&req;
+    m.SVMCTL_VALUE=sizeof(req);
+    int r=_kernel_call(SYS_VMCTL,&m);
+    memset(&req,0,sizeof(req));
+    return r;
 }
 
 /* PM sends VM_EXIT after SYS_CLEAR. Do not treat delivery alone as proof
@@ -1375,7 +1653,7 @@ int
 pt_release_user_root(struct vmproc *vmp)
 {
     static struct pt64_vm_boot_page pages[2][PT64_BOOT_BIND_PAGES];
-    static phys_bytes frames[PT64_BOOT_BIND_PAGES];
+    static struct vm_native_predecessor_page frames[PT64_BOOT_BIND_PAGES];
     size_t count[2], frame_count;
     if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
         vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
@@ -1397,7 +1675,7 @@ pt_release_user_root(struct vmproc *vmp)
             pages[j],&count[j],frames,&frame_count,j!=0)!=OK) return EFAULT;
     const phys_bytes root=live->kernel_root;
     const endpoint_t endpoint=vmp->vm_endpoint;
-    int r=native_exit_receipt(endpoint,root,0);
+    int r=native_exit_receipt(endpoint,root,0,frames,frame_count);
     if (r!=OK) return r;
     if (retired->valid && (r=native_exec_receipt(retired,root,0))!=OK)
         return r;
@@ -1410,7 +1688,7 @@ pt_release_user_root(struct vmproc *vmp)
             panic("VM: native predecessor journal exit release");
         memset(retired,0,sizeof(*retired));
     }
-    if (native_exit_receipt(endpoint,root,1)!=OK)
+    if (native_exit_receipt(endpoint,root,1,frames,frame_count)!=OK)
         panic("VM: native exit release acknowledgement failed");
     return OK;
 }
@@ -1671,17 +1949,22 @@ pt_commit_native_exec(struct vmproc *vmp)
             &predecessor_count,__arraycount(predecessor))!=OK ||
         pt_verify_native_predecessor_files(vmp,predecessor,predecessor_count)!=OK)
         return EFAULT;
-    if (map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK)
-        return EFAULT;
-    if (pt_native_predecessor_matches_exclusive(predecessor,predecessor_count,
-            old_pages,old_count)!=OK) return EFAULT;
-    exec_pending.bind.previous_count=old_count;
-    exec_pending.bind.previous_root=oldslot->kernel_root;
-    for (size_t i=0;i<old_count;++i) {
-        exec_pending.bind.previous[i]=(struct pt64_vm_boot_page){old_pages[i].va,
-            old_pages[i].phys,old_pages[i].prot};
-        exec_pending.bind.previous_role[i]=PT64_EXEC_PREVIOUS_OWNED;
+    int files=0;
+    for (size_t i=0;i<predecessor_count;++i)
+        if (predecessor[i].kind!=VM_NATIVE_PREDECESSOR_PINNED &&
+            predecessor[i].kind!=VM_NATIVE_PREDECESSOR_ANON) files=1;
+    if (!files) {
+        /* Preserve the independent exclusive check for ordinary images. */
+        if (map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK ||
+            pt_native_predecessor_matches_exclusive(predecessor,predecessor_count,
+                old_pages,old_count)!=OK) return EFAULT;
     }
+    size_t resident;
+    if (native_predecessor_exec_projection(predecessor,predecessor_count,
+            exec_pending.bind.previous,exec_pending.bind.previous_role,
+            __arraycount(exec_pending.bind.previous),&resident)!=OK) return EFAULT;
+    exec_pending.bind.previous_count=resident;
+    exec_pending.bind.previous_root=oldslot->kernel_root;
     struct vmproc *child=&exec_pending.vmp;
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot || slot->kernel_root || child->vm_pt.state!=PT64_VM_INACTIVE)

@@ -946,3 +946,149 @@ x86 build/IPC checks pass locally; target source units compile to ELF32
 and ELF64 under separate IPC56 and IPC120 staged headers with GCC.
 Native kernel-call suspension/resume, public file mmap admission,
 shared writeback and SATA qualification are not enabled by these changes.
+
+## Shared read mode and private COW
+
+The common file region now retains its explicit shared/read-only mode
+through region copying and splitting. The mapped-file fault routine may
+replace borrowed file backing with private anonymous data only for a
+private mapping; writable shared mapping and shared tail clearing remain
+unsupported. A failed asynchronous file read releases an empty page slot
+without discarding resident data or the open file reference.
+
+The host ownership fixture uses the actual mapped-file fault routine for
+two views of the same cache page, reads both, performs private COW, changes
+the private byte, and verifies that the shared view still contains the
+original byte. It also copies the shared region and checks its mode and
+file-reference lifetime. These ordinary 32-cycle runs pass with and without
+UBSan in both host models. Changed production units compile as ELF32
+IPC56 and ELF64 IPC56/120 objects. This is common VM correctness, not a
+successful native mmap or SATA installation; the sealed-root admission
+restriction and independent native lifecycle qualification remain in force.
+
+A file region's private executable zero-tail marker belongs to its original
+last page. Successful suffix removal now clears that marker after the page
+table detachment, before the removed references are released; prefix removal
+still advances the backing offset with the original tail intact. A failed
+detachment makes neither metadata change. The common mapping entry rejects
+tail lengths outside that final page before modifying a region. Ordinary
+split/close tests verify two child offsets, the original tail only in the
+right child, preservation of read-only shared mode, and final descriptor
+reference retirement. Actual prefix/suffix tests cover 64 cycles each with
+and without UBSan, and the complete 32-unit VM links in both IPC profiles.
+The native sealed-root file admission gate remains unchanged.
+
+Separately adopted exec file references may legitimately retain multiple
+VM descriptors of the same inode. The descriptor lookup now searches for
+an exact already-owned descriptor before selecting an inode-level reusable
+reference; only a genuinely new duplicate remains the lookup owner's close
+responsibility. The ordinary queue fixture checks both retained descriptors,
+exact reuse, deduplication and independent final closes in 32 cycles for
+both host IPC widths, normal and UBSan. No writable-sharing permission or
+new native map command is introduced.
+
+The preceding region-lifecycle candidate (before this final descriptor
+change) passed an actual local IPC56 QEMU BIOS and EFI authenticated boot,
+including the real shell as UID 1001 and BIOS RAM file readback/cleanup.
+This was an authenticated RAM-root regression only: native file mmap,
+installer-only qualification and SATA disk restart were not run in that
+regression and remain separate requirements.
+The same actual BIOS and EFI IPC56 authenticated boot regression then
+passed with the exact-descriptor change included; the complete IPC120
+VM executable also linked. No file-mapping admission was changed or tested
+in these RAM-root runtime checks.
+
+## Native file-leaf publication and retirement checks
+
+The existing native cache-leaf publication operation now additionally
+requires the matching current file-cache entry for a new leaf: exact
+file identity, offset, cache reference and native pin. Reverification of
+an already published leaf still uses the independent kernel verifier and
+does not require the cache to remain present. Before removing a native
+file range, VM checks each existing borrowed leaf through that verifier,
+confirms absent holes, and distinguishes private COW ownership. A failed
+preflight leaves both metadata and the physical references untouched; the
+existing kernel map and retirement operations and their admission checks
+remain unchanged. The ordinary host fixture covers both source acquisition
+and cache retirement, live borrowed reference verification, holes and
+private COW, 32 cycles in each normal and UBSan build. This does not yet
+activate file mappings in sealed roots: complete fork/exec/exit retirement
+must be qualified separately before changing the file mapping gate.
+
+The native retirement receipt accounting now derives its totals from the
+typed predecessor journal. A resident borrowed file leaf counts as a
+reference, not as an owned frame; a lazy file hole is not resident. The
+kernel independently derives owned and borrowed counts from its validated
+physical-leaf roles at exec preparation and completion, and checks equality
+with the recorded receipt. The existing refusal of borrowed predecessors
+at exec admission is retained. Ordinary host fixtures exercise both count
+models, including two borrowed views of one cached page and a lazy hole;
+normal and UBSan pass. Both real NBMake kernel IPC builds link without
+unresolved imports. The boot-only fixture explicitly cannot supply a cache
+entry, so its independent link covers the new dependencies without
+pretending to enable file mapping. Full typed fork/exec/exit admission and
+actual guest file mmap are still unqualified.
+The current native preflight and typed receipt candidate passed the actual
+local QEMU IPC56 production BIOS and EFI authenticated RAM-root regression
+with the rebuilt kernel and VM, including a real UID 1001 shell. This
+verifies the existing admitted runtime path only; no native file mapping
+was enabled during the regression.
+
+## Typed handoff across fork, exec and exit (local qualification)
+
+The native lifecycle now has a typed predecessor projection for exec,
+with exact resident roles checked independently by the kernel, a detached
+fork that inherits clean file regions and only copies private COW payloads,
+and an exact kernel-owned cleared-root journal for exit. The latter must
+match the VM's resident VA/physical/protection/role inventory before release
+and again before the kernel permits slot reuse. Borrowed file references are
+not private frames to be freed. A bounded journal allocation failure occurs
+before root retirement. No change to the compact or extended IPC wire
+message size is required.
+
+The ordinary local fixtures exercise mixed private and shared file regions,
+lazy child slots, descriptor references, COW ownership transfer, typed
+predecessor/exit receipt comparison and independent kernel copy planning.
+A separate build-only selector `X86_VM_FILE_MMAP_TRIAL=yes` enables the
+actual bounded ordinary native file mapping path for local qualification:
+self mappings of readable regular files, `MAP_SHARED` read-only and
+`MAP_PRIVATE` read or read/write, no fixed, executable, third-party or
+writable shared maps. The ordinary VFS descriptor authorization and kernel
+fault/leaf checks remain in force. The default build still refuses native
+file mmap until the actual guest lifecycle and installation gates pass.
+
+The first actual BIOS installer-root trial on IPC56 passed the original
+shared mmap invocation, ordinary shared reads, the first normal file
+fork and unmap cases, and reached private `COW_WRITE`; the process then
+received SIGSEGV. MFS independently passed. The native kernel does not
+implement a general physical-to-physical copy, so the trial's live file
+COW path now lets the already authenticated kernel COW operation copy the
+single checked source leaf into its private destination. This uses the
+existing exact delivered write fault and checked virtual transfer, not a
+new general physical-copy permission. If the destination transfer fails,
+the previous RO leaf is restored before error return; the reader and cache
+roles remain unchanged. The ordinary local kernel fixture checks successful
+byte copying and rollback when the destination transfer fails. Actual guest
+COW qualification is still pending.
+A subsequent actual local trial with the fault-scoped COW copy reached
+`map_exec_regions_reparent` and stopped on its old assertion allowing only
+pinned and anonymous regions. An ordinary exec moves the VM metadata
+container but does not transfer or change the file descriptor/physical
+references themselves. The reparent routine now includes the validated
+mapped-file type and requires its retained file reference; ordinary tests
+verify that the region changes its address-space owner while the file
+reference, borrowed page, private COW and hole remain attached to it.
+
+The third actual local BIOS installer-root trial in IPC56 completed with
+`ARCHIVEQA_FILE_MMAP_OK` and `ARCHIVEQA_INSTALL_MFS_OK`. The existing guest
+file probe passed its shared reads, unmaps, private COW, fork and exec
+lifetime checks and file readback. The independent RAM-image MFS installer
+fixture also passed mkfs, byte comparison and read-only fsck as UID 1001.
+This is a genuine guest mmap result for the explicitly enabled trial,
+not a SATA installation or qualification of all possible mmap flags.
+The independently built IPC120 guest subsequently passed the same actual BIOS
+installer-root fixture with both success markers and normal exit. Both
+profiles are therefore qualified for the existing installer test with the
+explicit trial enabled. Cold first-write into an absent private page and
+writable MAP_SHARED remain outside this qualification; default activation
+and SATA installation still require separate qualification.

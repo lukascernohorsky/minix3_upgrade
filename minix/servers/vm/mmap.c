@@ -95,6 +95,7 @@ static int mmap_file(struct vmproc *vmp,
 	u64_t page_offset;
 	uint64_t base, rounded;
 	int result = OK;
+	int prefill = 1;
 	u32_t vrflags = 0;
 
 	if(writable) vrflags |= VR_WRITABLE;
@@ -103,6 +104,9 @@ static int mmap_file(struct vmproc *vmp,
 	 * without wrapping the guest's virtual address width. */
 	/* File regions cannot be prefaulted before a file reference exists. */
 	if (flags & MAP_PREALLOC) return EINVAL;
+	/* Only the original final page can carry executable zero-tail bytes. */
+	if (clearend >= VM_PAGE_SIZE || (clearend && (flags & MAP_SHARED)))
+		return EINVAL;
 	if (file_offset < 0)
 		return EINVAL;
 	page_offset = file_offset % VM_PAGE_SIZE;
@@ -130,12 +134,30 @@ static int mmap_file(struct vmproc *vmp,
 	}
 #endif
 
-	if(!(vr = mmap_region(vmp, addr, flags, len,
-		vrflags, &mem_type_mappedfile, 0))) {
+#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+	if (vmp->vm_pt.state==PT64_VM_SEALED) {
+		/* The initial qualification covers only bounded ordinary user
+		 * mappings of readable regular files. Leave executable, fixed,
+		 * third-party and writable shared mappings on the old refusal. */
+		if (vmp->vm_slot<NR_BOOT_MODULES || !vm_native_user_anon_owner(vmp) ||
+		    !mayclosefd || !adopted || addr || page_offset || clearend ||
+		    dev==NO_DEV || ino==VMC_NO_INODE || len>1024*VM_PAGE_SIZE ||
+		    (flags!=MAP_PRIVATE && flags!=MAP_SHARED) ||
+		    (flags==MAP_SHARED && writable)) return ENOTSUP;
+		vr=map_page_region(vmp,MINIX_AMD64_USER_ANON_BASE,
+		    MINIX_AMD64_USER_ANON_END,len,vrflags,0,&mem_type_mappedfile);
+		/* Publication requires the ordinary delivered page fault (or
+		 * independently verified cache reference), not an eager guess. */
+		prefill=0;
+	} else
+#endif
+		vr=mmap_region(vmp, addr, flags, len, vrflags, &mem_type_mappedfile, 0);
+	if (!vr) {
 		result = ENOMEM;
 	} else {
 		result = mappedfile_setfile(vr, vmfd,
-			file_offset, dev, ino, clearend, 1, mayclosefd, adopted);
+			file_offset, dev, ino, clearend,
+			(flags & MAP_SHARED) != 0, prefill, mayclosefd, adopted);
 		if (result != OK)
 			map_discard_unbacked_file_region(vr);
 		else *retaddr = vr->vaddr + page_offset;
@@ -283,6 +305,29 @@ native_user_anon_mmap(struct vmproc *vmp, message *m)
     m->m_mmap.retaddr=(void *)vr->vaddr;
     return OK;
 }
+#if defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+static int native_user_file_mmap(struct vmproc *vmp,message *m)
+{
+    uint64_t len;
+    int flags=m->m_mmap.flags,prot=m->m_mmap.prot;
+    if (vmp->vm_slot<NR_BOOT_MODULES || !vm_native_user_anon_owner(vmp) ||
+        m->m_source!=vmp->vm_endpoint || m->m_mmap.forwhom!=SELF ||
+        m->m_mmap.addr || m->m_mmap.fd<0 ||
+        (flags!=MAP_PRIVATE && flags!=MAP_SHARED) ||
+        (prot!=PROT_READ && prot!=(PROT_READ|PROT_WRITE)) ||
+        (flags==MAP_SHARED && (prot&PROT_WRITE))) return ENOTSUP;
+    if (!m->m_mmap.len || m->m_mmap.offset<0 || m->m_mmap.offset%VM_PAGE_SIZE ||
+        !vm_checked_round_up(m->m_mmap.len,VM_PAGE_SIZE,1024*VM_PAGE_SIZE,&len) ||
+        (u64_t)m->m_mmap.offset>INT64_MAX ||
+        len>(u64_t)INT64_MAX-m->m_mmap.offset) return EINVAL;
+    if (!enable_filemap) return ENXIO;
+    /* The existing FDLOOKUP path checks the original descriptor's read
+     * access, owns the duplicate until adoption, and serializes callbacks. */
+    int r=vfs_request(VMVFSREQ_FDLOOKUP,m->m_mmap.fd,vmp,0,0,
+        mmap_file_cont,NULL,m,sizeof(*m));
+    return r==OK ? SUSPEND : (r==EBUSY ? EBUSY : ENXIO);
+}
+#endif
 #endif
 int do_mmap(message *m)
 {
@@ -311,9 +356,14 @@ int do_mmap(message *m)
 
 	vmp = &vmproc[n];
 #if defined(__x86_64__) && defined(__LP64__)
-	if (vmp->vm_pt.state==PT64_VM_SEALED)
+	if (vmp->vm_pt.state==PT64_VM_SEALED) {
+#if defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+		if (n>=NR_BOOT_MODULES && m->m_mmap.fd>=0 && !(m->m_mmap.flags&MAP_ANON))
+			return native_user_file_mmap(vmp,m);
+#endif
 		return (n>=NR_BOOT_MODULES || n==INIT_PROC_NR) ? native_user_anon_mmap(vmp,m) :
 		    native_service_anon_mmap(vmp,m);
+	}
 #endif
 
 	/* "SUSv3 specifies that mmap() should fail if length is 0" */

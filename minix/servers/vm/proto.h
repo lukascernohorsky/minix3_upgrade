@@ -250,6 +250,7 @@ void map_setparent(struct vmproc *vmp);
 u32_t vrallocflags(u32_t flags);
 int map_free(struct vir_region *region);
 void map_discard_unbacked_file_region(struct vir_region *region);
+void map_discard_file_placeholder(struct vir_region *, vir_bytes);
 struct phys_region *physblock_get(struct vir_region *region, vir_bytes offset);
 void physblock_set(struct vir_region *region, vir_bytes offset,
 	struct phys_region *newphysr);
@@ -338,7 +339,8 @@ void vfs_close_reserved(struct vfs_request_node *, int fd, endpoint_t who);
 /* mem_file.c */
 int mappedfile_setfile(struct vir_region *region,
 	int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclose, int *adopted);
+	dev_t dev, ino_t ino, u16_t clearend, int shared, int prefill,
+	int mayclose, int *adopted);
 
 /* fdref.c */
 struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,

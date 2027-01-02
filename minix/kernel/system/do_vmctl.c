@@ -10,6 +10,7 @@
 #include "kernel/system.h"
 #include "kernel/vm.h"
 #include <assert.h>
+#include <string.h>
 #if defined(__x86_64__) && defined(__LP64__)
 #include "native_boot_vm.h"
 #endif
@@ -35,13 +36,18 @@ int do_vmctl(struct proc * caller, message * m_ptr)
       return amd64_boot_exec_receipt(m_ptr->SVMCTL_WHO,&request);
   }
   /* A receipt refers to an already cleared endpoint. Never pass it
-   * through the live endpoint lookup or accept a virtual root pointer. */
+   * through the live endpoint lookup. The trusted VM provides a fixed
+   * bounded inventory; the root value is a scalar, not a dereference. */
   if (m_ptr->SVMCTL_PARAM == VMCTL_AMD64_EXIT_RECEIPT) {
-      if (caller != proc_addr(VM_PROC_NR) || m_ptr->SVMCTL_PTROOT_V ||
-          (m_ptr->SVMCTL_VALUE != 0 && m_ptr->SVMCTL_VALUE != 1))
-          return EPERM;
-      return amd64_boot_exit_receipt(m_ptr->SVMCTL_WHO,
-          m_ptr->SVMCTL_PTROOT, m_ptr->SVMCTL_VALUE);
+      static struct pt64_exit_retirement_request request;
+      if (caller != proc_addr(VM_PROC_NR) || m_ptr->SVMCTL_PTROOT ||
+          m_ptr->m_vmctl_request.reserved || !m_ptr->SVMCTL_PTROOT_V ||
+          m_ptr->SVMCTL_VALUE != sizeof(request)) return EPERM;
+      int r=data_copy(VM_PROC_NR,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+          KERNEL,(vir_bytes)&request,sizeof(request));
+      if (r==OK) r=amd64_boot_exit_receipt(m_ptr->SVMCTL_WHO,&request);
+      memset(&request,0,sizeof(request));
+      return r;
   }
 #endif
   endpoint_t ep = m_ptr->SVMCTL_WHO;

@@ -746,8 +746,16 @@ static struct service_root exec_replacements[NR_PROCS];
 static struct native_exit_receipt {
     endpoint_t endpoint;
     phys_bytes root;
+    uint32_t count;
     int checked;
 } exit_receipts[NR_PROCS];
+/* Bounded kernel-owned journal for exact cleared-root inventories. No
+ * allocation or fallible metadata work is done after the root is retired. */
+#define NATIVE_EXIT_JOURNAL_PAGES (4u*PT64_BOOT_BIND_PAGES)
+_Static_assert(NR_PROCS<65535u,"exit journal owner capacity");
+static struct pt64_vm_boot_page exit_journal[NATIVE_EXIT_JOURNAL_PAGES];
+static unsigned char exit_journal_role[NATIVE_EXIT_JOURNAL_PAGES];
+static uint16_t exit_journal_owner[NATIVE_EXIT_JOURNAL_PAGES];
 /* Per-generation completion survives the final register transaction and
  * the later SYS_CLEAR, until the VM acknowledges the detached image. */
 static struct native_exec_receipt {
@@ -898,6 +906,79 @@ private_root_inventory_matches(const struct amd64_kernel_user_leaf *live,
         if (live[i].va!=expected[i].va || live[i].phys!=expected[i].phys ||
             live[i].prot!=expected[i].prot) return 0;
     return 1;
+}
+
+/* Count independently classified resident leaves. A borrowed leaf owns
+ * a read reference, not the physical cache frame. The existing exec
+ * admission restriction is enforced separately from this accounting. */
+static int private_root_retirement_counts(const unsigned char *roles,
+    size_t count, uint32_t *owned, uint32_t *borrowed)
+{
+    if (!roles || !count || count>PT64_BOOT_BIND_PAGES) return EFAULT;
+    uint32_t o=0,b=0;
+    for (size_t i=0;i<count;++i) {
+        if (roles[i]==NATIVE_RETIRE_OWNED) ++o;
+        else if (roles[i]==NATIVE_RETIRE_BORROWED) ++b;
+        else return EFAULT;
+    }
+    if (!o) return EFAULT;
+    *owned=o;
+    *borrowed=b;
+    return OK;
+}
+
+/* Retain the kernel-owned snapshot in VA order before clearing a root.
+ * Exhaustion or an existing journal leaves the live root unchanged. */
+static int native_exit_journal_reserve(int slot,
+    const struct amd64_kernel_user_leaf *leaves,const unsigned char *roles,
+    size_t count)
+{
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS || !leaves || !roles ||
+        !count || count>PT64_BOOT_BIND_PAGES) return EINVAL;
+    uint16_t owner=slot+1;
+    size_t available=0;
+    for (size_t i=0;i<NATIVE_EXIT_JOURNAL_PAGES;++i) {
+        if (exit_journal_owner[i]==owner) return EBUSY;
+        if (!exit_journal_owner[i]) ++available;
+    }
+    if (available<count) return ENOMEM;
+    size_t copied=0;
+    for (size_t i=0;i<NATIVE_EXIT_JOURNAL_PAGES && copied<count;++i) {
+        if (exit_journal_owner[i]) continue;
+        const struct amd64_kernel_user_leaf *leaf=&leaves[copied];
+        exit_journal[i]=(struct pt64_vm_boot_page){leaf->va,leaf->phys,leaf->prot};
+        exit_journal_role[i]=roles[copied++];
+        exit_journal_owner[i]=owner;
+    }
+    return OK;
+}
+
+static int native_exit_journal_matches(int slot,
+    const struct pt64_exit_retirement_request *req)
+{
+    uint16_t owner=slot+1;
+    size_t seen=0;
+    for (size_t i=0;i<NATIVE_EXIT_JOURNAL_PAGES;++i) {
+        if (exit_journal_owner[i]!=owner) continue;
+        if (seen>=req->count) return EFAULT;
+        const struct pt64_vm_boot_page *a=&exit_journal[i];
+        const struct pt64_vm_boot_page *b=&req->pages[seen];
+        if (a->va!=b->va || a->phys!=b->phys || a->prot!=b->prot ||
+            exit_journal_role[i]!=req->role[seen]) return EFAULT;
+        ++seen;
+    }
+    return seen==req->count?OK:EFAULT;
+}
+
+static void native_exit_journal_release(int slot)
+{
+    uint16_t owner=slot+1;
+    for (size_t i=0;i<NATIVE_EXIT_JOURNAL_PAGES;++i) {
+        if (exit_journal_owner[i]!=owner) continue;
+        memset(&exit_journal[i],0,sizeof(exit_journal[i]));
+        exit_journal_role[i]=0;
+        exit_journal_owner[i]=0;
+    }
 }
 
 /* Called only after the detached root and every payload leaf have passed
@@ -1087,6 +1168,39 @@ discard:
     return r;
 }
 
+/* The live parent root independently determines which resident leaves
+ * require an owned child copy. A verified borrowed read-only file leaf
+ * is left absent in the child; no physical alias is created by fork. */
+static int native_fork_parent_copy_plan(struct proc *parent,
+    const struct amd64_kernel_user_leaf *leaves,size_t count,
+    size_t *indices,size_t *owned)
+{
+    if (!count || count>PT64_BOOT_BIND_PAGES) return EFAULT;
+    size_t n=0;
+    for (size_t i=0;i<count;++i) {
+        const struct amd64_kernel_user_leaf *leaf=&leaves[i];
+        if (!leaf->phys || leaf->phys>=LIMIT || leaf->phys%PAGE) return EFAULT;
+        uint64_t bit=leaf->phys/PAGE;
+        unsigned readers=amd64_frame_readers(&frame_roles,bit);
+        if (readers) {
+            if (parent->p_nr<NR_BOOT_MODULES || leaf->prot!=AMD64_ROOT_USER ||
+                leaf->va<MINIX_AMD64_USER_ANON_BASE ||
+                leaf->va>=MINIX_AMD64_USER_ANON_END) return EFAULT;
+            size_t refs=1;
+            for (size_t j=0;j<i;++j) if (leaves[j].phys==leaf->phys) ++refs;
+            if (refs>readers) return EFAULT;
+            continue;
+        }
+        if (parent->p_nr>=NR_BOOT_MODULES &&
+            (!amd64_frame_mapped(&frame_roles,bit) ||
+             amd64_frame_cached(&frame_roles,bit))) return EFAULT;
+        indices[n++]=i;
+    }
+    if (!n) return EFAULT;
+    *owned=n;
+    return OK;
+}
+
 /* Commit one actual PM-requested first-generation user fork. All
  * allocation and manifest validation precede creation of the kernel
  * process slot. The common fork handler and ordinary scheduler remain
@@ -1126,9 +1240,14 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     size_t parent_count;
     int r=amd64_kernel_snapshot_user(&pr,w->seen,sizeof(w->seen),snapshot,
         __arraycount(snapshot),&parent_count);
-    if (r!=OK || parent_count!=n+1 || snapshot[n].va!=b->public_page.user_va ||
-        snapshot[n].phys!=b->public_page.phys || snapshot[n].prot!=AMD64_ROOT_USER)
-        return EFAULT;
+    if (r!=OK || parent_count<2 || snapshot[parent_count-1].va!=b->public_page.user_va ||
+        snapshot[parent_count-1].phys!=b->public_page.phys ||
+        snapshot[parent_count-1].prot!=AMD64_ROOT_USER) return EFAULT;
+    --parent_count;
+    static size_t parent_owned[PT64_BOOT_BIND_PAGES];
+    size_t owned_count;
+    if (native_fork_parent_copy_plan(parent,snapshot,parent_count,parent_owned,
+            &owned_count)!=OK || owned_count!=n) return EFAULT;
     memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
     int pc=0,sp=0,mail_start=0,mail_end=0;
     vir_bytes mail=parent->p_delivermsg_vir;
@@ -1137,16 +1256,17 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     for (size_t i=0;i<n;++i) {
         const struct pt64_vm_boot_page *q=&req->pages[i];
         if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
-            q->va!=snapshot[i].va || q->prot!=snapshot[i].prot ||
+            q->va!=snapshot[parent_owned[i]].va || q->prot!=snapshot[parent_owned[i]].prot ||
             q->va!=fork_copied[i].va || q->phys!=fork_copied[i].phys ||
             q->prot!=fork_copied[i].prot || q->phys>=LIMIT ||
             (q->prot!=AMD64_ROOT_USER && q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
              q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
         uint64_t bit=q->phys/PAGE;
         if (!amd64_frame_available(&frame_roles,bit)) return EBUSY;
-        for (size_t j=0;j<n;++j)
-            if (q->phys==snapshot[j].phys || (j<i && q->phys==req->pages[j].phys))
-                return EEXIST;
+        for (size_t j=0;j<parent_count;++j)
+            if (q->phys==snapshot[j].phys) return EEXIST;
+        for (size_t j=0;j<i;++j)
+            if (q->phys==req->pages[j].phys) return EEXIST;
         user[i]=(struct vm_pt64_user_page){q->va,q->phys,q->prot};
         if (q->prot&AMD64_ROOT_EXEC) pc|=parent->p_reg.pc/PAGE==q->va/PAGE;
         if (q->prot&AMD64_ROOT_WRITE) {
@@ -1296,10 +1416,12 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     if (!private_root_inventory_matches(snapshot,old_count,req->previous,
         req->previous_count) || memcmp(previous_role,req->previous_role,old_count))
         return EFAULT;
-    /* The existing request is exclusive. A typed borrowed predecessor
-     * request requires an independently designed VM retirement receipt. */
-    for (size_t i=0;i<old_count;++i)
-        if (previous_role[i]!=NATIVE_RETIRE_OWNED) return EFAULT;
+    /* The independently matched roles are retained until final SYS_EXEC,
+     * then the exact completed retirement receipt is checked by VM.
+     * Borrowed leaves retire a reference, not the underlying cache owner. */
+    uint32_t old_owned,old_borrowed;
+    if (private_root_retirement_counts(previous_role,old_count,&old_owned,
+            &old_borrowed)!=OK) return EFAULT;
     memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
     int pc=0,sp=0,ps=0,ps_end=0;
     for (size_t i=0;i<n;++i) {
@@ -1407,7 +1529,8 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     *receipt=(struct native_exec_receipt){
         .identity={.transaction=req->transaction,
             .old_root=prior->arena.base,.new_root=slot->arena.base,
-            .resident_count=old_count,.owned_count=old_count},
+            .resident_count=old_count,.owned_count=old_owned,
+            .borrowed_count=old_borrowed},
         .endpoint=p->p_endpoint
     };
     last_exec_transaction=req->transaction;
@@ -1476,13 +1599,15 @@ amd64_boot_exec_finish(struct proc *p)
         exec_start.previous_count) || memcmp(roles,exec_start.previous_role,count))
         panic("native exec predecessor inventory changed");
     struct native_exec_receipt *receipt=&exec_receipts[p->p_nr];
-    if (receipt->completed || receipt->checked ||
+    uint32_t owned,borrowed;
+    if (private_root_retirement_counts(roles,count,&owned,&borrowed)!=OK ||
+        receipt->completed || receipt->checked ||
         receipt->endpoint!=p->p_endpoint || !exec_start.transaction ||
         receipt->identity.transaction!=exec_start.transaction ||
         receipt->identity.old_root!=prior->arena.base ||
         receipt->identity.new_root!=slot->arena.base ||
         receipt->identity.resident_count!=count ||
-        receipt->identity.owned_count!=count || receipt->identity.borrowed_count)
+        receipt->identity.owned_count!=owned || receipt->identity.borrowed_count!=borrowed)
         panic("native exec completion receipt invariant");
     private_root_retire(prior,leaves,roles,count);
     receipt->completed=1;
@@ -1757,7 +1882,8 @@ amd64_boot_user_cache_map(struct proc *p,uint64_t va,uint64_t pa,int verify)
 }
 
 /* Replace one previously admitted RO/NX cache leaf after a delivered
- * ordinary user write fault. The VM owns a freshly copied candidate.
+ * ordinary user write fault. The kernel copies the exact checked source
+ * into the VM's newly allocated candidate before committing ownership.
  * The original file frame's cache, writer and other readers are not
  * affected; only this leaf's counted read reference is retired. */
 int
@@ -1791,6 +1917,13 @@ amd64_boot_user_cache_cow(struct proc *p,uint64_t va,uint64_t pa,uint64_t old_pa
             PAGE<=m->mm_length-(pa-m->mm_base_addr)) covered=1;
     }
     if (!covered) return EPERM;
+    /* The faulting process remains stopped; read only its confirmed old
+     * RO leaf before replacing it. The private destination is accessed
+     * through the same checked virtual-copy helper, never an arbitrary
+     * physical address supplied to a general copy operation. */
+    static unsigned char page[PAGE];
+    int copied=amd64_boot_cache_cow_transfer(p,va,page,0);
+    if (copied!=OK) return copied;
     struct vm_pt64_undo undo[VM_PT64_UNDO_PER_PAGE];
     struct vm_pt64_page allocated[VM_PT64_ALLOC_PER_PAGE];
     const struct vm_pt64_workspace space={undo,__arraycount(undo),
@@ -1798,7 +1931,15 @@ amd64_boot_user_cache_cow(struct proc *p,uint64_t va,uint64_t pa,uint64_t old_pa
     const struct vm_pt64_user_page replacement={va,pa,
         VM_PT64_USER|VM_PT64_WRITE};
     int r=vm_pt64_replace_user_pages(pt,&replacement,1,&space);
-    if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+    if (r!=VM_PT64_OK) { memset(page,0,sizeof(page)); return r==VM_PT64_NOMEM ? ENOMEM : EFAULT; }
+    copied=amd64_boot_cache_cow_transfer(p,va,page,1);
+    memset(page,0,sizeof(page));
+    if (copied!=OK) {
+        const struct vm_pt64_user_page original={va,old.phys,old.prot};
+        if (vm_pt64_replace_user_pages(pt,&original,1,&space)!=VM_PT64_OK)
+            panic("native file COW copy rollback invariant");
+        return copied;
+    }
     /* The VM is current, the faulting root remains inactive. Commit the
      * independent owners only after the leaf replacement succeeded. */
     self_frames[(pa/PAGE)/8]|=(unsigned char)(1u<<((pa/PAGE)%8));
@@ -1930,22 +2071,25 @@ amd64_boot_exec_receipt(endpoint_t endpoint,
  * A failed check or acknowledgment leaves the receipt and slot reuse
  * guard intact. VM acknowledges after its owned frames have been freed. */
 int
-amd64_boot_exit_receipt(endpoint_t endpoint, phys_bytes root, int ack)
+amd64_boot_exit_receipt(endpoint_t endpoint,
+    const struct pt64_exit_retirement_request *req)
 {
     int slot=_ENDPOINT_P(endpoint);
     if (!amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm ||
-        slot<NR_BOOT_MODULES || slot>=NR_PROCS || !root ||
-        (ack!=0 && ack!=1)) return EPERM;
+        slot<NR_BOOT_MODULES || slot>=NR_PROCS || !req || !req->root ||
+        !req->count || req->count>PT64_BOOT_BIND_PAGES || req->ack>1) return EPERM;
     struct proc *p=proc_addr(slot);
     struct native_exit_receipt *receipt=&exit_receipts[slot];
     if (!isemptyp(p) || p->p_endpoint!=endpoint ||
         p->p_seg.p_cr3 || p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages ||
-        p->p_seg.p_cr3_phys_bits ||
-        receipt->endpoint!=endpoint || receipt->root!=root) return EBUSY;
-    if (ack) {
+        p->p_seg.p_cr3_phys_bits || receipt->endpoint!=endpoint ||
+        receipt->root!=req->root || receipt->count!=req->count) return EBUSY;
+    if (native_exit_journal_matches(slot,req)!=OK) return EFAULT;
+    if (req->ack) {
         if (!receipt->checked || exec_receipts[slot].identity.transaction)
             return EPERM;
+        native_exit_journal_release(slot);
         memset(receipt,0,sizeof(*receipt));
     } else receipt->checked=1;
     return OK;
@@ -1990,8 +2134,11 @@ release_address_space(struct proc *p)
         /* Capture identity before private_root_retire clears the root.
          * The receipt is not usable until do_clear marks the slot FREE. */
         const phys_bytes root=slot->arena.base;
+        r=native_exit_journal_reserve(p->p_nr,leaves,roles,count);
+        if (r!=OK) return r;
         private_root_retire(slot,leaves,roles,count);
-        *receipt=(struct native_exit_receipt){p->p_endpoint,root,0};
+        *receipt=(struct native_exit_receipt){.endpoint=p->p_endpoint,
+            .root=root,.count=count};
     } else {
         memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
         slot->owner=NULL;

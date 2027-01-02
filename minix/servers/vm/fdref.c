@@ -49,10 +49,9 @@ void fdref_sanitycheck(void)
 				printf("equal fd omg\n");
 				util_stacktrace();
 			}
-			if(fr->ino == fr2->ino && fr->dev == fr2->dev) {
-				printf("equal metadata omg\n");
-				util_stacktrace();
-			}
+			/* Distinct VM descriptors of the same inode are valid for
+			 * separately adopted exec file references. The invariant
+			 * here is unique ownership of each exact descriptor. */
 		}
 		openfd++;
 	}
@@ -156,7 +155,7 @@ void fdref_deref(struct vir_region *region)
 struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
 	int mayclose, int *adopted)
 {
-	struct fdref *fr;
+	struct fdref *fr, *reusable = NULL;
 
 	assert(!mayclose || adopted);
 	if (adopted) *adopted = 0;
@@ -166,11 +165,15 @@ struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
 				if (adopted) *adopted = 1;
 				return fr;
 			}
-			/* The original FDLOOKUP request still owns the
-			 * duplicate. Reuse it for close, not another allocation. */
-			if(mayclose) return fr;
+			/* Preserve the first inode match, but finish looking for
+			 * the exact descriptor. Internally adopted exec mappings
+			 * may retain distinct descriptors for the same file. */
+			if (mayclose && !reusable) reusable = fr;
 		}
 	}
+	/* A new FDLOOKUP duplicate is still owned by its request. Only
+	 * after ruling out an already-owned exact FD may it be closed. */
+	if (reusable) return reusable;
 
 	fr = fdref_new(ino, dev, fd);
 	if (fr && adopted) *adopted = 1;

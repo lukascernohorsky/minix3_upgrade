@@ -160,8 +160,23 @@ int mem_cow(struct vir_region *region,
                 new_page = CLICK2ABS(new_page_cl);
         }
 
-        r = sys_abscopy(ph->ph->phys, new_page, VM_PAGE_SIZE);
-        if (r != OK) goto release;
+#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_NATIVE_FILE_MMAP_TRIAL)
+        /* Native physical-to-physical copy is deliberately not a general
+         * VM service. For a live file COW leaf the existing exact kernel
+         * COW operation copies the confirmed source into the candidate
+         * before committing the new ownership. No uninitialized leaf may
+         * be admitted through the ordinary private-map fallback. */
+        int native_cow=region->parent->vm_pt.state==PT64_VM_SEALED &&
+            region->def_memtype==&mem_type_mappedfile &&
+            ph->memtype==&mem_type_mappedfile && !region->param.file.shared &&
+            !clearend && pt_checkrange(&region->parent->vm_pt,
+                region->vaddr+ph->offset,VM_PAGE_SIZE,0)==OK;
+        if (!native_cow)
+#endif
+        {
+                r = sys_abscopy(ph->ph->phys, new_page, VM_PAGE_SIZE);
+                if (r != OK) goto release;
+        }
         if (clearend) {
                 r = sys_memset(NONE, 0, new_page+VM_PAGE_SIZE-clearend,
                     clearend);

@@ -69,12 +69,12 @@ struct vmproc { struct {int state;} vm_pt; int vm_slot,vm_flags; void *vm_boot; 
 #define VMF_EXITING 2
 static struct vmproc vmproc[NR_PROCS];
 #define process vmproc[0]
-struct fdref { int refs; ino_t ino; dev_t dev; };
+struct fdref { int refs; ino_t ino; dev_t dev; int fd; };
 struct vir_region {
     unsigned flags; struct phys_region *page; struct vmproc *parent;
     phys_bytes leaf; vir_bytes vaddr,length; mem_type_t *def_memtype;
     union { struct phys_block *pb_cache;
-        struct {struct fdref *fdref; u64_t offset; unsigned clearend; int inited;} file; } param;
+        struct {struct fdref *fdref; u64_t offset; unsigned clearend; int inited; unsigned shared;} file; } param;
 };
 C
 awk '/^struct phys_block \{/ {p=1;n++} p{print} p&&/^};/{p=0} END{if(n!=1)exit 1}' "$root/minix/servers/vm/region.h" >> "$work/test.c"
@@ -157,9 +157,13 @@ void pb_unreferenced(struct vir_region *,struct phys_region *,int);
 typedef uint16_t u16_t;
 static struct fdref file_ref;
 static struct fdref *fdref_dedup_or_new(ino_t ino,dev_t dev,int fd,int close,int *adopted)
-{assert(fd==7 && close && !file_ref.refs); file_ref=(struct fdref){0,ino,dev};*adopted=1;return &file_ref;}
+{assert(fd==7 && close); if(!file_ref.refs) file_ref=(struct fdref){0,ino,dev,fd};
+    else assert(file_ref.ino==ino && file_ref.dev==dev && file_ref.fd==fd);
+    *adopted=1;return &file_ref;}
 static void fdref_ref(struct fdref *fd,struct vir_region *r)
 {assert(fd==&file_ref && (!r->param.file.fdref || r->param.file.fdref==fd));++fd->refs;r->param.file.fdref=fd;}
+static void fdref_deref(struct vir_region *r)
+{assert(r->param.file.fdref==&file_ref && file_ref.refs>0);--file_ref.refs;r->param.file.fdref=NULL;}
 static int cache_writable(struct phys_region *pr){return pr->ph->phys!=MAP_NONE;}
 static int cache_pagefault(struct vmproc *,struct vir_region *,struct phys_region *,int,vfs_callback_t,void *,int,int *);
 static mem_type_t mem_type_cache={release_mapping,cache_writable,cache_pagefault,NULL,NULL};
@@ -185,6 +189,7 @@ static void vm_native_mfs_cache_unpin(struct phys_block *pb)
 C
 awk '/^struct[[:space:]]+phys_block \*pb_new\(/ {p=1;n++} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/pb.c" >> "$work/test.c"
 awk '/^int map_pf\(struct vmproc/{p=1} p{print} p&&/^}/{exit}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^void map_discard_file_placeholder\(/{p=1;n++} p{print} p&&/^}/{p=0} END{if(n!=1)exit 1}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int shared_pagefault\(struct vmproc/{n++;if(n==2)p=1} p{print} p&&/^}/{exit} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_shared.c" >> "$work/test.c"
 awk '/^#define HASHSIZE/ {p=1;n++} /^int cache_freepages\(/ {end=1} p{print} end&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
 # Common fork metadata clone: use real page and file-reference copy
@@ -221,6 +226,17 @@ static int mapped_fault(struct vmproc *vmp,struct vir_region *r,
     assert(write);
     return mem_cow(r,pr,MAP_NONE,MAP_NONE,17);
 }
+#define VMVFSREQ_FDIO 103
+static int vfs_request(int req,int fd,struct vmproc *p,u64_t off,unsigned size,
+    vfs_callback_t cb,void *arg,void *state,int n)
+{(void)req;(void)fd;(void)p;(void)off;(void)size;(void)cb;(void)arg;(void)state;(void)n;
+    assert(!"ordinary resident-file fixture unexpectedly requested I/O");return EIO;}
+C
+awk '/^static int cow_block\(/ {p=1;n++} /^static int mappedfile_sanitycheck\(/ {p=0} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/mem_file.c" >> "$work/test.c"
+cat >> "$work/test.c" <<'C'
+C
+awk '/^static void mappedfile_split\(struct vmproc/{n++;if(n==2)p=1} p{print} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_file.c" >> "$work/test.c"
+cat >> "$work/test.c" <<'C'
 static void unmap(struct vir_region *r)
 {
     struct phys_region *pr=r->page;
@@ -230,6 +246,92 @@ static void unmap(struct vir_region *r)
 }
 int main(void)
 {
+    for (unsigned round=0;round<32;round++) {
+        struct vir_region r={.parent=&process,.vaddr=0x50000000,
+            .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
+        struct phys_block *placeholder=pb_new(MAP_NONE);
+        assert(placeholder && pb_reference(placeholder,0,&r,&mem_type_mappedfile));
+        map_discard_file_placeholder(&r,17);
+        assert(!r.page && !r.leaf && !slabs);
+        map_discard_file_placeholder(&r,17);
+        assert(!r.page && !slabs);
+        struct phys_block *resident=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        assert(resident && pb_reference(resident,0,&r,&mem_type_mappedfile));
+        map_discard_file_placeholder(&r,17);
+        assert(r.page && r.page->ph==resident && resident->refcount==1);
+        unmap(&r);
+        assert(!r.page && !slabs && !taken[1]);
+    }
+    assert(released[1]==32);
+    memset(released,0,sizeof(released));
+    puts("PASS: failed file read drops only its empty slot; resident backing survives (32 cycles)");
+
+    for(unsigned round=0;round<32;round++) {
+        struct vir_region original={.parent=&process,.vaddr=0x50000000,.length=2*VM_PAGE_SIZE,
+            .def_memtype=&mem_type_mappedfile}, left={.parent=&process,.vaddr=0x50000000,
+            .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile}, right={.parent=&process,
+            .vaddr=0x50001000,.length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
+        int shared=round%2, adopted=0; unsigned tail=shared ? 0 : 17;
+        assert(mappedfile_setfile(&original,7,3*VM_PAGE_SIZE,1,9,tail,shared,0,1,&adopted)==OK);
+        assert(adopted && file_ref.refs==1);
+        mappedfile_split(&process,&original,&left,&right);
+        assert(file_ref.refs==3 && left.param.file.shared==(unsigned)shared && right.param.file.shared==(unsigned)shared);
+        assert(left.param.file.offset==3*VM_PAGE_SIZE && right.param.file.offset==4*VM_PAGE_SIZE);
+        assert(!left.param.file.clearend && right.param.file.clearend==tail);
+        mappedfile_delete(&original);
+        assert(file_ref.refs==2 && !original.param.file.inited);
+        mappedfile_lowshrink(&right,0);
+        assert(right.param.file.offset==4*VM_PAGE_SIZE);
+        mappedfile_delete(&left);
+        assert(file_ref.refs==1 && right.param.file.inited && right.param.file.fdref==&file_ref);
+        mappedfile_delete(&right);
+        assert(!file_ref.refs && !right.param.file.inited && !slabs);
+        /* This two-page region now has only its first page; the old
+         * private tail was on the removed final page, not the first. */
+        assert(mappedfile_setfile(&original,7,3*VM_PAGE_SIZE,1,9,tail,shared,0,1,&adopted)==OK);
+        mappedfile_highshrink(&original,VM_PAGE_SIZE);
+        assert(!original.param.file.clearend && original.param.file.offset==3*VM_PAGE_SIZE);
+        mappedfile_delete(&original);
+        assert(!file_ref.refs && !slabs);
+    }
+    puts("PASS: actual mapped-file split, shrink and final descriptor reference retirement (32 ordinary cycles)");
+
+    /* The actual mapped-file fault routine services two ordinary mappings
+     * of a single cached file page. A private write must not modify the
+     * read-only shared view or cache. No live target page table is used. */
+    for (unsigned round=0;round<32;round++) {
+        struct vir_region a={.parent=&process,.vaddr=0x50000000,.length=VM_PAGE_SIZE,
+            .def_memtype=&mem_type_mappedfile}, b={.parent=&process,.vaddr=0x60000000,
+            .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile,.flags=VR_WRITABLE};
+        int adopted=0, io=0;
+        struct phys_block *cached=pb_new(CLICK2ABS(alloc_mem(1,0)));
+        assert(cached && addcache(1,0,9,0,0,cached)==OK);
+        memset(frames[1],0x41,VM_PAGE_SIZE);
+        assert(mappedfile_setfile(&a,7,0,1,9,0,1,0,1,&adopted)==OK && adopted);
+        assert(mappedfile_setfile(&b,7,0,1,9,0,0,0,1,&adopted)==OK && adopted);
+        assert(a.param.file.shared && !b.param.file.shared && file_ref.refs==2);
+        mem_type_mappedfile.ev_pagefault=mappedfile_pagefault;
+        active_region=&a;
+        assert(map_pf(&process,&a,0,0,NULL,NULL,0,&io)==OK);
+        active_region=&b;
+        assert(map_pf(&process,&b,0,0,NULL,NULL,0,&io)==OK);
+        assert(a.page->ph==cached && b.page->ph==cached && cached->refcount==3);
+        assert(map_pf(&process,&b,0,1,NULL,NULL,0,&io)==OK);
+        assert(b.page->ph!=cached && b.page->memtype==&mem_type_anon);
+        assert(a.page->ph==cached && cached->refcount==2 && frames[1][17]==0x41);
+        frames[ABS2CLICK(b.page->ph->phys)][17]=0x42;
+        assert(frames[1][17]==0x41);
+        struct vir_region *copy=map_copy_region(&vmproc[1],&a);
+        assert(copy && copy->param.file.shared && copy->page->ph==cached && file_ref.refs==3);
+        assert(map_free(copy)==OK && cached->refcount==2 && file_ref.refs==2);
+        unmap(&b);unmap(&a);file_ref.refs=0;
+        rmcache(find_cached_page_byino(1,9,0,0));
+        assert(!slabs && !cached_pages && !taken[1] && !taken[2]);
+        mem_type_mappedfile.ev_pagefault=mapped_fault;
+    }
+    memset(released,0,sizeof(released));
+    puts("PASS: ordinary shared file read and private COW retain distinct file contents (32 cycles)");
+
     for (unsigned round=0; round<32; ++round) {
         struct vir_region a={.parent=&process}, b={.parent=&process,
             .flags=VR_WRITABLE,.vaddr=0x50000000,.length=VM_PAGE_SIZE,
@@ -294,7 +396,7 @@ int main(void)
         int adopted=0,io=0;
         struct phys_block *original=pb_new(CLICK2ABS(alloc_mem(1,0)));
         assert(addcache(1,0,9,0,0,original)==OK);
-        assert(mappedfile_setfile(&src,7,0,1,9,0,1,1,&adopted)==OK && adopted);
+        assert(mappedfile_setfile(&src,7,0,1,9,0,0,1,1,&adopted)==OK && adopted);
         assert(src.page && src.page->ph==original && src.page->memtype==&mem_type_mappedfile);
         active_region=&src;
         assert(map_pf(&process,&src,0,1,NULL,NULL,0,&io)==OK);
@@ -343,7 +445,7 @@ int main(void)
         int adopted=0;
         /* Alternate inode/offset and device/offset lookup paths. */
         ino_t file_ino=round<16 ? 9 : VMC_NO_INODE;
-        assert(mappedfile_setfile(&r,7,0,1,file_ino,0,1,1,&adopted)==OK && adopted);
+        assert(mappedfile_setfile(&r,7,0,1,file_ino,0,0,1,1,&adopted)==OK && adopted);
         if(round%8<2)assert(!r.page && !r.leaf && !cached_pages && !taken[1]);
         else if(round%8>=2 && round%8<=4){assert(!r.page && !r.leaf && pb_cache_only(pb));rmcache(cp);}
         else {assert(r.page && r.leaf==pb->phys && pb->refcount==2);rmcache(cp);unmap(&r);}
@@ -357,7 +459,7 @@ int main(void)
         r=(struct vir_region){.parent=&process,.vaddr=0x50000000,
             .length=VM_PAGE_SIZE,.def_memtype=&mem_type_mappedfile};
         fail_slab=1;
-        assert(mappedfile_setfile(&r,7,0,1,9,0,1,1,&adopted)==OK && !r.page);
+        assert(mappedfile_setfile(&r,7,0,1,9,0,0,1,1,&adopted)==OK && !r.page);
         fail_slab=0;
         assert(file_ref.refs==1);file_ref.refs=0;
         rmcache(find_cached_page_bydev(1,0,VMC_NO_INODE,0,0));

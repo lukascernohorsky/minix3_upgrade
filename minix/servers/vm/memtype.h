@@ -28,8 +28,9 @@ typedef struct mem_type {
 	int (*writable)(struct phys_region *pr);
 	int (*ev_sanitycheck)(struct phys_region *pr, const char *file, int line);
         int (*ev_copy)(struct vir_region *vr, struct vir_region *newvr);
-        /* Infallible metadata commit after the prefix leaves are detached. */
+        /* Infallible metadata commits after the removed leaves are detached. */
         void (*ev_lowshrink)(struct vir_region *vr, vir_bytes len);
+        void (*ev_highshrink)(struct vir_region *vr, vir_bytes len);
 	u32_t (*regionid)(struct vir_region *vr);
         int (*refcount)(struct vir_region *vr);
         int (*pt_flags)(struct vir_region *vr); /* page table flags */

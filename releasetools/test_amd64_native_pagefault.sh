@@ -172,6 +172,27 @@ awk '/^amd64_boot_user_anon_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} E
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 awk '/^amd64_boot_user_cache_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
+cat >> "$work/test.c" <<'C'
+/* The real COW coordinator calls the internal exact-fault transfer.
+ * This inert fixture represents only one ordinary source and destination. */
+static unsigned char cow_data[PAGE],cow_written[PAGE];
+static int cow_store_error;
+static int amd64_boot_cache_cow_transfer(struct proc *p,uint64_t va,void *data,int write)
+{
+    assert(p==&process && amd64_boot_fault_allows_cache_cow(p,va));
+    struct vm_pt64_mapping leaf;
+    assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&leaf)==VM_PT64_OK);
+    if(write) {
+        assert(leaf.prot==(VM_PT64_USER|VM_PT64_WRITE));
+        if(cow_store_error)return EFAULT;
+        memcpy(cow_written,data,PAGE);
+    } else {
+        assert(leaf.prot==VM_PT64_USER);
+        memcpy(data,cow_data,PAGE);
+    }
+    return OK;
+}
+C
 awk '/^amd64_boot_user_cache_cow\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
@@ -388,7 +409,14 @@ int main(void)
         assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
             actual.phys==oldpa && actual.prot==VM_PT64_USER);
         map_nomem=0;
+        memset(cow_data,0x41,PAGE);memset(cow_written,0,PAGE);cow_store_error=1;
+        assert(amd64_boot_user_cache_cow(&process,va,newpa,2)==EFAULT);
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
+            actual.phys==oldpa && actual.prot==VM_PT64_USER);
+        assert(amd64_frame_readers(&frame_roles,2)==2 && amd64_frame_available(&frame_roles,3));
+        cow_store_error=0;
         assert(amd64_boot_user_cache_cow(&process,va,newpa,2)==OK);
+        assert(!memcmp(cow_data,cow_written,PAGE));
         assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
             actual.phys==newpa && actual.prot==(VM_PT64_USER|VM_PT64_WRITE));
         assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va+PAGE,&actual)==VM_PT64_OK &&

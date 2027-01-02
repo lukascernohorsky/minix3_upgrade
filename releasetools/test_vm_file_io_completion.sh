@@ -56,7 +56,7 @@ static struct vir_region region;
 typedef void (*vfs_callback_t)(struct vmproc *,message *,void *,void *);
 static union {uint64_t align; unsigned char bytes[200];} saved;
 static vfs_callback_t pending;
-static int delay, maps, kills, clears, replies, sends, result, reject_completion;
+static int delay, maps, kills, clears, replies, sends, result, reject_completion, discarded;
 static endpoint_t replied;
 static int vm_isokendpt(endpoint_t ep,int *p)
 {
@@ -65,6 +65,8 @@ static int vm_isokendpt(endpoint_t ep,int *p)
 }
 static struct vir_region *map_lookup(struct vmproc *p,vir_bytes a,void *unused)
 {assert(p==&vmproc[0]);(void)unused;return a>=region.vaddr && a-region.vaddr<region.length?&region:NULL;}
+static void map_discard_file_placeholder(struct vir_region *r, vir_bytes off)
+{assert(r==&region && off<r->length);++discarded;}
 static int queue_io(vfs_callback_t cb,void *state,int n)
 {if(delay && cb){delay=0;assert(!pending && n>0 && n<=(int)sizeof(saved.bytes));memcpy(saved.bytes,state,(size_t)n);pending=cb;return SUSPEND;}return OK;}
 static int map_pf(struct vmproc *p,struct vir_region *r,vir_bytes off,int wr,vfs_callback_t cb,void *state,int size,int *io)
@@ -120,7 +122,7 @@ static void complete(struct vmproc *target,int status)
 static void reset(void)
 {
     assert(!pending); vmproc[0].vm_flags=VMF_INUSE; vmproc[2].vm_flags=VMF_INUSE;
-    delay=maps=kills=clears=replies=sends=result=reject_completion=0; replied=NONE;
+    delay=maps=kills=clears=replies=sends=result=reject_completion=discarded=0; replied=NONE;
     file.fd=7;
     region=(struct vir_region){.vaddr=4096,.length=8192,.flags=VR_WRITABLE,
         .def_memtype=&mem_type_mappedfile,.id=1,.param.file={1,&file,0}};
@@ -147,9 +149,9 @@ int main(void)
     for(unsigned i=0;i<32;i++) {
         reset(); delay=1; handle_pagefault(1,4096,0,0);
         assert(maps==1 && !clears && !kills);complete(&vmproc[0],OK);
-        assert(maps==2 && clears==1 && !kills);
+        assert(maps==2 && clears==1 && !kills && !discarded);
         reset(); delay=1; handle_pagefault(1,4096,0,0);
-        complete(&vmproc[0],EIO);assert(maps==1 && kills==1 && clears==1);
+        complete(&vmproc[0],EIO);assert(maps==1 && kills==1 && clears==1 && discarded==1);
         reset(); delay=1; handle_pagefault(1,4096,0,0);
         vmproc[0].vm_flags|=VMF_EXITING; complete(&vmproc[0],OK);
         assert(maps==1 && !kills && !clears);
@@ -158,7 +160,7 @@ int main(void)
         complete(&vmproc[0],OK);assert(maps==3 && replies==1 && replied==3 && result==OK);
         reset(); delay=1;
         assert(handle_memory_start(&vmproc[0],4096,4096,0,KERNEL,3,0,1)==SUSPEND);
-        complete(&vmproc[0],EIO);assert(maps==1 && replies==1 && result==EIO);
+        complete(&vmproc[0],EIO);assert(maps==1 && replies==1 && result==EIO && discarded==1);
         reset(); delay=1;
         assert(handle_memory_start(&vmproc[0],4096,4096,0,VFS_PROC_NR,VFS_PROC_NR,10,1)==SUSPEND);
         vmproc[0].vm_flags|=VMF_EXITING;complete(&vmproc[0],OK);

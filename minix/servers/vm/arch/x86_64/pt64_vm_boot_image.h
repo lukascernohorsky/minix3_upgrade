@@ -137,6 +137,14 @@ struct pt64_exec_retirement_receipt_request {
     phys_bytes old_root,new_root;
     uint32_t resident_count,owned_count,borrowed_count,ack;
 };
+/* Exact, bounded resident inventory for a completed SYS_CLEAR. Lazy
+ * file slots are absent here; borrowed leaves retain their own role. */
+struct pt64_exit_retirement_request {
+    phys_bytes root;
+    uint32_t count,ack;
+    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    unsigned char role[PT64_BOOT_BIND_PAGES];
+};
 struct pt64_fork_bind {
     int child_slot;
     uint32_t count;

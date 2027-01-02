@@ -21,6 +21,17 @@ extern struct minix_kerninfo *_minix_kerninfo;
 #endif
 mem_type_t mem_type_cache = { .name = "unavailable fixture cache" };
 mem_type_t mem_type_mappedfile = { .name = "unavailable fixture file" };
+mem_type_t mem_type_anon = { .name = "unavailable fixture anonymous region" };
+
+/* The independent boot fixture has no file cache. A lookup can never
+ * supply backing data or satisfy the real native publication check. */
+struct cached_page *find_cached_page_byino(dev_t dev, ino_t ino,
+    u64_t offset, int touchlru)
+{
+    (void)dev; (void)ino; (void)offset; (void)touchlru;
+    return NULL;
+}
+
 
 int vm_check(void)
 {

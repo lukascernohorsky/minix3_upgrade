@@ -16,7 +16,10 @@ cat > "$tmp/test.c" <<'C'
 #define VM_PAGE_SIZE UINT64_C(4096)
 #define MINIX_AMD64_BOOT_ALLOC_LIMIT UINT64_C(0x80000000)
 #define ENOMEM (-12)
+#define E2BIG (-7)
+#define ENOTSUP (-86)
 #define VMCTL_AMD64_EXEC_RECEIPT 54
+#define VMCTL_AMD64_EXIT_RECEIPT 46
 #define SYS_VMCTL 1
 #define VM_PT64_OK 0
 #define PT64_VM_SEALED 3
@@ -120,13 +123,6 @@ static int vfs_image_transition_end(endpoint_t ep)
 }
 static int native_exec_abort_receipts(endpoint_t ep)
 {assert(ep==42);abort_calls++;return abort_result;}
-static int native_exit_receipt(endpoint_t ep,phys_bytes root,int ack)
-{
-    assert(ep==42&&root==0x300000);
-    if (!ack) { assert(!release_tree);exit_checks++;return exit_receipt_result; }
-    assert((unsigned)release_tree==expected_release_count&&exit_checks&&exit_receipt_result==OK&&!exit_acks);
-    exit_acks++;return OK;
-}
 C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
@@ -134,10 +130,20 @@ extract() {
 sed -n '/^enum vm_native_predecessor_kind {/,/^};/p; /^struct vm_native_predecessor_page {/,/^};/p' "$root/minix/servers/vm/region.h" >> "$tmp/test.c"
 awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
-sed -n '/^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
+sed -n '/^struct pt64_exec_retirement_receipt_request {/,/^};/p; /^enum pt64_exec_previous_role {/,/^};/p; /^struct pt64_exit_retirement_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
 cat >> "$tmp/test.c" <<'C'
 static int _kernel_call(int call,message *m)
 {
+    if (m->SVMCTL_PARAM==VMCTL_AMD64_EXIT_RECEIPT) {
+        const struct pt64_exit_retirement_request *exit=m->SVMCTL_PTROOT_V;
+        assert(call==SYS_VMCTL && m->SVMCTL_WHO==42 && !m->SVMCTL_PTROOT && m->SVMCTL_VALUE==sizeof(*exit));
+        assert(exit->root==0x300000 && exit->count==2 && exit->pages[0].va==0x400000 &&
+            exit->pages[0].phys==0x11000 && exit->pages[1].va==0x600000 && exit->pages[1].phys==0x21000);
+        assert(exit->role[0]==PT64_EXEC_PREVIOUS_OWNED && exit->role[1]==PT64_EXEC_PREVIOUS_OWNED);
+        if (!exit->ack) {assert(!release_tree);++exit_checks;return exit_receipt_result;}
+        assert(exit->ack==1 && (unsigned)release_tree==expected_release_count && exit_checks && exit_receipt_result==OK && !exit_acks);
+        ++exit_acks;return OK;
+    }
     const struct pt64_exec_retirement_receipt_request *req=m->SVMCTL_PTROOT_V;
     assert(call==SYS_VMCTL&&m->SVMCTL_PARAM==VMCTL_AMD64_EXEC_RECEIPT&&
         m->SVMCTL_WHO==42&&!m->SVMCTL_PTROOT&&m->SVMCTL_VALUE==sizeof(*req));
@@ -164,6 +170,11 @@ static int map_native_predecessor_inventory(const struct vmproc *p,
         .kind=VM_NATIVE_PREDECESSOR_ANON};
     *count=2;return OK;
 }
+/* These existing ordinary root fixtures contain no live file leaves.
+ * Do not fabricate a successful file-leaf kernel verification. */
+static int pt_verify_native_predecessor_files(struct vmproc *p,
+    const struct vm_native_predecessor_page *pages,size_t count)
+{(void)p;(void)pages;(void)count;return EFAULT;}
 static void fixture_reserve(int slot)
 {
     struct vmproc *old=&retired_execs[slot].image;
@@ -178,10 +189,13 @@ static void fixture_reserve(int slot)
     retired_execs[slot].valid=1;
 }
 C
-sed -n '/^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+sed -n '/^static int native_retired_journal_counts(/,/^}/p; /^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+sed -n '/^static int native_predecessor_exec_projection(/,/^}/p; /^static int native_predecessor_fork_projection(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+sed -n '/^static int native_retirement_inventories_compatible(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 extract pt_release_image_preflight 'static int'
 extract pt_release_image 'static void'
 extract pt_reap_native_exec 'void'
+extract native_exit_receipt 'static int'
 extract pt_release_user_root 'int'
 extract pt_abort_native_exec 'int'
 cat >> "$tmp/test.c" <<'C'
@@ -207,6 +221,50 @@ static void reset(int fork)
 }
 int main(void)
 {
+    /* Ordinary typed metadata accounting: file holes are not physical
+     * frames and a borrowed page is not owned by either user image. */
+    reset(0);
+    uint32_t resident=0,owned=0,borrowed=0;
+    assert(native_retired_journal_counts(&retired_execs[2],&resident,&owned,&borrowed)==OK);
+    assert(resident==2 && owned==2 && borrowed==0);
+    assert(native_retired_journal_release(2)==OK);
+    retired_execs[2].valid=0;
+    const struct vm_native_predecessor_page mixed[]={
+        {.va=0x400000,.phys=0x11000,.kind=VM_NATIVE_PREDECESSOR_PINNED},
+        {.va=0x500000,.phys=0x21000,.kind=VM_NATIVE_PREDECESSOR_ANON},
+        {.va=0x600000,.phys=0x31000,.dev=1,.ino=9,.kind=VM_NATIVE_PREDECESSOR_PRIVATE_COW},
+        {.va=0x601000,.phys=0x41000,.dev=1,.ino=9,.file_offset=4096,.kind=VM_NATIVE_PREDECESSOR_BORROWED},
+        {.va=0x602000,.phys=0x41000,.dev=1,.ino=9,.file_offset=4096,.kind=VM_NATIVE_PREDECESSOR_BORROWED},
+        {.va=0x603000,.dev=1,.ino=9,.file_offset=8192,.kind=VM_NATIVE_PREDECESSOR_FILE_HOLE}
+    };
+    assert(native_retired_journal_reserve(2,42,0x200000,mixed,__arraycount(mixed))==OK);
+    retired_execs[2].valid=1;
+    assert(native_retired_journal_counts(&retired_execs[2],&resident,&owned,&borrowed)==OK);
+    assert(resident==5 && owned==3 && borrowed==2);
+    struct pt64_vm_boot_page exec_pages[PT64_BOOT_BIND_PAGES];
+    struct vm_pt64_user_page fork_pages[PT64_BOOT_BIND_PAGES];
+    unsigned char exec_roles[PT64_BOOT_BIND_PAGES];size_t exec_n=0,fork_n=0;
+    assert(native_predecessor_exec_projection(mixed,__arraycount(mixed),exec_pages,
+        exec_roles,PT64_BOOT_BIND_PAGES,&exec_n)==OK && exec_n==5);
+    assert(exec_roles[0]==PT64_EXEC_PREVIOUS_OWNED && exec_roles[2]==PT64_EXEC_PREVIOUS_OWNED &&
+        exec_roles[3]==PT64_EXEC_PREVIOUS_BORROWED && exec_roles[4]==PT64_EXEC_PREVIOUS_BORROWED);
+    assert(native_predecessor_fork_projection(mixed,__arraycount(mixed),fork_pages,
+        PT64_BOOT_BIND_PAGES,&fork_n)==OK && fork_n==3);
+    assert(fork_pages[2].va==mixed[2].va && fork_pages[2].phys==mixed[2].phys);
+    puts("PASS: exec retains exact resident roles; fork copies only owned leaves, file holes remain lazy");
+    assert(native_retired_journal_release(2)==OK);
+    const struct vm_native_predecessor_page successor[]={
+        {.va=0x400000,.phys=0x51000,.kind=VM_NATIVE_PREDECESSOR_PINNED},
+        {.va=0x500000,.phys=0x61000,.kind=VM_NATIVE_PREDECESSOR_ANON},
+        {.va=0x600000,.phys=0x41000,.dev=1,.ino=9,.file_offset=4096,.kind=VM_NATIVE_PREDECESSOR_BORROWED},
+        {.va=0x601000,.dev=1,.ino=9,.file_offset=8192,.kind=VM_NATIVE_PREDECESSOR_FILE_HOLE}
+    };
+    assert(native_retirement_inventories_compatible(mixed,__arraycount(mixed),
+        successor,__arraycount(successor))==OK);
+    assert(native_retirement_inventories_compatible(successor,__arraycount(successor),
+        mixed,__arraycount(mixed))==OK);
+    puts("PASS: ordinary predecessor and successor share file references without owning one another's frames");
+    puts("PASS: native typed retirement journal distinguishes resident, owned, borrowed and lazy file slots");
     for(int fork=0;fork<2;++fork) {
         reset(fork);
         check_ok=0;pt_reap_native_exec();
@@ -337,6 +395,12 @@ cat > "$tmp/receipt.c" <<'C'
 #define NR_PROCS 4
 #define EPERM (-1)
 #define EBUSY (-16)
+#define EFAULT (-14)
+#define EINVAL (-22)
+#define ENOMEM (-12)
+#define PT64_BOOT_BIND_PAGES 8
+#define NATIVE_RETIRE_OWNED 1
+#define NATIVE_RETIRE_BORROWED 2
 #define OK 0
 #define _ENDPOINT_P(x) ((x)%100)
 typedef int endpoint_t;
@@ -346,48 +410,73 @@ struct proc { endpoint_t p_endpoint; int empty;
 static struct proc slots[NR_PROCS];
 static struct proc *initial_vm=&slots[1], *current;
 static int active=1;
-static struct native_exit_receipt { endpoint_t endpoint; phys_bytes root; int checked; } exit_receipts[NR_PROCS];
+static struct native_exit_receipt { endpoint_t endpoint; phys_bytes root; uint32_t count; int checked; } exit_receipts[NR_PROCS];
+struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
+struct amd64_kernel_user_leaf {uint64_t va,phys;unsigned prot;};
 static struct {struct {uint64_t transaction;} identity;} exec_receipts[NR_PROCS];
 #define get_cpulocal_var(x) current
 #define proc_addr(n) (&slots[n])
 #define isemptyp(p) ((p)->empty)
 static int amd64_boot_kernel_active(void){ return active; }
 C
+sed -n '/^static int private_root_retirement_counts(/,/^}/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/receipt.c"
+sed -n '/^struct pt64_exit_retirement_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/receipt.c"
+awk '/^#define NATIVE_EXIT_JOURNAL_PAGES/{p=1} /^\/\* Per-generation completion/{p=0} p{print}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/receipt.c"
+sed -n '/^static int native_exit_journal_reserve(/,/^}/p; /^static int native_exit_journal_matches(/,/^}/p; /^static void native_exit_journal_release(/,/^}/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/receipt.c"
 awk '/^amd64_boot_exit_receipt\(/ {print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/receipt.c"
 cat >> "$tmp/receipt.c" <<'C'
+static const struct amd64_kernel_user_leaf ordinary_leaves[]={
+    {0x400000,0x10000,4},{0x500000,0x20000,4}
+};
+static const unsigned char ordinary_roles[]={NATIVE_RETIRE_OWNED,NATIVE_RETIRE_BORROWED};
+static int fixture_exit_receipt(endpoint_t ep,phys_bytes root,int ack)
+{
+    struct pt64_exit_retirement_request req={.root=root,.ack=ack,.count=2};
+    for(size_t i=0;i<2;++i){req.pages[i]=(struct pt64_vm_boot_page){ordinary_leaves[i].va,ordinary_leaves[i].phys,ordinary_leaves[i].prot};req.role[i]=ordinary_roles[i];}
+    return amd64_boot_exit_receipt(ep,&req);
+}
 int main(void)
 {
+    const unsigned char roles[]={NATIVE_RETIRE_OWNED,NATIVE_RETIRE_OWNED,
+        NATIVE_RETIRE_OWNED,NATIVE_RETIRE_BORROWED,NATIVE_RETIRE_BORROWED};
+    uint32_t owned=0,borrowed=0;
+    assert(private_root_retirement_counts(roles,sizeof(roles),&owned,&borrowed)==OK);
+    assert(owned==3 && borrowed==2);
+    puts("PASS: kernel independently counts owned and borrowed resident leaf roles");
     const endpoint_t ep=102;
     const phys_bytes root=UINT64_C(0x12345000);
     slots[2].p_endpoint=ep; current=initial_vm;
-    exit_receipts[2]=(struct native_exit_receipt){ep,root,0};
+    assert(native_exit_journal_reserve(2,ordinary_leaves,ordinary_roles,2)==OK);
+    exit_receipts[2]=(struct native_exit_receipt){.endpoint=ep,.root=root,.count=2};
     struct native_exit_receipt saved=exit_receipts[2];
-    assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY); /* not cleared */
+    assert(fixture_exit_receipt(ep,root,0)==EBUSY); /* not cleared */
     slots[2].empty=1;
-    assert(amd64_boot_exit_receipt(ep,root,1)==EPERM); /* no check */
-    assert(amd64_boot_exit_receipt(202,root,0)==EBUSY); /* other generation */
-    assert(amd64_boot_exit_receipt(ep,root+4096,0)==EBUSY);
-    assert(amd64_boot_exit_receipt(101,root,0)==EPERM); /* static slot */
-    assert(amd64_boot_exit_receipt(104,root,0)==EPERM);
-    assert(amd64_boot_exit_receipt(ep,0,0)==EPERM);
-    assert(amd64_boot_exit_receipt(ep,root,2)==EPERM);
-    active=0;assert(amd64_boot_exit_receipt(ep,root,0)==EPERM);active=1;
-    current=&slots[0];assert(amd64_boot_exit_receipt(ep,root,0)==EPERM);current=initial_vm;
-    slots[2].p_seg.p_cr3=root;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3=0;
-    slots[2].p_seg.p_cr3_v=&slots[2];assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_v=NULL;
-    slots[2].p_seg.p_cr3_pages=1;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_pages=0;
-    slots[2].p_seg.p_cr3_phys_bits=32;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_phys_bits=0;
+    assert(fixture_exit_receipt(ep,root,1)==EPERM); /* no check */
+    assert(fixture_exit_receipt(202,root,0)==EBUSY); /* other generation */
+    assert(fixture_exit_receipt(ep,root+4096,0)==EBUSY);
+    assert(fixture_exit_receipt(101,root,0)==EPERM); /* static slot */
+    assert(fixture_exit_receipt(104,root,0)==EPERM);
+    assert(fixture_exit_receipt(ep,0,0)==EPERM);
+    assert(fixture_exit_receipt(ep,root,2)==EPERM);
+    active=0;assert(fixture_exit_receipt(ep,root,0)==EPERM);active=1;
+    current=&slots[0];assert(fixture_exit_receipt(ep,root,0)==EPERM);current=initial_vm;
+    slots[2].p_seg.p_cr3=root;assert(fixture_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3=0;
+    slots[2].p_seg.p_cr3_v=&slots[2];assert(fixture_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_v=NULL;
+    slots[2].p_seg.p_cr3_pages=1;assert(fixture_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_pages=0;
+    slots[2].p_seg.p_cr3_phys_bits=32;assert(fixture_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_phys_bits=0;
     assert(!memcmp(&saved,&exit_receipts[2],sizeof saved));
-    assert(amd64_boot_exit_receipt(ep,root,0)==OK&&exit_receipts[2].checked);
-    assert(amd64_boot_exit_receipt(ep,root,0)==OK); /* retry is harmless */
-    assert(amd64_boot_exit_receipt(ep,root+4096,1)==EBUSY&&exit_receipts[2].root==root);
-    assert(amd64_boot_exit_receipt(ep,root,1)==OK&&!exit_receipts[2].root&&!exit_receipts[2].checked);
-    assert(amd64_boot_exit_receipt(ep,root,1)==EBUSY); /* cannot replay */
+    assert(fixture_exit_receipt(ep,root,0)==OK&&exit_receipts[2].checked);
+    assert(fixture_exit_receipt(ep,root,0)==OK); /* retry is harmless */
+    assert(fixture_exit_receipt(ep,root+4096,1)==EBUSY&&exit_receipts[2].root==root);
+    assert(fixture_exit_receipt(ep,root,1)==OK&&!exit_receipts[2].root&&!exit_receipts[2].checked);
+    assert(fixture_exit_receipt(ep,root,1)==EBUSY); /* cannot replay */
     slots[2].p_endpoint=202;
-    exit_receipts[2]=(struct native_exit_receipt){202,root,0};
-    assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY); /* same root, different generation */
-    assert(amd64_boot_exit_receipt(202,root,0)==OK&&amd64_boot_exit_receipt(202,root,1)==OK);
-    puts("PASS: actual kernel exit receipt requires VM, empty slot, exact generation/root and checked single acknowledgement");
+    assert(native_exit_journal_reserve(2,ordinary_leaves,ordinary_roles,2)==OK);
+    exit_receipts[2]=(struct native_exit_receipt){.endpoint=202,.root=root,.count=2};
+    assert(fixture_exit_receipt(ep,root,0)==EBUSY); /* same root, different generation */
+    assert(fixture_exit_receipt(202,root,0)==OK&&fixture_exit_receipt(202,root,1)==OK);
+    for(size_t i=0;i<NATIVE_EXIT_JOURNAL_PAGES;++i)assert(!exit_journal_owner[i]);
+    puts("PASS: actual kernel exit receipt requires VM, empty slot, exact generation/root and typed leaf inventory before checked acknowledgement");
     return 0;
 }
 C

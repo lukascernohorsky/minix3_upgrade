@@ -114,6 +114,19 @@ static int file_page_matches(struct vmproc *vmp, vir_bytes addr, int write,
 	    (!write || (vr->flags & VR_WRITABLE));
 }
 
+/* Only the original, still-current region can lose its empty placeholder.
+ * The callback retains no region or block pointer across the I/O. */
+static void discard_failed_file_page(struct vmproc *vmp, vir_bytes addr,
+    int write, const struct pending_file_page *expected)
+{
+	struct vir_region *vr;
+
+	if (!file_page_matches(vmp, addr, write, expected))
+		return;
+	vr = map_lookup(vmp, addr, NULL);
+	map_discard_file_placeholder(vr, addr - vr->vaddr);
+}
+
 static void pf_cont(struct vmproc *vmp, message *m, void *arg, void *statearg);
 
 static void handle_memory_continue(struct vmproc *vmp, message *m, void *arg, void *statearg);
@@ -224,6 +237,8 @@ static void pf_cont(struct vmproc *vmp, message *m,
 	if (!vmp || vm_isokendpt(state->ep, &p) != OK ||
 	    vmp != &vmproc[p] || (vmp->vm_flags & VMF_EXITING)) return;
 	if (m->VMV_RESULT != OK) {
+		discard_failed_file_page(vmp, state->vaddr,
+		    PFERR_WRITE(state->err), &state->file);
 		printf("VM: pagefault: file I/O failed for %d\n", state->ep);
 		pagefault_failed(state->ep);
 		return;
@@ -262,6 +277,8 @@ static void handle_memory_continue(struct vmproc *vmp, message *m,
 		return;
 	}
 	if(m->VMV_RESULT != OK) {
+		discard_failed_file_page(vmp, state->mem, state->wrflag,
+		    &state->file);
 		printf("VM: handle_memory_continue: vfs request failed\n");
 		handle_memory_final(state, m->VMV_RESULT);
 		return;

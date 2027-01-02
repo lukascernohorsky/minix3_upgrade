@@ -119,7 +119,7 @@ boot_done() {
     fi
 }
 for seconds in $(seq 1 "$boot_seconds"); do
-    if boot_done||grep -Eq 'NATIVE: BIOS REJECTED|NATIVE: PANIC|NATIVE: CPU EXCEPTION' "$work/kernel.log" 2>/dev/null||
+    if boot_done||grep -Eq 'NATIVE: BIOS REJECTED|NATIVE: PANIC|NATIVE: CPU EXCEPTION|[[:alnum:]_]+\([0-9]+\): panic:' "$work/kernel.log" 2>/dev/null||
         ! kill -0 "$pid" 2>/dev/null; then break; fi
     if [ -n "$probe_pid" ] && ! kill -0 "$probe_pid" 2>/dev/null; then break; fi
     sleep 1

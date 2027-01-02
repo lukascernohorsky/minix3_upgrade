@@ -80,6 +80,7 @@ typedef struct vir_region {
 			struct fdref	*fdref;
 			u64_t	offset;
 			u16_t	clearend;
+			u8_t	shared; /* read-only shared file mapping */
 		} file;
 	} param;
 

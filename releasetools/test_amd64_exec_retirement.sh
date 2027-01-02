@@ -32,6 +32,8 @@ cat > "$tmp/test.c" <<'C'
 #define OK 0
 #define EFAULT (-14)
 #define EBUSY (-16)
+#define EINVAL (-22)
+#define ENOMEM (-12)
 #define RTS_BOOTINHIBIT 1
 #define RTS_VMINHIBIT 2
 #define RTS_RECEIVING 4
@@ -97,8 +99,10 @@ C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 }
-sed -n '/^enum pt64_exec_previous_role {/,/^};/p; /^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
+sed -n '/^enum pt64_exec_previous_role {/,/^};/p; /^struct pt64_exec_retirement_receipt_request {/,/^};/p; /^struct pt64_exit_retirement_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$tmp/test.c"
 sed -n '/^static struct native_exit_receipt {/,/^} exit_receipts\[NR_PROCS\];/p; /^static struct native_exec_receipt {/,/^} exec_receipts\[NR_PROCS\];/p; /^enum native_retire_role {/,/^};/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
+awk '/^#define NATIVE_EXIT_JOURNAL_PAGES/{p=1} /^\/\* Per-generation completion/{p=0} p{print}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
+sed -n '/^static int private_root_retirement_counts(/,/^}/p; /^static int native_exit_journal_reserve(/,/^}/p; /^static int native_exit_journal_matches(/,/^}/p; /^static void native_exit_journal_release(/,/^}/p' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 extract private_root_offset_valid 'static int'
 extract service_slot 'static struct service_root *'
 extract private_root_retire_preflight 'static int'
@@ -118,6 +122,7 @@ static struct service_root *setup(int reverse)
     memset(services,0,sizeof(services));memset(exec_replacements,0,sizeof(exec_replacements));
     memset(procs,0,sizeof(procs));memset(self_frames,0,sizeof(self_frames));
     memset(exec_receipts,0,sizeof(exec_receipts));memset(exit_receipts,0,sizeof(exit_receipts));
+    memset(exit_journal_owner,0,sizeof(exit_journal_owner));memset(exit_journal,0,sizeof(exit_journal));memset(exit_journal_role,0,sizeof(exit_journal_role));
     memset(cache_frames,0,sizeof(cache_frames));memset(cache_readers,0,sizeof(cache_readers));
     memset(tables,0xa5,sizeof(tables));memset(offsets,0,sizeof(offsets));released_roots.count=0;
     boot=(struct amd64_boot_vm){.base=16*PAGE,.alias=(uintptr_t)tables,
@@ -283,11 +288,14 @@ int main(void)
         assert(!marked(10*PAGE)&&!marked(11*PAGE)&&!marked(12*PAGE));
         proc_ptr=initial_vm;
         struct pt64_exec_retirement_receipt_request receipt=exec_receipts[2].identity;
-        assert(amd64_boot_exit_receipt(p->p_endpoint,current_root,0)==OK);
+        struct pt64_exit_retirement_request exit_req={.root=current_root,.count=1,
+            .pages={{0x400000,12*PAGE,AMD64_ROOT_USER}},.role={NATIVE_RETIRE_OWNED}};
+        assert(amd64_boot_exit_receipt(p->p_endpoint,&exit_req)==OK);
         assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
         receipt.ack=1;
         assert(amd64_boot_exec_receipt(p->p_endpoint,&receipt)==OK);
-        assert(amd64_boot_exit_receipt(p->p_endpoint,current_root,1)==OK);
+        exit_req.ack=1;
+        assert(amd64_boot_exit_receipt(p->p_endpoint,&exit_req)==OK);
         assert(!exec_receipts[2].identity.transaction&&!exit_receipts[2].root);
         assert(released_roots.count==2);
     }

@@ -86,6 +86,7 @@ sh releasetools/test_fsdriver_builtin_peek.sh
 sh releasetools/test_lmfs_peek_status.sh
 sh releasetools/test_amd64_canonical_cache.sh
 sh releasetools/test_vm_file_page_ownership.sh
+sh releasetools/test_amd64_native_file_leaf_lifecycle.sh
 sh releasetools/test_vm_file_io_completion.sh
 sh releasetools/test_vm_prefix_unmap.sh
 sh releasetools/test_amd64_stripped_service.sh

@@ -110,6 +110,17 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
     return OK;
 }
 
+/* Internal one-page transfer for the already checked native COW fault.
+ * It is not a kernel call and grants no general physical-copy authority. */
+int
+amd64_boot_cache_cow_transfer(struct proc *p,uint64_t va,void *page,int write)
+{
+    if (!page || get_cpulocal_var(proc_ptr)!=proc_addr(VM_PROC_NR) ||
+        (write!=0 && write!=1) || !amd64_boot_fault_allows_cache_cow(p,va))
+        return EPERM;
+    return copy_vm(p,va,page,AMD64_BOOTSTRAP_PAGE_SIZE,write);
+}
+
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 int
 amd64_test_script_matches(struct proc *p, vir_bytes address,

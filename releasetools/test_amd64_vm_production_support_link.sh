@@ -82,6 +82,11 @@ source_list()
 query "$vm" -V '${LDADD}' > "$work/link-order"
 test "$(cat "$work/link-order")" = '-nodefaultlibs -lsys -lexec -lsys -lminc'
 mkdir "$work/vm" "$work/sys" "$work/exec"
+case "${X86_VM_FILE_MMAP_TRIAL:-no}" in
+    no) file_mmap_trial=;;
+    yes) test "$partial" = yes || exit 2; file_mmap_trial=-DMINIX_AMD64_NATIVE_FILE_MMAP_TRIAL;;
+    *) echo 'X86_VM_FILE_MMAP_TRIAL must be yes or no' >&2; exit 2;;
+esac
 source_list "$vm" "$work/vm.sources"
 test "$(wc -l < "$work/vm.sources")" = 32
 test "$(grep -Fxc phys_owner.c "$work/vm.sources")" -eq 1
@@ -94,7 +99,7 @@ while IFS= read -r name; do
     if [ -f "$vm/$name" ]; then src="$vm/$name"; else src="$vm/arch/x86_64/$name"; fi
     test -f "$src"
     obj="$work/vm/${name%.c}.o"
-    compile -I"$vm" -I"$vm/arch/x86_64" -c "$src" -o "$obj"
+    compile $file_mmap_trial -I"$vm" -I"$vm/arch/x86_64" -c "$src" -o "$obj"
     check_object "$obj"; set -- "$@" "$obj"
 done < "$work/vm.sources"
 "$target_ld" -m "$emu" -r "$@" -o "$work/vm.rel"

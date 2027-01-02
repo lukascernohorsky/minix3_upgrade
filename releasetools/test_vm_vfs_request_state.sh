@@ -230,6 +230,34 @@ int main(void)
     assert(sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==30);
     reply();
     assert(!allocs && !active && !first_queued && !last_queued);
+    /* Two ordinary exec mappings may retain distinct VM descriptors
+     * for the same inode. An exact owned descriptor must be selected
+     * before the inode-dedup fallback, independent of list order. */
+    for (unsigned round=0; round<32; ++round) {
+        fail_after=-1;
+        struct vir_region left={.parent=&vmproc[1]},right={.parent=&vmproc[1]},
+            same={.parent=&vmproc[1]};
+        struct fdref *first=fdref_dedup_or_new(123,456,30,0,NULL);
+        assert(first);fdref_ref(first,&left);
+        struct fdref *second=fdref_dedup_or_new(123,456,31,0,NULL);
+        assert(second && second!=first);fdref_ref(second,&right);
+        assert(fdrefs==second && second->next==first && allocs==4);
+        assert(fdref_dedup_or_new(123,456,30,1,&adopted)==first && adopted);
+        fdref_ref(first,&same);
+        assert(fdref_dedup_or_new(123,456,31,1,&adopted)==second && adopted);
+        assert(fdref_dedup_or_new(123,456,32,1,&adopted)==second && !adopted);
+        fdref_deref(&left);
+        assert(first->refcount==1 && allocs==4);
+        fdref_deref(&right);
+        assert(sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==31);
+        reply();
+        assert(first->refcount==1 && allocs==2 && fdrefs==first);
+        fdref_deref(&same);
+        assert(sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==30);
+        reply();
+        assert(!fdrefs && !allocs && !active && !first_queued && !last_queued);
+    }
+    puts("PASS: exact ordinary file descriptor reuse precedes inode deduplication (32 lifecycles)");
     /* Do not dispatch queued reads/lookups for a process that has exited.
      * Preserve an unrelated live request and the descriptor close, and
      * place any callback-enqueued work after existing queued requests. */

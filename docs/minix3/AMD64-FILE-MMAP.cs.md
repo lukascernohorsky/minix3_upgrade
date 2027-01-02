@@ -925,3 +925,146 @@ build/IPC kontroly lokálně prošly. Produkční jednotky byly přeloženy GCC
 na ELF32/ELF64 s oddělenými staged hlavičkami IPC56/IPC120. Tato změna
 nezapíná nativní suspend/resume kernelových volání, veřejný souborový mmap,
 zápis sdílených stránek ani kvalifikaci SATA.
+
+## Sdílené čtení a soukromé COW
+
+Společný souborový region nově zachovává explicitní sdílený režim pouze
+pro čtení při kopírování i rozdělení regionu. Obsluha souborového page faultu
+smí nahradit souborovou stránku soukromými anonymními daty pouze u
+soukromého mapování; zapisovatelné sdílené mapování a nulování konce
+sdílené stránky zůstávají nepodporované. Po neúspěšném asynchronním čtení
+se uvolní prázdný záznam stránky, nikoli platná data nebo odkaz na soubor.
+
+Hostitelský test používá skutečnou obsluhu souborového page faultu pro dvě
+mapování téže stránky cache, přečte obě, provede soukromé COW, změní
+soukromý bajt a ověří původní hodnotu ve sdíleném mapování. Kopie sdíleného
+regionu zachová režim i životní cyklus reference na soubor. Běžných 32
+cyklů prošlo v obou host modelech s UBSan i bez něj. Produkční jednotky
+se sestavily jako ELF32 IPC56 a ELF64 IPC56/120. Jde o korektnost společné
+VM, nikoli úspěšné nativní mmap nebo instalaci na SATA. Omezení uzavřeného
+kořene a samostatné ověření nativního životního cyklu zůstávají v platnosti.
+
+Příznak nulování konce soukromé stránky programu patří původní poslední
+stránce souborového regionu. Úspěšné odmapování konce jej po odebrání listů
+tabulky stránek zruší před uvolněním referencí; odmapování začátku nadále
+posouvá souborový offset a ponechá původní konec. Při neúspěšném odebrání
+se žádné z těchto metadat nezmění. Společný vstup mapování odmítne délku
+nulování přesahující poslední stránku před úpravou regionu. Běžné testy
+rozdělení a uzavření ověřují oba offsety, nulování jen v pravé části,
+zachování sdíleného režimu a vyřazení poslední reference na deskriptor.
+Testy skutečného kódu pro začátek i konec prošly po 64 cyklech s UBSan i
+bez něj a kompletní VM o 32 jednotkách se slinkovala pro oba IPC profily.
+Kontrola nativního souborového mapování do uzavřeného kořene se nemění.
+
+Samostatně převzaté souborové reference exec mohou korektně držet více
+VM deskriptorů stejného inode. Vyhledání nyní nejprve hledá přesný již
+vlastněný deskriptor, teprve poté možnost deduplikace podle inode; za
+uzavření odpovídá původní požadavek pouze u skutečně nového duplikátu.
+Běžný test fronty ověřuje oba ponechané deskriptory, přesné opakované
+použití, deduplikaci a samostatná poslední uzavření po 32 cyklech v obou
+hostitelských IPC šířkách s UBSan i bez něj. Nevzniká oprávnění k zápisu
+sdíleného mapování ani nový nativní příkaz mapování.
+
+Předchozí kandidát životního cyklu regionů (bez poslední změny deskriptorů)
+prošel skutečným lokálním QEMU IPC56 bootem a autentizací přes BIOS i EFI
+včetně skutečného shellu s UID 1001 a kontroly a úklidu souboru v RAM přes
+BIOS. Šlo pouze o regresi autentizovaného RAM rootu; souborové mmap,
+instalátor a restart ze SATA v této regresi nebyly spuštěny a nadále jsou
+samostatnými podmínkami přijetí.
+Stejná skutečná autentizovaná regrese IPC56 přes BIOS i EFI následně
+prošla i s opravou přesných deskriptorů; kompletní VM IPC120 se rovněž
+slinkovala. Při těchto testech RAM rootu nebyla změněna ani testována
+nativní podpora souborového mapování.
+
+## Nativní publikace a předběžná kontrola uvolnění listů
+
+Existující nativní operace publikace listu cache u nové stránky navíc
+ověřuje přesný aktuální záznam cache souboru: identitu souboru, offset,
+referenci cache a nativní pin. Opětovné ověření dříve publikovaného listu
+používá nezávislou kontrolu jádra a nevyžaduje, aby cache ještě existovala.
+Před odmapováním nativního souborového rozsahu VM ověří každý vypůjčený
+list touto kontrolou, potvrdí prázdné stránky a rozliší soukromé COW.
+Neúspěšná předběžná kontrola ponechá metadata i fyzické reference beze
+změny; existující kernelové operace mapování a uvolnění i jejich podmínky
+přijetí zůstávají zachovány. Běžný host test pracuje s načtením a vyřazením
+cache, ověřením živé vypůjčené reference, prázdnou stránkou a soukromým
+COW ve 32 cyklech s UBSan i bez něj. Tato změna ještě neaktivuje souborové
+mapování v uzavřeném kořeni; před změnou kontroly přijetí je nutné
+samostatně kvalifikovat úplný životní cyklus fork/exec/exit.
+
+Nativní účetnictví potvrzení vyřazení nyní odvozuje počty z typovaného
+žurnálu předchůdce. Obsazený vypůjčený list souboru je reference, nikoli
+vlastněný fyzický rámec; prázdná souborová stránka se do obsazených
+nepočítá. Jádro nezávisle odvozuje vlastní a vypůjčené počty z ověřených
+rolí fyzických listů při přípravě a dokončení exec a porovná je se
+zaznamenaným potvrzením. Stávající odmítnutí vypůjčených předchůdců při
+přijetí exec zůstává zachováno. Běžné host testy zahrnují oba modely počtů,
+dvě vypůjčená mapování téže stránky a prázdnou stránku; prošly běžně i
+pod UBSan. Obě skutečná jádra NBMake IPC se slinkovala bez nevyřešených
+symbolů. Oddělená boot fixture výslovně neumožňuje dodat záznam cache,
+takže ověřuje linkování nových závislostí bez předstírání souborového mmap.
+Úplné přijetí typovaného fork/exec/exit a skutečné guest mmap zatím nejsou
+kvalifikované.
+Současný kandidát nativní předběžné kontroly a typovaných potvrzení prošel
+skutečnou lokální autentizovanou regresí RAM rootu v QEMU s IPC56 přes
+produkční BIOS i EFI s přestavěným jádrem a VM, včetně skutečného shellu s
+UID 1001. Tím je ověřena stávající přijatá běhová cesta; souborové mmap
+nebylo při této regresi nativně aktivováno.
+
+## Typované předání fork, exec a exit (lokální kvalifikace)
+
+Nativní životní cyklus nově používá typovanou projekci předchůdce pro
+exec s přesnými rolemi obsazených listů nezávisle zkontrolovanými jádrem,
+přípravu odděleného fork s děděním čistých souborových regionů a kopírováním
+pouze soukromých COW dat a přesný žurnál vyřazeného kořene v jádře pro exit.
+Ten se musí shodovat s inventářem VM (virtuální a fyzická adresa, ochrana,
+role) před uvolněním a také před povolením opakovaného použití slotu.
+Vypůjčená reference souboru není soukromým rámcem k uvolnění. Nedostatek
+kapacity omezeného žurnálu se zjistí před vyřazením kořene. Nemění se
+velikost IPC zprávy ani v kompaktním, ani v rozšířeném profilu.
+
+Běžné lokální testy pokrývají kombinaci soukromých a sdílených regionů,
+prázdné souborové stránky potomka, reference deskriptorů, předání vlastnictví
+COW, porovnání potvrzení předchůdce/exit a nezávislý plán kopií v jádře.
+Samostatná volba zkušebního sestavení `X86_VM_FILE_MMAP_TRIAL=yes` povoluje
+skutečné omezené nativní mapování pro lokální kvalifikaci: vlastní mapování
+čitelných běžných souborů, `MAP_SHARED` pouze ke čtení, `MAP_PRIVATE` ke
+čtení nebo čtení a zápisu; bez pevných adres, spustitelných či cizích
+mapování a zapisovatelného MAP_SHARED. Stávající autorizace deskriptoru
+VFS a kontroly výjimky a listů jádra zůstávají. Výchozí sestavení nativní
+souborové mmap stále odmítá, dokud skutečný guest a instalace neprojdou.
+
+První skutečná zkouška BIOS instalačního kořene s IPC56 prošla původním
+voláním sdíleného mmap, čtením sdílených stránek, prvním běžným fork se
+souborovými mapováními i případy odmapování až k soukromému `COW_WRITE`;
+proces poté dostal SIGSEGV. Samostatný MFS test prošel. Nativní jádro
+neimplementuje obecnou fyzickou kopii fyzická→fyzická paměť, proto v pokusném
+souborovém COW již ověřená kernelová operace kopíruje jedinou přesně
+zkontrolovanou stránku do soukromého cíle. Používá existující doručenou
+výjimku zápisu a ověřený virtuální přenos, nikoli nové obecné oprávnění
+ke kopii fyzické paměti. Při chybě zápisu do cíle se před návratem obnoví
+původní list pouze ke čtení; role cache i čtenářů se nezmění. Běžný lokální
+test jádra ověřuje správný obsah kopie i návrat po chybě cíle. Skutečné
+guest COW zatím čeká na ověření.
+Další skutečná lokální zkouška s kopií v rámci ověřené COW výjimky dosáhla
+`map_exec_regions_reparent` a zastavila se na staré aserci připouštějící
+jen připnuté a anonymní regiony. Běžný exec přesouvá kontejner metadat VM,
+nikoli vlastnictví deskriptorů a fyzických referencí samotných stránek.
+Přesun regionů nově zahrnuje ověřený souborový typ se zachovanou referencí
+na soubor; běžný test potvrzuje změnu vlastníka regionu při zachování
+souborové reference, vypůjčené stránky, soukromé COW stránky i prázdného
+místa uvnitř regionu.
+
+Třetí skutečná lokální zkouška BIOS instalačního kořene s IPC56 skončila
+`ARCHIVEQA_FILE_MMAP_OK` i `ARCHIVEQA_INSTALL_MFS_OK`. Stávající hostovaný
+test v guestu prošel čtením sdílených stránek, odmapováním, soukromým COW,
+životním cyklem fork a exec i kontrolou nezměněných dat souboru. Samostatný
+instalační test MFS na obrazu v RAM prošel mkfs, porovnáním bajtů a fsck
+pouze pro čtení pod UID 1001. Jde o skutečné guest mmap s výslovně povolenou
+zkušební volbou, nikoli instalaci na SATA ani kvalifikaci všech možných
+příznaků mmap. Následně prošel stejným skutečným BIOS instalačním testem
+i samostatně sestavený IPC120 s oběma značkami úspěchu a normálním
+ukončením. Oba profily jsou tím ověřené pro stávající instalační test
+s výslovně povolenou zkušební volbou. První zápis do dosud nenačtené
+soukromé stránky a zapisovatelný MAP_SHARED nejsou součástí tohoto
+ověření; výchozí povolení a instalace na SATA vyžadují další kvalifikaci.

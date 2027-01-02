@@ -24,6 +24,7 @@ static int mappedfile_sanitycheck(struct phys_region *pr, const char *file, int 
 static int mappedfile_writable(struct phys_region *pr);
 static int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr);
 static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len);
+static void mappedfile_highshrink(struct vir_region *vr, vir_bytes len);
 static void mappedfile_delete(struct vir_region *region);
 static int mappedfile_pt_flags(struct vir_region *vr);
 
@@ -36,6 +37,7 @@ struct mem_type mem_type_mappedfile = {
 	.writable = mappedfile_writable,
 	.ev_split = mappedfile_split,
 	.ev_lowshrink = mappedfile_lowshrink,
+	.ev_highshrink = mappedfile_highshrink,
 	.ev_delete = mappedfile_delete,
 	.pt_flags = mappedfile_pt_flags,
 };
@@ -68,6 +70,10 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 	void *state, int statelen, int *io)
 {
 	int procfd = region->param.file.fdref->fd;
+
+	/* Shared file mappings are currently read-only. Only a private
+	 * mapping may replace file backing with an anonymous COW page. */
+	if (region->param.file.shared && write) return EACCES;
 
 	assert(ph->ph->refcount > 0);
 	assert(region->param.file.inited);
@@ -168,13 +174,16 @@ int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr)
 }
 
 int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclosefd,
-	int *adopted)
+	dev_t dev, ino_t ino, u16_t clearend, int shared, int prefill,
+	int mayclosefd, int *adopted)
 {
 	vir_bytes vaddr;
 	struct fdref *newref;
 
 	if (dev == NO_DEV) return EINVAL;
+	/* No writeback or shared executable-tail COW is implemented here. */
+	if (shared && (clearend || (region->flags & VR_WRITABLE)))
+		return ENXIO;
 	newref = fdref_dedup_or_new(ino, dev, fd, mayclosefd, adopted);
 	if (!newref) return ENOMEM;
 	assert(!region->param.file.inited);
@@ -182,6 +191,7 @@ int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
 	fdref_ref(newref, region);
 	region->param.file.offset = offset;
 	region->param.file.clearend = clearend;
+	region->param.file.shared = shared != 0;
 	region->param.file.inited = 1;
 
 	if(!prefill) return OK;
@@ -239,6 +249,7 @@ int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
 static void mappedfile_split(struct vmproc *vmp, struct vir_region *vr,
 	struct vir_region *r1, struct vir_region *r2)
 {
+	(void)vmp;
 	assert(!r1->param.file.inited);
 	assert(!r2->param.file.inited);
 	assert(vr->param.file.inited);
@@ -264,6 +275,16 @@ static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len)
 {
 	assert(vr->param.file.inited);
 	vr->param.file.offset += len;
+}
+
+/* The private executable tail belongs to the original last page. Removing
+ * a page-aligned suffix removes that tail, rather than moving its zeroing
+ * instruction to an earlier file page. */
+static void mappedfile_highshrink(struct vir_region *vr, vir_bytes len)
+{
+	assert(vr->param.file.inited);
+	assert(len && len < vr->length && !(len % VM_PAGE_SIZE));
+	vr->param.file.clearend = 0;
 }
 
 static void mappedfile_delete(struct vir_region *region)

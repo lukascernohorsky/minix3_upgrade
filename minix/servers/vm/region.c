@@ -652,12 +652,16 @@ static int native_anon_holes_allowed(const struct vmproc *vmp)
         !vmp->vm_boot;
 }
 
+static int native_borrowed_file_slot(struct vir_region *,vir_bytes,
+    struct vm_native_borrowed_file_ref *);
+
 /* Preserve the parent's exact virtual region topology across detached fork
  * preparation. The existing clone transaction copied only resident leaves;
  * it must not merge adjacent independently allocated regions merely because
  * their protections match. Empty anonymous slots consume no copied leaf.
- * All copied payload frames still belong to the detached tree. File-backed
- * regions remain refused until descriptor and shared ownership are ready. */
+ * All copied payload frames still belong to the detached tree. File
+ * backing is inherited as a reference; clean borrowed pages become lazy
+ * child slots and only private COW payloads have to be copied. */
 int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     const struct vm_pt64_user_page *pages,size_t count)
 {
@@ -673,13 +677,12 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
         (child->vm_flags&VMF_EXITING) ||
         child->vm_pt.state!=PT64_VM_INACTIVE ||
         region_search_root(&child->vm_regions_avl) || child->vm_total ||
-        !native_region_pages_valid(pages,count) ||
-        parent->vm_total!=count*VM_PAGE_SIZE) return EINVAL;
+        !native_region_pages_valid(pages,count)) return EINVAL;
 
     /* Validate the complete source topology before allocating child
      * metadata. The parent inventory and detached leaf array are sorted
      * independently; require exactly one copied leaf per resident slot. */
-    size_t i=0;
+    size_t i=0,borrowed=0;
     region_iter it;
     struct vir_region *vr;
     region_start_iter_least(&parent->vm_regions_avl,&it);
@@ -689,8 +692,22 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
             vr->vaddr>=kernel_boot_info.user_end ||
             vr->length>kernel_boot_info.user_end-vr->vaddr) return EFAULT;
         int anon=vr->def_memtype==&mem_type_anon;
+        int file=vr->def_memtype==&mem_type_mappedfile;
         unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
-        if (anon) {
+        if (file) {
+            const struct fdref *fd=vr->param.file.fdref;
+            if (!native_anon_holes_allowed(parent) || !vr->param.file.inited ||
+                !fd || fd->fd<0 || fd->refcount<=0 || !fd->close_request ||
+                fd->dev==NO_DEV || fd->ino==VMC_NO_INODE || vr->param.file.clearend ||
+                (vr->flags!=0 && vr->flags!=VR_WRITABLE) ||
+                (vr->param.file.shared && (vr->flags&VR_WRITABLE)) ||
+                vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
+                vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
+                vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr ||
+                vr->param.file.offset%VM_PAGE_SIZE || vr->param.file.offset>INT64_MAX ||
+                vr->length>(u64_t)INT64_MAX-vr->param.file.offset)
+                return EFAULT;
+        } else if (anon) {
             if (vr->flags!=(VR_ANON|VR_WRITABLE) ||
                 vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
                 vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
@@ -710,8 +727,17 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
                  * slot does not describe a resident kernel leaf. */
                 continue;
             }
+            if (file && (!pr || pr->memtype==&mem_type_mappedfile)) {
+                struct vm_native_borrowed_file_ref ref;
+                if (native_borrowed_file_slot(vr,off,&ref)!=OK) return EFAULT;
+                if (ref.kind==VM_NATIVE_BORROWED_RESIDENT &&
+                    ++borrowed>PT64_BOOT_BIND_PAGES-count) return E2BIG;
+                continue;
+            }
+            if (file && (vr->param.file.shared || !(vr->flags&VR_WRITABLE) ||
+                !pr || !pr->ph || pr->ph->flags)) return EFAULT;
             if (i>=count || !pb_exclusive_mapping(pr) || pr->parent!=vr ||
-                pr->offset!=off || pr->memtype!=vr->def_memtype ||
+                pr->offset!=off || pr->memtype!=(file ? &mem_type_anon : vr->def_memtype) ||
                 !pr->ph->phys || pr->ph->phys==MAP_NONE ||
                 pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
                 pr->ph->phys%VM_PAGE_SIZE ||
@@ -721,7 +747,7 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
         }
         region_incr_iter(&it);
     }
-    if (i!=count) return EFAULT;
+    if (i!=count || parent->vm_total!=(count+borrowed)*VM_PAGE_SIZE) return EFAULT;
 
     /* The original payload owner is the construction tree. Stage only
      * metadata references; on any allocation failure clear these without
@@ -731,15 +757,21 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     region_start_iter_least(&parent->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
         int anon=vr->def_memtype==&mem_type_anon;
-        unsigned flags=boot_region_flags(anon ? VM_PT64_USER|VM_PT64_WRITE : pages[i].prot);
+        int file=vr->def_memtype==&mem_type_mappedfile;
+        unsigned flags=file ? vr->flags :
+            boot_region_flags(anon ? VM_PT64_USER|VM_PT64_WRITE : pages[i].prot);
         if (anon || (vr->flags&VR_BOOT_FORK_ANON))
             flags|=VR_BOOT_FORK_ANON;
         struct vir_region *copy=region_new(child,vr->vaddr,vr->length,
-            flags,&boot_pinned_type);
+            flags,file ? &mem_type_mappedfile : &boot_pinned_type);
         if (!copy) goto nomem;
+        if (file && (!vr->def_memtype->ev_copy || vr->def_memtype->ev_copy(vr,copy)!=OK))
+            panic("VM: validated file reference copy invariant");
         region_insert(&child->vm_regions_avl,copy);
         for (vir_bytes off=0;off<copy->length;off+=VM_PAGE_SIZE) {
-            if (anon && !physblock_get(vr,off)) continue;
+            struct phys_region *source=physblock_get(vr,off);
+            if ((anon && !source) || (file &&
+                (!source || source->memtype==&mem_type_mappedfile))) continue;
             struct phys_block *pb=pb_new(MAP_NONE);
             if (!pb) goto nomem;
             if (!pb_reference(pb,off,copy,&boot_pinned_type)) {
@@ -754,7 +786,7 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     assert(i==count);
     return OK;
 nomem:
-    map_boot_regions_clear(child);
+    map_fork_regions_discard(child);
     child->vm_total_max=previous_max;
     return ENOMEM;
 }
@@ -780,8 +812,13 @@ int map_fork_regions_transfer(struct vmproc *child,
         struct phys_region *pr=NULL;
         struct vir_region *vr=map_lookup(child,pages[i].va,&pr);
         struct vm_pt64_mapping leaf;
-        if (!vr || vr->parent!=child || vr->def_memtype!=&boot_pinned_type ||
-            !boot_pinned_region_flags_match(child,vr,pages[i].prot) ||
+        if (!vr || vr->parent!=child) return EFAULT;
+        int file=vr->def_memtype==&mem_type_mappedfile;
+        if ((!file && (vr->def_memtype!=&boot_pinned_type ||
+                !boot_pinned_region_flags_match(child,vr,pages[i].prot))) ||
+            (file && (!vr->param.file.inited || !vr->param.file.fdref ||
+                vr->param.file.shared || vr->flags!=VR_WRITABLE ||
+                pages[i].prot!=(VM_PT64_USER|VM_PT64_WRITE))) ||
             !pb_exclusive_mapping(pr) || pr->parent!=vr ||
             pr->memtype!=&boot_pinned_type || pr->ph->phys!=pages[i].phys ||
             vm_pt64_lookup(&child->vm_pt.pt_tree,pages[i].va,&leaf)!=VM_PT64_OK ||
@@ -793,7 +830,7 @@ int map_fork_regions_transfer(struct vmproc *child,
         struct phys_region *pr=NULL;
         struct vir_region *vr=map_lookup(child,pages[i].va,&pr);
         assert(vr && pr);
-        if (!(vr->flags&VR_BOOT_FORK_ANON)) {
+        if (!(vr->flags&VR_BOOT_FORK_ANON) && vr->def_memtype!=&mem_type_mappedfile) {
             retained[keep++]=pages[i];
             continue;
         }
@@ -858,10 +895,17 @@ void map_exec_regions_reparent(struct vmproc *vmp)
     struct vir_region *vr;
     region_start_iter_least(&vmp->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
-        /* Only the preflighted pinned and private anonymous regions can
-         * move with an exec image. No mappings or references change. */
+        /* Preflight has captured the typed inventory of the image.
+         * The move changes only the region's address-space owner. File
+         * references and per-page owners remain attached to the region,
+         * including clean borrowed pages, private COW and lazy holes. */
         assert(vr->def_memtype==&boot_pinned_type ||
-            vr->def_memtype==&mem_type_anon);
+            vr->def_memtype==&mem_type_anon ||
+            vr->def_memtype==&mem_type_mappedfile);
+        if (vr->def_memtype==&mem_type_mappedfile) {
+            assert(vr->param.file.inited && vr->param.file.fdref &&
+                vr->param.file.fdref->refcount>0);
+        }
         vr->parent=vmp;
         region_incr_iter(&it);
     }
@@ -1375,6 +1419,25 @@ void map_discard_unbacked_file_region(struct vir_region *region)
 	region_remove(&region->parent->vm_regions_avl, region->vaddr);
 	if (free_region(region, 0)!=OK)
 		panic("VM: unbacked file region rollback");
+}
+
+/* A completed, unsuccessful file read leaves no backing page. Drop its
+ * empty slot through the normal region-reference destructor. Keep resident
+ * pages and the file reference itself: another access may retry normally. */
+void map_discard_file_placeholder(struct vir_region *region, vir_bytes offset)
+{
+	struct phys_region *pr;
+
+	if (!region || region->def_memtype != &mem_type_mappedfile ||
+	    offset >= region->length)
+		return;
+	offset -= offset % VM_PAGE_SIZE;
+	pr = physblock_get(region, offset);
+	if (!pr || pr->memtype != &mem_type_mappedfile ||
+	    pr->ph->phys != MAP_NONE)
+		return;
+	pb_unreferenced(region, pr, 1);
+	SLABFREE(pr);
 }
 
 /*========================================================================*
@@ -1905,7 +1968,7 @@ int map_region_extend_upto_v(struct vmproc *vmp, vir_bytes v)
 int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 	vir_bytes offset, vir_bytes len)
 {
-/* Shrink the region by 'len' bytes, from the start. Unreference
+/* Shrink the region by 'len' bytes, from either end. Unreference
  * memory it used to reference if any.
  */
 	vir_bytes regionstart;
@@ -1934,6 +1997,8 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 
 	if (prefix)
 		r->def_memtype->ev_lowshrink(r, len);
+	else if (len < r->length && r->def_memtype->ev_highshrink)
+		r->def_memtype->ev_highshrink(r, len);
 	map_subfree(r, offset, len);
 
 	/* if unmap was at start/end of this region, it actually shrinks */

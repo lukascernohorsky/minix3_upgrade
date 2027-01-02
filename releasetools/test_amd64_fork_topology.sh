@@ -60,8 +60,10 @@ struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
 struct vm_pt64_mapping {uint64_t phys;unsigned prot;};
 struct vm_pt64 {struct pt64_vm_boot_page pages[5];int present[5];};
 typedef struct {int state;struct vm_pt64 pt_tree;} pt_t;
-typedef struct mem_type {int dummy;} mem_type_t;
-static mem_type_t boot_pinned_type,mem_type_anon,mem_type_mappedfile;
+struct vir_region;
+typedef struct mem_type {int (*ev_copy)(struct vir_region *,struct vir_region *);} mem_type_t;
+static int fixture_file_copy(struct vir_region *,struct vir_region *);
+static mem_type_t boot_pinned_type,mem_type_anon,mem_type_mappedfile={fixture_file_copy};
 struct fdref {int fd,refcount;unsigned dev,ino;void *close_request;};
 struct phys_block;
 struct phys_region {
@@ -78,7 +80,7 @@ struct vir_region {
     unsigned flags;
     mem_type_t *def_memtype;
     struct phys_region **physblocks;
-    struct {struct {int inited;struct fdref *fdref;u64_t offset;unsigned clearend;} file;} param;
+    struct {struct {int inited;struct fdref *fdref;u64_t offset;unsigned clearend,shared;} file;} param;
 };
 typedef struct {struct vir_region *r[8];size_t n;} avl_t;
 typedef avl_t region_avl;
@@ -90,6 +92,8 @@ struct vmproc {
     vir_bytes vm_total,vm_total_max;
     avl_t vm_regions_avl;
 };
+static int fixture_file_copy(struct vir_region *old,struct vir_region *copy)
+{assert(old->param.file.inited && old->param.file.fdref);copy->param.file=old->param.file;++copy->param.file.fdref->refcount;return OK;}
 static struct vmproc vmproc[NR_PROCS];
 static struct retired_exec_slot {struct vmproc image;int valid;size_t journal_count;endpoint_t journal_endpoint;phys_bytes journal_root,journal_new_root;uint64_t journal_transaction;} retired_execs[NR_PROCS];
 static struct {uint64_t user_end;} kernel_boot_info={UINT64_C(1)<<47};
@@ -193,6 +197,9 @@ static int map_free(struct vir_region *r)
         r->parent->vm_total-=VM_PAGE_SIZE;
         release(pr->ph);release(pr);
     }
+    if (r->def_memtype==&mem_type_mappedfile && r->param.file.inited) {
+        assert(r->param.file.fdref && r->param.file.fdref->refcount>0);--r->param.file.fdref->refcount;
+    }
     release(r->physblocks);release(r);return OK;
 }
 static int vm_native_rs_image(struct vmproc *p){(void)p;return 0;}
@@ -239,25 +246,29 @@ awk '/^static unsigned boot_region_flags\(/{p=1}
     p{print}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int native_anon_holes_allowed\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
+sed -n '/^enum vm_native_borrowed_kind {/,/^};/p; /^struct vm_native_borrowed_file_ref {/,/^};/p' \
+    "$root/minix/servers/vm/region.h" >> "$work/test.c"
+printf '%s\n' 'static int native_borrowed_file_slot(struct vir_region *,vir_bytes,struct vm_native_borrowed_file_ref *);' \
+    'void map_fork_regions_discard(struct vmproc *);' >> "$work/test.c"
 awk '/^int map_fork_regions_add\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^int map_fork_regions_transfer\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^void map_fork_regions_discard\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
-sed -n '/^enum vm_native_borrowed_kind {/,/^};/p; /^struct vm_native_borrowed_file_ref {/,/^};/p' \
-    "$root/minix/servers/vm/region.h" >> "$work/test.c"
+sed -n '/^void map_exec_regions_reparent(/,/^}/p' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 sed -n '/^enum vm_native_predecessor_kind {/,/^};/p; /^struct vm_native_predecessor_page {/,/^};/p' "$root/minix/servers/vm/region.h" >> "$work/test.c"
 printf 'const struct vmproc *\n' >> "$work/test.c"
 sed -n '/^pt_native_retired_metadata_at(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
-sed -n '/^static int native_borrowed_file_slot(/,/^}/p; /^int map_native_borrowed_file_inventory(/,/^}/p' \
+awk '/^static int native_borrowed_file_slot\(/{n++;if(n==2)p=1} p{print} p&&/^}/{p=0} END{if(n!=2)exit 1}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
+sed -n '/^int map_native_borrowed_file_inventory(/,/^}/p' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 sed -n '/^int map_native_predecessor_inventory(/,/^}/p' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^#define NATIVE_RETIRED_JOURNAL_PAGES/{p=1} /^static int native_retired_journal_reserve\(/{p=0} p{print}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int native_retired_journal_reserve(/,/^}/p; /^static int native_retired_journal_matches(/,/^}/p; /^static int native_retired_journal_release(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^struct pt64_exec_retirement_receipt_request {/,/^};/p' "$root/minix/servers/vm/arch/x86_64/pt64_vm_boot_image.h" >> "$work/test.c"
-sed -n '/^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
+sed -n '/^static int native_retired_journal_counts(/,/^}/p; /^static int native_exec_receipt(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^static int pt_verify_native_predecessor_files(/,/^}/p; /^static int pt_native_predecessor_matches_exclusive(/,/^}/p' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
 sed -n '/^int pt_verify_native_borrowed_inventory(/,/^}/p' \
     "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$work/test.c"
@@ -322,7 +333,7 @@ static void check_borrowed_observation(void)
     struct phys_region *as[2]={NULL,NULL},*bs[1]={NULL},*cs[1]={NULL},*ds[1]={NULL};
     const vir_bytes base=MINIX_AMD64_USER_ANON_BASE;
     struct vir_region a={.parent=p,.vaddr=base,.length=2*VM_PAGE_SIZE,
-        .def_memtype=&mem_type_mappedfile,.physblocks=as,.param.file={1,&fd,0,0}};
+        .def_memtype=&mem_type_mappedfile,.physblocks=as,.param.file={1,&fd,0,0,0}};
     struct vir_region b=a;b.vaddr=base+2*VM_PAGE_SIZE;b.length=VM_PAGE_SIZE;
     b.param.file.offset=VM_PAGE_SIZE;b.physblocks=bs;
     struct vir_region c=a;c.vaddr=base+3*VM_PAGE_SIZE;c.length=VM_PAGE_SIZE;c.physblocks=cs;
@@ -396,7 +407,7 @@ static void check_typed_predecessor(void)
     struct phys_region *slots[3]={0};
     struct vir_region file={.parent=p,.vaddr=base+VM_PAGE_SIZE,.length=3*VM_PAGE_SIZE,
         .flags=VR_WRITABLE,.def_memtype=&mem_type_mappedfile,.physblocks=slots,
-        .param.file={1,&fd,0,0}};
+        .param.file={1,&fd,0,0,0}};
     struct phys_region ro={.parent=&file,.ph=&shared,.memtype=&mem_type_mappedfile};
     struct phys_region rw={.parent=&file,.ph=&private,.memtype=&mem_type_anon,
         .offset=VM_PAGE_SIZE};
@@ -655,6 +666,60 @@ int main(void)
         assert(live==source_live&&!memcmp(parent,&source,sizeof(source)));
     }
     clear_source(parent);assert(!live);
+    /* Native detached fork: one private map has a clean borrowed page,
+     * a hole and a modified COW page; a read-only shared region needs
+     * no copied leaf. Child descriptor ownership remains independent. */
+    init(parent,PT64_VM_SEALED);
+    source_region(parent,base-2*VM_PAGE_SIZE,1,&boot_pinned_type,
+        VR_BOOT_PINNED|VR_BOOT_EXEC,0x10000,child_pages,VM_PT64_USER|VM_PT64_EXEC,0x30000);
+    int close_request=0;
+    struct fdref fd={.fd=7,.refcount=2,.dev=9,.ino=8,.close_request=&close_request};
+    struct vir_region *file=region_new(parent,base,3*VM_PAGE_SIZE,VR_WRITABLE,&mem_type_mappedfile);
+    assert(file);file->param.file.inited=1;file->param.file.fdref=&fd;region_insert(&parent->vm_regions_avl,file);
+    assert(pb_reference(pb_new(0x20000),0,file,&mem_type_mappedfile));
+    assert(pb_reference(pb_new(0x22000),2*VM_PAGE_SIZE,file,&mem_type_anon));
+    struct vir_region *shared=region_new(parent,base+3*VM_PAGE_SIZE,VM_PAGE_SIZE,0,&mem_type_mappedfile);
+    assert(shared);shared->param.file.inited=1;shared->param.file.fdref=&fd;shared->param.file.shared=1;
+    shared->param.file.offset=3*VM_PAGE_SIZE;region_insert(&parent->vm_regions_avl,shared);
+    assert(pb_reference(pb_new(0x23000),0,shared,&mem_type_mappedfile));
+    child_pages[1]=(struct vm_pt64_user_page){base+2*VM_PAGE_SIZE,0x42000,VM_PT64_USER|VM_PT64_WRITE};
+    /* The old process's metadata moves to its retired record at exec.
+     * Reparenting must not transfer file references or private frames. */
+    struct vmproc retired_copy=*parent;
+    struct phys_region *borrowed_page=physblock_get(file,0),*cow_page=physblock_get(file,2*VM_PAGE_SIZE);
+    map_exec_regions_reparent(&retired_copy);
+    assert(file->parent==&retired_copy && shared->parent==&retired_copy && fd.refcount==2);
+    assert(borrowed_page->parent==file && cow_page->parent==file && !physblock_get(file,VM_PAGE_SIZE));
+    map_exec_regions_reparent(parent);
+    assert(file->parent==parent && shared->parent==parent && fd.refcount==2);
+    source_live=live;
+    for (unsigned iteration=0;iteration<32;iteration++) {
+        init(child,PT64_VM_INACTIVE);
+        assert(map_fork_regions_add(parent,child,child_pages,2)==OK && fd.refcount==4);
+        struct vir_region *private_child=child->vm_regions_avl.r[1],*shared_child=child->vm_regions_avl.r[2];
+        assert(private_child->def_memtype==&mem_type_mappedfile && !private_child->param.file.shared);
+        assert(shared_child->def_memtype==&mem_type_mappedfile && shared_child->param.file.shared);
+        assert(!physblock_get(private_child,0) && !physblock_get(private_child,VM_PAGE_SIZE));
+        assert(physblock_get(private_child,2*VM_PAGE_SIZE)->memtype==&boot_pinned_type);
+        assert(!physblock_get(shared_child,0));
+        struct pt64_vm_boot_page copied[2],retained[2];
+        for(size_t j=0;j<2;j++) {
+            copied[j]=(struct pt64_vm_boot_page){child_pages[j].va,child_pages[j].phys,child_pages[j].prot};
+            child->vm_pt.pt_tree.pages[j]=copied[j];child->vm_pt.pt_tree.present[j]=1;
+        }
+        tracking_tree=&child->vm_pt.pt_tree;track_owners=1;
+        memset(released_frames,0,sizeof(released_frames));fail_transfer=0;transfers=0;
+        size_t remain=0;
+        assert(map_fork_regions_transfer(child,copied,2,retained,&remain)==OK && remain==1);
+        assert(private_child->def_memtype==&mem_type_mappedfile &&
+            physblock_get(private_child,2*VM_PAGE_SIZE)->memtype==&mem_type_anon);
+        assert(fd.refcount==4 && !physblock_get(shared_child,0));
+        map_fork_regions_discard(child);
+        assert(fd.refcount==2 && !released_frames[0] && released_frames[1]==1 && live==source_live);
+        track_owners=0;
+    }
+    clear_source(parent);assert(!live && fd.refcount==0);
+    puts("PASS: native file fork and exec reparent preserve descriptor modes, lazy slots and independent COW payload retirement (32 lifecycles)");
     for(unsigned i=0;i<64;i++) check_borrowed_observation();
     for(unsigned i=0;i<64;i++) check_typed_predecessor();
     puts("PASS: typed ordinary predecessor metadata and durable reservation/rollback/reuse (64 lifecycles)");
