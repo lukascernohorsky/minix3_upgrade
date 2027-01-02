@@ -1,13 +1,17 @@
 #!/usr/bin/env expect
 # Actual installed i386 guest only. No NIC, no USB sharing, no host mounts.
-if {$argc != 3} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd"; exit 2}
+if {$argc ni {3 4}} {puts stderr "usage: native-preflight.exp sata.img OVMF_CODE.fd OVMF_VARS.copy.fd ?bmake-source.iso?"; exit 2}
 foreach f $argv {
     if {![file isfile $f] || [file type $f] ne "file" || [string first "," $f]>=0} {error "regular input path required"}
 }
-lassign $argv image code vars
+lassign $argv image code vars media
+set extra {}
+if {$media ne ""} {
+    set extra [list -drive file=$media,format=raw,if=none,id=source,readonly=on -device ide-cd,bus=ide.1,drive=source]
+}
 set timeout 300
 # Match complete output lines, not echoed input; commands are fixed and short.
-spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -vga none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none
+spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -vga none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none {*}$extra
 set child [exp_pid]
 proc cleanup {} {global child; catch {exec kill -TERM $child}; catch {close}; catch {wait}}
 proc die {s} {puts stderr $s; cleanup; exit 1}
@@ -34,12 +38,14 @@ proc check {name command} {
     send -- "$command && echo ${mark}_PASS || echo ${mark}_FAIL\r"
     set pass [format {(^|[\r\n])%s_PASS[\r\n]} $mark]
     set fail [format {(^|[\r\n])%s_FAIL[\r\n]} $mark]
-    expect -re $pass {puts "NATIVE_PREFLIGHT_PASS $name"} -re $fail {puts "NATIVE_PREFLIGHT_MISSING $name"; lappend failures $name} timeout {die "timeout $name"} eof {die "guest stopped $name"}
+    set ok 0
+    expect -re $pass {set ok 1; puts "NATIVE_PREFLIGHT_PASS $name"} -re $fail {puts "NATIVE_PREFLIGHT_MISSING $name"; lappend failures $name} timeout {die "timeout $name"} eof {die "guest stopped $name"}
     expect {
         -re {(^|[\r\n])(minix)?#[ ]*$} {}
         timeout {die "prompt timeout $name"}
         eof {die "guest stopped after $name"}
     }
+    return $ok
 }
 check native-os {uname -a; test "$(uname -s | tr A-Z a-z)" = minix}
 check root {test "$(id -u)" = 0}
@@ -58,6 +64,27 @@ check tcl {command -v tclsh}
 check curl {pkg-config --exists 'libcurl >= 7.62'}
 check openssl {pkg-config --exists 'libcrypto >= 3.0' 'libcrypto < 4.0'}
 check tk {pkg-config --exists 'tcl >= 8.6' 'tk >= 8.6'}
+# The optional offline source medium is never a substitute for installed
+# pkgsrc.  Native bmake is built and executed in a disposable snapshot only.
+if {$media ne ""} {
+    set ready [check bmake-workdir {qa=$(mktemp -d /tmp/bmake-qa.XXXXXX) && mkdir "$qa/media" "$qa/build"}]
+    if {$ready} {set ready [check bmake-medium {mount -r -t isofs /dev/c0d1 "$qa/media"}]}
+    if {$ready} {set ready [check bmake-source-id {grep -qx 'pkgsrc_commit=b2f8eccced0d3f2789c4c712c88322c0c80da70d' "$qa/media/SOURCE.txt"}]}
+    if {$ready} {set ready [check bmake-unpack {cd "$qa" && tar xf media/bmake.tar && tar xf media/mkfiles.tar}]}
+    if {$ready} {
+        set timeout 300
+        set ready [check bmake-configure {cd "$qa/build" && sh ../bmake/configure --with-default-sys-path="$qa/mkfiles"}]
+    }
+    if {$ready} {
+        set timeout 600
+        set ready [check bmake-native-build {cd "$qa/build" && sh ./make-bootstrap.sh}]
+    }
+    set timeout 60
+    if {$ready} {set ready [check bmake-native-version {test "$(./bmake -r -V MAKE_VERSION)" = 20240909}]}
+    if {$ready} {set ready [check bmake-native-makefile {printf 'all:\n\t@echo BMAKE_NATIVE_SMOKE_OK\n' > smoke.mk}]}
+    if {$ready} {set ready [check bmake-native-run {test "$(./bmake -r -f smoke.mk all)" = BMAKE_NATIVE_SMOKE_OK}]}
+    if {$ready} {puts "MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK (not installed pkgsrc)"}
+}
 check guest-alive {test "$(id -u)" = 0}
 cleanup
 if {[llength $failures]} {puts stderr "MINIX_PKG_NATIVE_PREREQUISITES_MISSING $failures"; exit 1}

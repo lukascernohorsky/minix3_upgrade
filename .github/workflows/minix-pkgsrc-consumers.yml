@@ -12,7 +12,7 @@ concurrency:
 jobs:
   native-i386-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -30,13 +30,33 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "$RUNNER_TEMP/minix-sata.zip"
           sh qa/pkgsrc/restore-minix-sata.sh "$RUNNER_TEMP/minix-baseline.json" "$RUNNER_TEMP/minix-sata.zip" "$RUNNER_TEMP/minix-sata"
       - name: Install trusted host QEMU prerequisites
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect xorriso
+      - name: Checkout the exact upstream pkgsrc bootstrap sources
+        uses: actions/checkout@v6
+        with:
+          repository: NetBSD/pkgsrc
+          ref: b2f8eccced0d3f2789c4c712c88322c0c80da70d
+          path: .ci-pkgsrc
+          persist-credentials: false
+          sparse-checkout: |
+            devel/bmake/files
+            pkgtools/bootstrap-mk-files/files
+      - name: Prepare read-only source medium
+        run: |
+          sh qa/pkgsrc/prepare-bmake-source.sh .ci-pkgsrc "$RUNNER_TEMP/minix-bmake-source"
+          xorriso -as mkisofs -R -J -V BMAKEQA -o "$RUNNER_TEMP/minix-bmake.iso" "$RUNNER_TEMP/minix-bmake-source"
+          sha256sum "$RUNNER_TEMP/minix-bmake.iso" > "$RUNNER_TEMP/minix-bmake-iso.sha256"
       - name: Boot installed MINIX offline and probe actual build prerequisites
         shell: bash
         run: |
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd"
-          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" "$RUNNER_TEMP/minix-bmake.iso" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+      - name: Verify the source medium was not modified
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/minix-bmake-iso.sha256" ]; then sha256sum --strict -c "$RUNNER_TEMP/minix-bmake-iso.sha256"; fi
       - name: Preserve exact baseline and probe output
         if: always()
         uses: actions/upload-artifact@v6
@@ -45,5 +65,8 @@ jobs:
           path: |
             ${{ runner.temp }}/minix-baseline.json
             ${{ runner.temp }}/minix-pkgsrc-preflight.log
+            ${{ runner.temp }}/minix-bmake-source/SOURCE.txt
+            ${{ runner.temp }}/minix-bmake-source/SHA256SUMS
+            ${{ runner.temp }}/minix-bmake-iso.sha256
           if-no-files-found: warn
           retention-days: 7

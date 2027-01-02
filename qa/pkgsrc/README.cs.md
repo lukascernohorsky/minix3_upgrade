@@ -30,3 +30,18 @@ Další etapa: nativní bootstrap pkgsrc/bmake a pkg-config, moderní C17 toolch
 BitKeeper #303: skutečný archiv `bitkeeper-f8b8fb561873-core.tar.gz` vznikl dvakrát z přesného commitu; oba výstupy jsou shodné (9 312 296 bajtů). SHA-256: `94306315f779fc2735aacb74d98cd75044b2a7fd5dad734f7c0958a2fa2fbe77`. Ověření: `sh verify-distfile.sh bitkeeper ARCHIVE`. Recept zůstává deaktivovaný, dokud nebude ověřen nativní PLIST a licence.
 
 CI #146 (31. 12. 2026) úspěšně ověřilo přesnou matici 25 úloh včetně samostatných testů VirtIO RNG/SCSI/9P. Historický soubor `fixtures/ci146.json` obsahuje skutečnou identitu úloh; datum expirace se prodlužuje jen v offline testu. Výběr vyžaduje úspěch každé z přesně stanovených úloh. Instalovaný SATA obraz je artefakt 18337434657 z commitu `c69c67fec88030175d35212b39153e1acd0c0bc1`. Nativní sestavení balíčků zatím není ověřeno.
+
+### Offline nativní bootstrap bmake (2. 1. 2027)
+
+Kompletní i386 [CI #169](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53228367020)
+prošlo 25/25 včetně bootu z nainstalovaného SATA/AHCI, commit
+`27a9454a4bc0cb8eaa997a782528b5be90433d5d`, artefakt `18439043314`.
+Nová cílená CI vytvoří pouze čtecí ISO z přesně připnutého stromu pkgsrc
+2026Q4 (bmake 20240909 a bootstrap mk soubory). Archivy mají pevný čas
+souborů a kontrolované SHA-256. Na hostiteli prošlo sestavení přesného
+zdroje i běžná úloha bmake bez předem nainstalovaného make. Skutečný MINIX
+musí médium připojit, rozbalit zdroje, konfigurovat, přeložit a spustit
+bmake; úspěch tohoto nezávislého testu ještě neznamená instalaci pkgsrc.
+Všechny dřívější kontroly závislostí včetně C17 zůstávají povinné.
+Hostitelské ISO se znovu ověří po testu, hostitelské složky ani síť se
+nesdílejí a SATA obraz je jednorázový snapshot.

@@ -52,3 +52,22 @@ Linux host: exact source archives checked against digests, IDE patch applies, di
 Next gate: independently qualify pkgsrc bootstrap/bmake and pkg-config on i386, prepare a modern native C17 toolchain (do not change package standards to hide this blocker), then build pinned offline dependency set (curl, OpenSSL 3, Tcl/Tk, X11 if GUI). Finally produce BitKeeper dist-core and audited PLIST, and run build/test/package/install/removal for all four; separate AI-on/off and real GUI proofs. This work does not change the qualified operating-system master or the parallel AMD64 branch.
 
 CI #146 (2026-12-31) qualified the exact 25-job inventory, including the two separate VirtIO RNG/SCSI/9P lanes. The archived job identity fixture is `fixtures/ci146.json`; its historical artifact expiry is advanced only in the offline test. Selection requires every exact job to succeed. The installed SATA ZIP is artifact 18337434657, commit `c69c67fec88030175d35212b39153e1acd0c0bc1`. Native consumer builds remain unqualified.
+
+### Offline native bmake bootstrap (2027-01-02)
+
+Full i386 CI [#169](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53228367020)
+passed all 25 jobs, including installed SATA/AHCI boot. Its installed SATA
+artifact is `18439043314` (SHA-256 `6bc0aff16b3f9829475a0ebab0902fc45653d9310f32ea32a3874b2f5d5bcd2d`),
+commit `27a9454a4bc0cb8eaa997a782528b5be90433d5d`. This is not a native
+pkgsrc qualification. The new targeted workflow resolves the latest full
+baseline as before and builds a read-only ISO from the locked pkgsrc
+2026Q4 Git tree, including exact bmake 20240909 and bootstrap mk-file
+subtrees. Their source archives use a fixed timestamp and verified SHA-256
+values; the host built the exact source without an existing make and ran
+an ordinary target successfully. The offline guest must independently
+mount the source medium, unpack, configure, compile, check the exact
+bmake version and run a target. `MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK`
+is evidence only for a temporary native bmake executable, not installed
+pkgsrc. All original prerequisite checks, including C17, remain required;
+no package or IDE build is certified. The guest has no NIC, no host mount,
+and a disposable SATA snapshot. Host ISO checksum is rechecked afterward.
