@@ -5,7 +5,7 @@
 set -eu
 [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || exit 2
 qa=$1 prefix=$2 kind=${3:-tcl}
-case "$kind" in tcl|curl) :;; *) exit 2;; esac
+case "$kind" in tcl|curl|zlib) :;; *) exit 2;; esac
 space() {
     df -Pk "$1" | awk -v min="$2" 'NR==2 && $4 ~ /^[0-9]+$/ && $4>=min {ok=1} END{exit !ok}'
 }

@@ -244,3 +244,49 @@ separately after the core receipt, without inventing a dependency metadata
 file. Native curl remains pending; original installed C17, SSL, Tk, and
 package prerequisites remain mandatory. The host serial regression now
 covers 99 full commands, still no longer than 210 bytes including receipts.
+
+Targeted [CI #9](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53271955171),
+job `164974435253`, source `8889b944b3db9016a5d7de20112e55bd533e17d8`,
+confirmed the actual native static no-TLS curl 8.24.0 core. Build, stage,
+`curl-config`, `.pc` version file, exact local binary CLI comparison, and
+SDK flags/build/run passed, as did the staged pkgconf version query
+(`MINIX_CURL_CORE_STAGED_PREFIX_OK`). The separate dependency closure
+failed specifically for missing `zlib.pc`, not failed curl compilation.
+The original installed-prerequisite gate remained unqualified. The guest
+inventory found no Perl or GNU make and actual base OpenSSL 1.0.1p.
+Repeated `__PLUSEQ_TEST+= b: not found` during curl compilation originated
+in `ltmain.sh`'s optional shell `+=` fast-path probe, not a C compilation
+error: this upstream code documents `_G_HAVE_PLUSEQ_OP=yes` for supporting
+shells, and any other nonempty value selects the portable assignment path.
+The new test probes the actual shell once and passes the measured yes/no
+to the same upstream build/install tools, leaving compiler diagnostics
+and all tests enabled.
+
+The locked `devel/zlib` recipe (tree `26353ab1a5d3ea6c843feb1b7202bbf695ea9598`)
+contains its own exact zlib 1.3.1 files (`9942e33600f3dd79bb47144e5731e1d7d18ef72f`),
+with empty `DISTFILES`. The host archives only those Git objects at the
+fixed timestamp and checks SHA-256; no external distfile is substituted.
+The isolated native stage uses the vendored Makefile `libz.a` target,
+installs its actual public headers and static archive, and performs the
+same prefix/version/libdir substitutions as the recipe on its genuine
+`zlib.pc.in`. No fabricated `.pc` file or package registration is used.
+The stage refuses existing target files and checks pkgconf's metadata path,
+version and include/library directories. Two actual C consumer builds,
+one with the exact installed archive and another with the staged pkgconf
+flags, must each compress/decompress an exact binary payload and write/read
+and remove a temporary gzip file.
+
+Curl is then configured explicitly against that same private zlib prefix
+rather than base `/usr`. Its previous local core CLI/SDK tests are retained,
+now requiring zlib version 1.3.1, and its direct SDK explicitly uses the
+private library directory. The new separate pkgconf closure must resolve
+`libcurl >= 7.62`, report static link flags and find the staged `.pc`; a
+second C consumer uses those real pkgconf flags and repeats the exact
+local full/range/full transfers. The host actually built/staged the exact
+bmake, pkgconf, zlib and curl sources, passed the direct and pkgconf SDKs
+for both libraries and the curl CLI, and had no dynamic zlib/libcurl
+imports in either CLI or second SDK; the portable shell selection yielded
+no repeated `__PLUSEQ_TEST` diagnostics. The serial plan now covers 123 full
+commands, still at most 210 bytes including the result markers. Native
+zlib and the combined dependency closure remain pending; OpenSSL 3, TLS,
+Tk, C17 and full installed pkgsrc are not certified.

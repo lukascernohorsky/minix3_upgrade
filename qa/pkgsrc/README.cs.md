@@ -209,3 +209,47 @@ zaznamená odděleně po potvrzení jádra, bez vymyšleného souboru metadat.
 Nativní curl zatím čeká; původní povinné předpoklady C17, SSL, Tk a balíčků
 zůstávají. Hostitelská regrese sériového plánu zahrnuje 99 úplných příkazů,
 nejvýše 210 bajtů včetně potvrzení.
+
+Cílená [CI #9](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53271955171),
+úloha `164974435253`, commit `8889b944b3db9016a5d7de20112e55bd533e17d8`,
+potvrdila skutečné nativní statické jádro curl 8.24.0 bez TLS. Prošly
+sestavení, instalace, `curl-config`, verze v `.pc`, přesné porovnání
+lokálního binárního přenosu CLI i příznaky/překlad/spuštění C SDK a dotaz
+na verzi přes dočasný pkgconf (`MINIX_CURL_CORE_STAGED_PREFIX_OK`).
+Oddělené vyřešení závislostí selhalo konkrétně na chybějícím `zlib.pc`,
+nikoli na překladu curl. Původní povinné předpoklady instalovaného systému
+zůstaly neověřené. V guestu skutečně chybí Perl a GNU make a základní
+OpenSSL má verzi 1.0.1p. Opakované `__PLUSEQ_TEST+= b: not found` při
+sestavení pochází z volitelné zkoušky rychlejšího operátoru `+=` shellu
+v upstream `ltmain.sh`, nikoli z chyby C překladače. Tento kód dokumentuje
+`_G_HAVE_PLUSEQ_OP=yes` pro podporující shell a jinou neprázdnou hodnotu
+pro přenosnou náhradní větev. Nová kontrola jednou ověří skutečný shell
+a předá výsledek yes/no témuž upstream sestavení a instalaci; diagnostika
+překladače ani testy se nevypínají.
+
+Připnutý recept `devel/zlib` (strom `26353ab1a5d3ea6c843feb1b7202bbf695ea9598`)
+obsahuje svoje přesné soubory zlib 1.3.1
+(`9942e33600f3dd79bb47144e5731e1d7d18ef72f`) a prázdné `DISTFILES`.
+Hostitel archivuje pouze tyto Git objekty s pevným časem a ověří SHA-256.
+Nativní izolovaný prefix použije cíl `libz.a` z původního Makefile, jeho
+skutečné veřejné hlavičky a statickou knihovnu a shodné substituce
+prefixu/verze/cest jako recept na skutečné šabloně `zlib.pc.in`. Nevytváří
+falešná metadata ani registraci balíčku. Odmítá přepsání existujících
+souborů a ověřuje cestu, verzi a adresáře metadat pkgconf. Dva skutečné C
+programy, jeden linkovaný přesnou dočasnou knihovnou a druhý přes příznaky
+pkgconf, musí provést kompresi/dekompresi binárního obsahu i zápis/čtení
+a odstranění dočasného gzip souboru.
+
+Curl se potom konfiguruje explicitně proti stejnému dočasnému prefixu
+zlib místo základního `/usr`. Předchozí lokální CLI/C SDK testy zůstávají,
+nově vyžadují zlib 1.3.1 a přímý SDK použije izolovanou knihovní cestu.
+Oddělená kontrola úplnosti pkgconf musí vyřešit `libcurl >= 7.62`, vrátit
+statické linkovací příznaky a najít dočasné `.pc`. Druhý C program se
+přeloží s reálnými příznaky pkgconf a zopakuje přesný lokální přenos celého
+souboru/části/celého souboru. Hostitel skutečně sestavil a dočasně
+nainstaloval přesné zdroje bmake, pkgconf, zlib a curl; prošel přímý i
+pkgconf SDK obou knihoven a curl CLI, bez dynamického importu zlib/libcurl
+v CLI a druhém SDK. Přenosná volba shellu již neměla opakovanou diagnostiku
+`__PLUSEQ_TEST`. Sériový plán obsahuje 123 úplných příkazů, nejvýše 210
+bajtů včetně potvrzení. Nativní zlib a společná úplnost závislostí teprve
+čekají; OpenSSL 3, TLS, Tk, C17 a plné instalované pkgsrc nejsou ověřeny.

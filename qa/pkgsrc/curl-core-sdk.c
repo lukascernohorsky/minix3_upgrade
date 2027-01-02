@@ -35,7 +35,8 @@ int main(int argc, char **argv)
     version = curl_version_info(CURLVERSION_NOW);
     if (version == NULL || strcmp(version->version, "8.24.0") != 0 ||
         (version->features & CURL_VERSION_SSL) ||
-        !(version->features & CURL_VERSION_LIBZ))
+        !(version->features & CURL_VERSION_LIBZ) ||
+        version->libz_version == NULL || strcmp(version->libz_version, "1.3.1") != 0)
         goto done;
     url = curl_url();
     easy = curl_easy_init();
@@ -70,7 +71,7 @@ done:
         curl_url_cleanup(url);
     curl_global_cleanup();
     if (ok)
-        puts("CURL_CORE_SDK_OK 8.24.0 local full/range/full, zlib, no TLS");
+        puts("CURL_CORE_SDK_OK 8.24.0 local full/range/full, zlib 1.3.1, no TLS");
     else
         fputs("curl core SDK smoke failed\n", stderr);
     return ok ? 0 : 1;

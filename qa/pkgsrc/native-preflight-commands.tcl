@@ -131,6 +131,32 @@ proc native_checks {media} {
         if {$ready} {set ready [check tcl-sdk-build {cc -I"$prefix/include" tcl-core-sdk.c "$prefix/lib/$TCL_LIB_FILE" "$@" -o tcl-core-sdk}]}
         if {$ready} {set ready [check tcl-sdk-run {./tcl-core-sdk "$prefix/lib/tcl8.6"}]}
         if {$ready} {native_receipt "MINIX_TCL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or Tk)"}
+        # zlib metadata is a real missing dependency from the prior curl
+        # proof. Build the exact vendored recipe source and install its
+        # static archive, public headers and recipe-rendered .pc together.
+        if {$ready} {set ready [check zlib-source-id {grep -qx 'zlib_version=1.3.1' "$qa/media/ZLIB.txt"}]}
+        if {$ready} {set ready [check zlib-recipe-id {grep -qx 'zlib_recipe=26353ab1a5d3ea6c843feb1b7202bbf695ea9598' "$qa/media/ZLIB.txt"}]}
+        if {$ready} {set ready [check zlib-tree-id {grep -qx 'zlib_tree=9942e33600f3dd79bb47144e5731e1d7d18ef72f' "$qa/media/ZLIB.txt"}]}
+        if {$ready} {set ready [check zlib-workdir {zlibqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" zlib) && test -d "$zlibqa"}]}
+        if {$ready} {set ready [check zlib-unpack {cd "$zlibqa" && tar xf "$qa/media/zlib.tar" && cd zlib}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check zlib-native-build {"$prefix/bin/bmake" CC=cc CFLAGS=-O2 libz.a}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check zlib-stage {sh "$qa/media/stage-zlib-core.sh" "$zlibqa/zlib" "$prefix"}]}
+        if {$ready} {set ready [check zlib-stage-version {test "$("$prefix/bin/pkg-config" --modversion zlib)" = 1.3.1}]}
+        if {$ready} {set ready [check zlib-stage-metadata-path {test "$("$prefix/bin/pkg-config" --path zlib)" = "$prefix/lib/pkgconfig/zlib.pc"}]}
+        if {$ready} {set ready [check zlib-stage-libdir {test "$("$prefix/bin/pkg-config" --variable=libdir zlib)" = "$prefix/lib"}]}
+        if {$ready} {set ready [check zlib-stage-includedir {test "$("$prefix/bin/pkg-config" --variable=includedir zlib)" = "$prefix/include"}]}
+        if {$ready} {set ready [check zlib-sdk-source {cd "$qa/consumer" && cp "$qa/media/zlib-core-sdk.c" zlib-core-sdk.c}]}
+        if {$ready} {set ready [check zlib-sdk-build {cc -I"$prefix/include" zlib-core-sdk.c "$prefix/lib/libz.a" -o zlib-core-sdk}]}
+        if {$ready} {set ready [check zlib-sdk-run {test ! -e zlib-smoke.gz && ./zlib-core-sdk "$qa/consumer/zlib-smoke.gz"}]}
+        if {$ready} {set ready [check zlib-pc-sdk-flags {zflags=$("$prefix/bin/pkg-config" --cflags --static --libs zlib) && test -n "$zflags"}]}
+        if {$ready} {set ready [check zlib-pc-sdk-args {set -- $zflags}]}
+        if {$ready} {set ready [check zlib-pc-sdk-build {cc zlib-core-sdk.c "$@" -o zlib-core-sdk-pc}]}
+        if {$ready} {set ready [check zlib-pc-sdk-run {test ! -e zlib-pc-smoke.gz && ./zlib-core-sdk-pc "$qa/consumer/zlib-pc-smoke.gz"}]}
+        if {$ready} {native_receipt "MINIX_ZLIB_CORE_STAGED_PREFIX_OK (not installed pkgsrc)"}
         # Inventory real TLS-toolchain executables without asserting that
         # OpenSSL 3, Perl or GNU make are present or changing their setup.
         check tls-tool-inventory {for tool in openssl perl gmake; do command -v "$tool" || echo "$tool absent"; done}
@@ -146,7 +172,7 @@ proc native_checks {media} {
             set ready [check curl-unpack {cd "$curlqa" && tar xf "$qa/media/curl.tar" && mkdir build && cd build}]
         }
         if {$ready} {set ready [check curl-configure-core {set -- --prefix="$prefix" --disable-shared --enable-static --without-ssl}]}
-        if {$ready} {set ready [check curl-configure-resolver {set -- "$@" --disable-threaded-resolver --disable-ares --with-zlib=/usr}]}
+        if {$ready} {set ready [check curl-configure-resolver {set -- "$@" --disable-threaded-resolver --disable-ares --with-zlib="$prefix"}]}
         if {$ready} {set ready [check curl-configure-compression {set -- "$@" --without-brotli --without-zstd --without-libpsl --without-libidn2}]}
         if {$ready} {set ready [check curl-configure-http {set -- "$@" --without-nghttp2 --without-nghttp3 --without-ngtcp2}]}
         if {$ready} {set ready [check curl-configure-optional {set -- "$@" --without-libssh --without-libssh2 --without-gssapi --without-libgsasl}]}
@@ -155,13 +181,17 @@ proc native_checks {media} {
             set timeout 900
             set ready [check curl-configure {CC=cc MAKE="$prefix/bin/bmake" PKG_CONFIG="$prefix/bin/pkg-config" sh ../curl-8.24.0/configure "$@"}]
         }
+        # libtool's upstream += fast-path is optional. Probe the actual
+        # shell once; supported _G_HAVE_PLUSEQ_OP selects its portable
+        # assignment fallback on old sh, rather than retrying noisy probes.
+        if {$ready} {set ready [check curl-libtool-shell {lt_append=no; if sh -c 'v=a; v+=" b"; test "$v" = "a b"' 2>/dev/null; then lt_append=yes; fi; echo "libtool append=$lt_append"}]}
         if {$ready} {
             set timeout 3600
-            set ready [check curl-native-build {"$prefix/bin/bmake"}]
+            set ready [check curl-native-build {_G_HAVE_PLUSEQ_OP="$lt_append" "$prefix/bin/bmake"}]
         }
         if {$ready} {
             set timeout 600
-            set ready [check curl-stage {"$prefix/bin/bmake" install}]
+            set ready [check curl-stage {_G_HAVE_PLUSEQ_OP="$lt_append" "$prefix/bin/bmake" install}]
         }
         set timeout 60
         if {$ready} {set ready [check curl-stage-version {cd "$qa/consumer" && test "$("$prefix/bin/curl-config" --version)" = 'libcurl 8.24.0'}]}
@@ -172,14 +202,19 @@ proc native_checks {media} {
         if {$ready} {set ready [check curl-sdk-source {cp "$qa/media/curl-core-sdk.c" curl-core-sdk.c}]}
         if {$ready} {set ready [check curl-sdk-flags {curl_libs=$("$prefix/bin/curl-config" --static-libs) && test -n "$curl_libs"}]}
         if {$ready} {set ready [check curl-sdk-args {set -- $curl_libs; test "$1" = "$prefix/lib/libcurl.a"}]}
-        if {$ready} {set ready [check curl-sdk-build {cc -DCURL_STATICLIB -I"$prefix/include" curl-core-sdk.c "$@" -o curl-core-sdk}]}
+        if {$ready} {set ready [check curl-sdk-build {cc -DCURL_STATICLIB -I"$prefix/include" -L"$prefix/lib" curl-core-sdk.c "$@" -o curl-core-sdk}]}
         if {$ready} {set ready [check curl-sdk-run {./curl-core-sdk "$qa/consumer/curl-smoke.bin"}]}
         if {$ready} {native_receipt "MINIX_CURL_CORE_STAGED_PREFIX_OK (not TLS or installed pkgsrc)"}
-        # A missing zlib.pc can still prevent pkgconf from following the
-        # upstream dependency metadata even when the real SDK works. Record
-        # this separate check, never invent a pkg-config dependency file.
-        if {$ready} {check curl-stage-pkgconf {test "$("$prefix/bin/pkg-config" --modversion libcurl)" = 8.24.0}}
-        if {$ready} {check curl-stage-pkgconf-closure {"$prefix/bin/pkg-config" --static --libs libcurl && "$prefix/bin/pkg-config" --exists 'libcurl >= 7.62'}}
+        # Resolve the full staged dependency closure and compile a second
+        # consumer from actual pkgconf flags, not a guessed .pc file.
+        if {$ready} {set ready [check curl-stage-pkgconf {test "$("$prefix/bin/pkg-config" --modversion libcurl)" = 8.24.0}]}
+        if {$ready} {set ready [check curl-stage-pkgconf-path {test "$("$prefix/bin/pkg-config" --path libcurl)" = "$prefix/lib/pkgconfig/libcurl.pc"}]}
+        if {$ready} {set ready [check curl-stage-pkgconf-closure {"$prefix/bin/pkg-config" --static --libs libcurl && "$prefix/bin/pkg-config" --exists 'libcurl >= 7.62'}]}
+        if {$ready} {set ready [check curl-pc-sdk-flags {curl_pc_flags=$("$prefix/bin/pkg-config" --cflags --static --libs libcurl) && test -n "$curl_pc_flags"}]}
+        if {$ready} {set ready [check curl-pc-sdk-args {set -- $curl_pc_flags}]}
+        if {$ready} {set ready [check curl-pc-sdk-build {cc curl-core-sdk.c "$@" -o curl-core-sdk-pc}]}
+        if {$ready} {set ready [check curl-pc-sdk-run {./curl-core-sdk-pc "$qa/consumer/curl-smoke.bin"}]}
+        if {$ready} {native_receipt "MINIX_CURL_PKGCONF_STAGED_SDK_OK (not TLS or installed pkgsrc)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}

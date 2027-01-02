@@ -45,6 +45,7 @@ jobs:
           sparse-checkout: |
             devel/bmake/files
             devel/pkgconf
+            devel/zlib
             lang/tcl
             www/curl
             pkgtools/bootstrap-mk-files/files
@@ -55,6 +56,7 @@ jobs:
           sh qa/pkgsrc/prepare-pkgconf-source.sh .ci-pkgsrc "$RUNNER_TEMP/pkgconf-3.0.11.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
           curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/tcl8.6.18-src.tar.gz" https://downloads.sourceforge.net/project/tcl/Tcl/8.6.18/tcl8.6.18-src.tar.gz
           sh qa/pkgsrc/prepare-tcl-source.sh .ci-pkgsrc "$RUNNER_TEMP/tcl8.6.18-src.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
+          sh qa/pkgsrc/prepare-zlib-source.sh .ci-pkgsrc "$RUNNER_TEMP/minix-bmake-source"
           curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/curl-8.24.0.tar.xz" https://curl.se/download/curl-8.24.0.tar.xz
           sh qa/pkgsrc/prepare-curl-source.sh .ci-pkgsrc "$RUNNER_TEMP/curl-8.24.0.tar.xz" "$RUNNER_TEMP/minix-bmake-source"
           xorriso -as mkisofs -R -J -V BMAKEQA -o "$RUNNER_TEMP/minix-bmake.iso" "$RUNNER_TEMP/minix-bmake-source"
@@ -68,7 +70,9 @@ jobs:
           grep -x 'MINIX_BMAKE_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKGCONF_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_TCL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or Tk)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_ZLIB_CORE_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_CURL_CORE_STAGED_PREFIX_OK (not TLS or installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_CURL_PKGCONF_STAGED_SDK_OK (not TLS or installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
       - name: Verify the source medium was not modified
         if: always()
@@ -90,6 +94,8 @@ jobs:
             ${{ runner.temp }}/minix-bmake-source/TCL-SHA256
             ${{ runner.temp }}/minix-bmake-source/CURL.txt
             ${{ runner.temp }}/minix-bmake-source/CURL-SHA256
+            ${{ runner.temp }}/minix-bmake-source/ZLIB.txt
+            ${{ runner.temp }}/minix-bmake-source/ZLIB-SHA256
             ${{ runner.temp }}/minix-bmake-iso.sha256
           if-no-files-found: warn
           retention-days: 7

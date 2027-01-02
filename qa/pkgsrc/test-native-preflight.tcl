@@ -33,8 +33,8 @@ set count 0
 native_checks source.iso
 set allCommands $commands
 set fullCount $count
-assert {$fullCount > $baselineCount && [llength $receipts] == 5} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-closure bootstrap-medium-unmount guest-alive} {
+assert {$fullCount > $baselineCount && [llength $receipts] == 7} "missing successful complete-plan receipts"
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -63,6 +63,15 @@ native_checks source.iso
 assert {![dict exists $commands tcl-native-build] && ![dict exists $commands tcl-stage] && ![dict exists $commands tcl-sdk-run]} "Tcl executed after failed configure"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost Tcl cleanup/liveness"
 assert {[llength $receipts] == 3} "incorrect receipts after failed Tcl configure"
+# Without a successfully built and staged zlib, do not claim curl closure.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName zlib-native-build
+native_checks source.iso
+assert {![dict exists $commands zlib-stage] && ![dict exists $commands curl-configure] && ![dict exists $commands curl-pc-sdk-run]} "consumer executed after failed zlib build"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost zlib cleanup/liveness"
+assert {[llength $receipts] == 4} "incorrect receipts after failed zlib build"
 # A curl configure failure must not claim core, CLI, or SDK success.
 set commands [dict create]
 set receipts {}
@@ -71,7 +80,17 @@ set failName curl-configure
 native_checks source.iso
 assert {![dict exists $commands curl-native-build] && ![dict exists $commands curl-stage] && ![dict exists $commands curl-sdk-run]} "curl executed after failed configure"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost curl cleanup/liveness"
-assert {[llength $receipts] == 4} "incorrect receipts after failed curl configure"
+assert {[llength $receipts] == 5} "incorrect receipts after failed curl configure"
+# A missing pkgconf closure may leave the direct core receipt intact,
+# but must not claim the additional pkgconf-linked SDK receipt.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName curl-stage-pkgconf-closure
+native_checks source.iso
+assert {[dict exists $commands curl-sdk-run] && ![dict exists $commands curl-pc-sdk-build] && ![dict exists $commands curl-pc-sdk-run]} "consumer executed after failed pkgconf closure"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost closure cleanup/liveness"
+assert {[llength $receipts] == 6} "incorrect receipts after failed pkgconf closure"
 # Test the exact emitted shell lines with an inert configure fixture, preserving
 # positional arguments across checks and paths containing spaces. No actual
 # package commands, mounts, or device paths are executed in these tests.
