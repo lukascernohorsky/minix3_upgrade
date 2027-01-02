@@ -48,6 +48,8 @@ main(int argc, char **argv)
     int fd = -1, rc = 1, made = 0;
     unsigned char *expected = NULL, *actual = NULL;
     unsigned char *a = MAP_FAILED, *b = MAP_FAILED, *peer = MAP_FAILED;
+    unsigned char *span = MAP_FAILED;
+    size_t span_len = 0;
     const char *stage = "page size";
     long page = sysconf(_SC_PAGESIZE);
     if (page <= 0 || page > 65536) goto done;
@@ -109,6 +111,28 @@ main(int argc, char **argv)
         if (munmap(b, n)) goto done;
         b = MAP_FAILED;
     }
+    stage = "map two-page read-only region";
+    fd = open(path, O_RDONLY);
+    if (fd < 0) goto done;
+    span = mmap(NULL, 2*n, PROT_READ, MAP_SHARED, fd, 0);
+    if (span == MAP_FAILED) goto done;
+    span_len = 2*n;
+    /* Leave the second page untouched until after prefix removal; it
+     * must retain its original file offset, even after close. */
+    if (memcmp(span, expected, n)) goto done;
+    stage = "close before prefix unmap";
+    if (close(fd)) { fd = -1; goto done; }
+    fd = -1;
+    stage = "unmap first page of two-page region";
+    if (munmap(span, n)) goto done;
+    span += n;
+    span_len = n;
+    stage = "read retained page at its original file offset";
+    if (memcmp(span, expected+n, n)) goto done;
+    stage = "unmap retained page";
+    if (munmap(span, n)) goto done;
+    span = MAP_FAILED;
+    span_len = 0;
     stage = "private writable mapping";
     fd = open(path, O_RDONLY);
     if (fd < 0) goto done;
@@ -154,6 +178,7 @@ done:
     if (a != MAP_FAILED && munmap(a, (size_t)page)) rc = 1;
     if (b != MAP_FAILED && munmap(b, (size_t)page)) rc = 1;
     if (peer != MAP_FAILED && munmap(peer, (size_t)page)) rc = 1;
+    if (span != MAP_FAILED && munmap(span, span_len)) rc = 1;
     if (fd >= 0 && close(fd)) rc = 1;
     if (made && unlink(path)) rc = 1;
     free(actual);

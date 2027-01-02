@@ -1798,3 +1798,24 @@ roury lokálně prošel; nativní QEMU kontroly zůstávají povinné.
 ### CI 126: nezávislé nativní výsledky instalátoru
 
 IPC56 i IPC120 sestavily skutečný test mmap a RAM kořen instalátoru, dosáhly autentizovaného shellu a ohlásily `ARCHIVEQA_FILE_MMAP_FAILED_OTHER` a `ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_REFERENCE`. Druhý výsledek zužuje problém běžného cmp na čtení referenčního souboru přes vyrovnávací paměť; streamované porovnání stále prošlo. Neprokazuje skutečnou příčinu ve VM nebo MFS. Další test hlásí pevné kategorie chyb přípravy, flush, mapování a čtení reference bez zveřejnění obsahu souborů. Fronta VM VFS ponechá vlastnictví deskriptoru z FDLOOKUP do okamžiku jeho převzetí mapováním. Při odmítnutí mapování nebo zániku procesu využije již alokovaný požadavek pro FDCLOSE i při nedostatku paměti. Tím ještě není kvalifikován životní cyklus souborových map v uzavřeném AMD64 kořenu ani alokace fdref. Nativní mmap ani instalace dosud nejsou přijaty.
+
+### Převzetí CI140 a kvalifikace nespustitelného zásobníku
+
+CI140 (53277257139, 829e68be) selhalo ve fázi instalačního souborového
+mmap v obou IPC profilech. Samostatná vývojová média BIOS/EFI i běžné
+přihlášení a archivace v RAM kořeni prošly; porovnání MFS se podařilo,
+ale mmap nikoli, takže instalace zůstává nekvalifikovaná. Panika
+počáteční VM a odmítnutí modulu v pozdějším výstupu patří k povinným
+negativním testům firmware, nikoli regresi běžného bootu. RS nadále
+vrací ENOTSUP po práci s odděleným obrazem služby; RTC a devmand
+závisejí na řádném vytvoření služby. V obou úlohách již chyběla
+původní varování GNU-stack, heuristiky cache VM a cesty EFI.
+
+Dosavadní kontrola programových hlaviček statických aplikací je nyní
+společná také pro linkované služby a přípravu RAM kořene. Vyžaduje
+nejméně dva segmenty LOAD, žádný INTERP/DYNAMIC, žádný zapisovatelný
+a zároveň spustitelný LOAD a právě jednu RW (nespustitelnou) hlavičku
+GNU_STACK. Kernel a firmware si zachovávají vlastní pravidla zavádění.
+Hostitelské testy využívají skutečné běžné statické ELF32/ELF64;
+chybějící či zdvojený doklad o zásobníku odmítají pouze v textové
+podobě. Oprávnění obrazů služeb, runtime brány ani instalaci neměníme.

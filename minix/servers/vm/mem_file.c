@@ -23,7 +23,7 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 static int mappedfile_sanitycheck(struct phys_region *pr, const char *file, int line);
 static int mappedfile_writable(struct phys_region *pr);
 static int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr);
-static int mappedfile_lowshrink(struct vir_region *vr, vir_bytes len);
+static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len);
 static void mappedfile_delete(struct vir_region *region);
 static int mappedfile_pt_flags(struct vir_region *vr);
 
@@ -252,11 +252,10 @@ static void mappedfile_split(struct vmproc *vmp, struct vir_region *vr,
 	assert(r2->param.file.inited);
 }
 
-static int mappedfile_lowshrink(struct vir_region *vr, vir_bytes len)
+static void mappedfile_lowshrink(struct vir_region *vr, vir_bytes len)
 {
 	assert(vr->param.file.inited);
 	vr->param.file.offset += len;
-	return OK;
 }
 
 static void mappedfile_delete(struct vir_region *region)

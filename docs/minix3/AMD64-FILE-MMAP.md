@@ -623,3 +623,22 @@ of the new revision. Shared-cache reattachment/coherence with live
 readers, file mapping fork/COW and authorized deferred kernel-copy
 resume remain prerequisites; the public mmap and installation gates
 stay closed. RS ENOTSUP and its dependent device warnings remain.
+
+## Prefix unmap metadata commit
+
+An ordinary prefix removal from a file region must keep its file offset
+unchanged until all corresponding page-table leaves have been detached.
+The low-shrink callbacks for anonymous, cache and file memory are now
+infallible metadata commits run after successful detachment, before the
+old references are dropped. Unsupported prefix shrinking still returns
+before modifying anything. An isolated host fixture executes the exact
+production removal and file-offset callback with local region records,
+including a failed detachment and a retained resident or lazy page.
+The ordinary file mmap contract additionally maps two pages, reads only
+the first, closes the original descriptor, unmaps the prefix, and then
+compares the retained page to its original file offset before releasing
+it. Both host normal and UBSan fixtures pass. The actual common VM
+objects compile for ELF32 and ELF64 with both staged IPC header profiles.
+This change does not enable public native mmap; shared-cache coherence,
+fork/COW and retirement remain separate prerequisites. Native boot and
+the installer acceptance gate must still be verified.

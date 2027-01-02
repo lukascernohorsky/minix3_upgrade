@@ -214,7 +214,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             grep -Eq 'Type:[[:space:]]+EXEC' header
             grep -F 'Advanced Micro Devices X86-64' header >/dev/null
             "${READELF:-readelf}" -lW "$program.elf" > segments
-            if grep -Eq 'INTERP|DYNAMIC' segments; then exit 1; fi
+            awk -f "$root/releasetools/x86-static-segments.awk" segments || {
+                echo "Invalid static RAM-root program segment or stack flags: $program" >&2
+                exit 1
+            }
         done
         set -- "$@" sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc
         # Five metadata blocks, 13 directories, 16 free blocks.

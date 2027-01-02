@@ -1649,13 +1649,11 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 	freeslots = phys_slot(len);
 	regionstart = r->vaddr + offset;
 
-	/* Reject unsupported prefix shrinking before dropping any reference.
-	 * Existing low-shrink callbacks adjust metadata, not page tables. */
-	if (offset == 0 && len < r->length) {
-		if (!r->def_memtype->ev_lowshrink ||
-		    r->def_memtype->ev_lowshrink(r, len) != OK)
-			return EINVAL;
-	}
+	/* Preflight support without changing the backing-file offset.
+	 * The infallible metadata callback runs only after detachment. */
+	int prefix = offset == 0 && len < r->length;
+	if (prefix && !r->def_memtype->ev_lowshrink)
+		return EINVAL;
 
 	/* A plain MAP_NONE clear does not allocate page tables. Remove
 	 * mappings before freeing their underlying physical references. */
@@ -1663,6 +1661,8 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 	    MAP_NONE, len, 0, WMF_OVERWRITE) != OK)
 		return ENOMEM;
 
+	if (prefix)
+		r->def_memtype->ev_lowshrink(r, len);
 	map_subfree(r, offset, len);
 
 	/* if unmap was at start/end of this region, it actually shrinks */

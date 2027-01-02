@@ -1818,3 +1818,26 @@ QEMU gates remain mandatory.
 ### CI 126: independent native installer findings
 
 Both IPC56 and IPC120 built the real file mmap probe and installer-only RAM root, reached the authenticated shell and reported `ARCHIVEQA_FILE_MMAP_FAILED_OTHER` and `ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_REFERENCE`. The latter narrows the ordinary comparison failure to the buffered reference-file read; the stream comparison still succeeded. It does not establish a VM or MFS root cause. The next probe reports fixed setup, flush and mapping failure stages and reference-read error classes without exposing file contents. The VM VFS queue now retains ownership of a successful FDLOOKUP until the mapping callback accepts it; for an unsuccessful mapping or exiting/disappeared endpoint the existing request allocation is reused for FDCLOSE, including allocation failure conditions. This does not qualify the sealed AMD64 page-table file mapping lifecycle or the existing fdref allocation path. Neither native file mmap nor end-to-end installation is accepted.
+
+### CI140 handoff and static-stack qualification
+
+CI140 (53277257139, 829e68be) failed the installer file mmap stage in
+both IPC profiles. Independent development BIOS/EFI media and the
+ordinary RAM-root login/archive guest passed; the installer MFS
+comparison passed while mmap failed, so it remains unqualified.
+The initial VM boot panic and module rejection in the later test
+output belong to the already-required negative firmware fixtures, not
+an ordinary boot regression. Native RS still returns ENOTSUP after its
+detached service stage; RTC and devmand remain dependent on legitimate
+service admission. Neither job reported the former GNU-stack linker,
+VM cache heuristic or EFI-path warnings.
+
+The existing static application program-header check is now shared
+with linked service executables and the RAM-root staging loop. It
+requires at least two LOAD segments, no interpreter/dynamic segment,
+no writable executable LOAD and exactly one RW (non-executable)
+GNU_STACK header. The kernel and firmware retain their own loader
+policies. Host tests use real ELF32 and ELF64 ordinary static objects,
+and reject missing or duplicate stack receipts as text only.
+No service image permissions, runtime admission or install gates are
+changed by this build qualification.

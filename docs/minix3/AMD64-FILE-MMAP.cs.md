@@ -608,3 +608,21 @@ s živými čtenáři, fork/COW souborových mapování a autorizované
 obnovení odložených kernel-copy operací; brány veřejného mmap a
 instalace zůstávají uzavřené. RS ENOTSUP a odvozená varování
 zařízení zůstávají.
+
+## Potvrzení metadat po odpojení začátku regionu
+
+Běžné odpojení začátku souborového regionu musí zachovat offset souboru,
+dokud nejsou odstraněny příslušné listy stránkové tabulky. Callbacky
+zmenšení začátku pro anonymní, cache a souborovou paměť nyní provádějí
+pouze neomylné potvrzení metadat až po úspěšném odpojení a před zánikem
+starých referencí. Nepodporované zmenšení začátku je stále odmítnuto
+před jakoukoliv změnou. Izolovaný hostitelský test spouští skutečnou
+funkci odpojení regionu a callback offsetu nad lokálními strukturami,
+včetně neúspěšného odpojení a ponechané rezidentní či lazy stránky.
+Běžný mmap test navíc mapuje dvě stránky, čte pouze první, zavře původní
+deskriptor, odpojí první stránku a před uvolněním druhé ověří její obsah
+proti původnímu offsetu souboru. Hostitelské testy běžně i s UBSan prošly;
+skutečné společné objekty VM se přeložily jako ELF32 a ELF64 s oběma
+profily IPC. Změna nepovoluje veřejné nativní mmap; koherence sdílené
+cache, fork/COW a životní cyklus uvolňování zůstávají samostatnými
+předpoklady. Nativní boot a instalační brána čekají na ověření.

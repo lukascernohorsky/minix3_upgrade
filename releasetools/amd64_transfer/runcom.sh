@@ -52,6 +52,7 @@ sh releasetools/bootstrap_nbmake.sh "$work/nb"
 X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh "$nb" --host-check
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
 sh releasetools/test_x86_nonexec_stack_sources.sh "$sdk"
+sh releasetools/test_x86_static_segments.sh
 sh releasetools/test_amd64_vm_stats_inline.sh
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_random_driver.sh "$nb" "$sdk"
@@ -84,6 +85,7 @@ sh releasetools/test_fsdriver_builtin_peek.sh
 sh releasetools/test_lmfs_peek_status.sh
 sh releasetools/test_vm_file_page_ownership.sh
 sh releasetools/test_vm_file_io_completion.sh
+sh releasetools/test_vm_prefix_unmap.sh
 sh releasetools/test_amd64_stripped_service.sh
 sh releasetools/test_amd64_native_pagefault.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \

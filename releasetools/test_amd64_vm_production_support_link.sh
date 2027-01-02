@@ -56,6 +56,15 @@ compile()
         -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
         -std=gnu99 -Wformat -Werror -O2 "$@"
 }
+check_static_service_headers()
+{
+    awk -f "$root/releasetools/x86-static-segments.awk" "$1" || {
+        echo "Invalid static service segment or stack flags: $1" >&2
+        cat "$1" >&2
+        return 1
+    }
+    echo "PASS: actual ELF64 static service has RW/NX stack and no WX load"
+}
 check_object()
 {
     "${READELF:-readelf}" -h "$1" > "$work/object-header"
@@ -350,8 +359,7 @@ if [ "$native_archive" = no ]; then
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/boot.defs"
     done
     "${READELF:-readelf}" -lW "$work/vm-boot.elf" > "$work/boot.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/boot.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/boot.phdr"
+    check_static_service_headers "$work/boot.phdr"
     # Feed the exact emitted ELF's real header to the in-tree native
     # loader preflight. Run the host test only, never the VM executable.
     vm_file_size=$(wc -c < "$work/vm-boot.elf" | tr -d ' ')
@@ -499,8 +507,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/rs.defs"
     done
     "${READELF:-readelf}" -lW "$work/rs.elf" > "$work/rs.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/rs.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/rs.phdr"
+    check_static_service_headers "$work/rs.phdr"
     # The current RS image is a service, not the initial VM reservation.
     # Its actual native loader preflight is the same code, with the service
     # page limit and no extra kernel table carve attributed to this image.
@@ -596,8 +603,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/pm.defs"
     done
     "${READELF:-readelf}" -lW "$work/pm.elf" > "$work/pm.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/pm.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/pm.phdr"
+    check_static_service_headers "$work/pm.phdr"
     pm_file_size=$(wc -c < "$work/pm.elf" | tr -d ' ')
     case "$pm_file_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/pm-preflight.c"
@@ -760,8 +766,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/vfs.defs"
     done
     "${READELF:-readelf}" -lW "$work/vfs.elf" > "$work/vfs.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/vfs.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/vfs.phdr"
+    check_static_service_headers "$work/vfs.phdr"
     vfs_file_size=$(wc -c < "$work/vfs.elf" | tr -d ' ')
     case "$vfs_file_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/vfs-preflight.c"
@@ -823,8 +828,7 @@ C
             awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/$name.defs"
         done
         "${READELF:-readelf}" -lW "$work/$name.elf" > "$work/$name.phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/$name.phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/$name.phdr"
+        check_static_service_headers "$work/$name.phdr"
         image_size=$(wc -c < "$work/$name.elf" | tr -d ' ')
         case "$image_size" in ''|*[!0-9]*) exit 1;; esac
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/$name-preflight.c"
@@ -936,8 +940,7 @@ C
             awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/$name.defs"
         done
         "${READELF:-readelf}" -lW "$work/$name.elf" > "$work/$name.phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/$name.phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/$name.phdr"
+        check_static_service_headers "$work/$name.phdr"
         image_size=$(wc -c < "$work/$name.elf" | tr -d ' ')
         case "$image_size" in ''|*[!0-9]*) exit 1;; esac
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/$name-preflight.c"
@@ -1036,8 +1039,7 @@ C
             "$nmtool" -u -P "$work/storage-$name.elf" > "$work/storage-$name.undefined"
             if awk '$2=="U"{bad=1} END{exit !bad}' "$work/storage-$name.undefined"; then exit 1; fi
             "${READELF:-readelf}" -lW "$work/storage-$name.elf" > "$work/storage-$name.phdr"
-            if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/storage-$name.phdr"; then exit 1; fi
-            awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/storage-$name.phdr"
+            check_static_service_headers "$work/storage-$name.phdr"
             echo "PASS: actual host-linked static ELF64 $name executable, $count real units and ordered support libraries; no strong imports (not executed)"
         done
         # The complete ACPICA object build is the same checked native
@@ -1061,8 +1063,7 @@ C
         "$nmtool" -u -P "$work/acpi-link/acpi.elf" > "$work/acpi-link/undefined"
         if awk '$2=="U"{bad=1} END{exit !bad}' "$work/acpi-link/undefined"; then exit 1; fi
         "${READELF:-readelf}" -lW "$work/acpi-link/acpi.elf" > "$work/acpi-link/phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/acpi-link/phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/acpi-link/phdr"
+        check_static_service_headers "$work/acpi-link/phdr"
         echo 'PASS: actual host-linked static ELF64 ACPI executable, 151 production units and ordered support libraries; no strong imports (not executed)'
         ;;
     *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
@@ -1104,8 +1105,7 @@ C
         "$nmtool" -u -P "$work/random-link/random.elf" > "$work/random-link/undefined"
         if awk '$2=="U"{bad=1} END{exit !bad}' "$work/random-link/undefined"; then exit 1; fi
         "${READELF:-readelf}" -lW "$work/random-link/random.elf" > "$work/random-link/phdr"
-        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/random-link/phdr"; then exit 1; fi
-        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/random-link/phdr"
+        check_static_service_headers "$work/random-link/phdr"
         "$nmtool" -P "$work/random-link/random.elf" > "$work/random-link/symbols"
         for sym in random_init random_isseeded random_getbytes sys_getinfo sys_safecopyto chardriver_task; do
             grep -Eq "^$sym [TW] " "$work/random-link/symbols" || { echo "Missing production random provider: $sym"; exit 1; }
@@ -1156,8 +1156,7 @@ C
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/memory.defs"
     done
     "${READELF:-readelf}" -lW "$work/memory.elf" > "$work/memory.phdr"
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/memory.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/memory.phdr"
+    check_static_service_headers "$work/memory.phdr"
     image_size=$(wc -c < "$work/memory.elf" | tr -d ' ')
     case "$image_size" in ''|*[!0-9]*) exit 1;; esac
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/memory-preflight.c"
@@ -1343,8 +1342,7 @@ C
     grep -Eq 'Type:[[:space:]]+EXEC' "$work/tty.header"
     "$nmtool" -u -P "$work/tty.elf" > "$work/tty.undefined"
     if awk '$2=="U"{bad=1} END{exit !bad}' "$work/tty.undefined"; then exit 1; fi
-    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/tty.phdr"; then exit 1; fi
-    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/tty.phdr"
+    check_static_service_headers "$work/tty.phdr"
     # Account for the exact actual TTY ELF rather than the small fixture.
     tty_size=$(wc -c < "$work/tty.elf" | tr -d ' ')
     case "$tty_size" in ''|*[!0-9]*) exit 1;; esac
@@ -1410,6 +1408,8 @@ C
                     --end-group "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/readclock.drv.elf"
                 "$nmtool" -u -P "$work/readclock.drv.elf" > "$work/rtc.undefined"
                 awk '$2=="U"{exit 1}' "$work/rtc.undefined"
+                "${READELF:-readelf}" -lW "$work/readclock.drv.elf" > "$work/rtc.phdr"
+                check_static_service_headers "$work/rtc.phdr"
             fi
             before=$(page_count "$work/memory-preflight.out")
             mv "$work/memory" "$work/shell-memory"

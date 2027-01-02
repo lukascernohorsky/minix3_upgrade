@@ -30,7 +30,7 @@ static int cache_unreference(struct phys_region *pr);
 static int cache_sanitycheck(struct phys_region *pr, const char *file, int line);
 static int cache_writable(struct phys_region *pr);
 static int cache_resize(struct vmproc *vmp, struct vir_region *vr, vir_bytes l);
-static int cache_lowshrink(struct vir_region *vr, vir_bytes len);
+static void cache_lowshrink(struct vir_region *vr, vir_bytes len);
 static int cache_pagefault(struct vmproc *vmp, struct vir_region *region, 
         struct phys_region *ph, int write, vfs_callback_t cb, void *state,
 	int len, int *io);
@@ -86,9 +86,10 @@ static int cache_resize(struct vmproc *vmp, struct vir_region *vr, vir_bytes l)
 	return ENOMEM;
 }
 
-static int cache_lowshrink(struct vir_region *vr, vir_bytes len)
+static void cache_lowshrink(struct vir_region *vr, vir_bytes len)
 {
-        return OK;
+        (void)vr;
+        (void)len;
 }
 
 #if defined(__x86_64__) && defined(__LP64__)
