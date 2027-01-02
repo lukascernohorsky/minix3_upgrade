@@ -199,8 +199,13 @@ static void handle_memory_continue(struct vmproc *vmp, message *m,
 	 * follow a slot pointer across asynchronous I/O. Complete a live
 	 * requesting operation with the normal error instead. */
 	int p;
-	if (state->caller == KERNEL &&
-	    vm_isokendpt(state->requestor, &p) != OK) return;
+	if (state->caller == KERNEL) {
+		if (vm_isokendpt(state->requestor, &p) != OK) return;
+		if (vmproc[p].vm_flags & VMF_EXITING) {
+			handle_memory_final(state, EFAULT);
+			return;
+		}
+	}
 	if (!vmp || vm_isokendpt(state->target, &p) != OK ||
 	    vmp != &vmproc[p] || (vmp->vm_flags & VMF_EXITING)) {
 		handle_memory_final(state, EFAULT);
@@ -348,10 +353,26 @@ void do_memory(void)
 		case VMPTYPE_CHECK:
 		{
 			int transid = 0;
-			int vfs_avail;
+			int vfs_avail, reqslot;
 
-			if(vm_isokendpt(who, &p) != OK)
-				panic("do_memory: bad endpoint: %d", who);
+			if (vm_isokendpt(requestor, &reqslot) != OK)
+				break;
+			/* The kernel may have delivered the request just before
+			 * the target retired in VM. Complete the live requester
+			 * with an ordinary error, rather than following its slot
+			 * or aborting the VM service. */
+			if ((vmproc[reqslot].vm_flags & VMF_EXITING) ||
+			    vm_isokendpt(who, &p) != OK ||
+			    (vmproc[p].vm_flags & VMF_EXITING)) {
+				struct hm_state state = {
+					.caller = KERNEL,
+					.requestor = requestor,
+					.target = who,
+					.valid = VALID
+				};
+				handle_memory_final(&state, EFAULT);
+				break;
+			}
 			vmp = &vmproc[p];
 
 			assert(!IS_VFS_FS_TRANSID(transid));

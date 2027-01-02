@@ -61,18 +61,34 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 		 * filters may forbid VM from getting requests for particular
 		 * sources. However, IPC filters are used only in rare cases.
 		 */
-		for (rpp = &vmrequest; *rpp != NULL;
-		    rpp = &(*rpp)->p_vmrequest.nextrequestor) {
+		for (rpp = &vmrequest; *rpp != NULL;) {
 			rp = *rpp;
 
 			assert(RTS_ISSET(rp, RTS_VMREQUEST));
+			assert(rp->p_vmrequest.vmresult != VMSUSPEND);
 
-			okendpt(rp->p_vmrequest.target, &proc_nr);
+			/* The target can exit before VM drains this queue. Never
+			 * pass a retired endpoint (or its reused slot) to VM.
+			 * Remove the request before waking its live requester. */
+			if (!isokendpt(rp->p_vmrequest.target, &proc_nr) ||
+			    RTS_ISSET(proc_addr(proc_nr), RTS_NO_ENDPOINT)) {
+				*rpp = rp->p_vmrequest.nextrequestor;
+				rp->p_vmrequest.nextrequestor = NULL;
+				rp->p_vmrequest.vmresult = EFAULT;
+				if (rp->p_vmrequest.type == VMSTYPE_KERNELCALL)
+					rp->p_misc_flags |= MF_KCALL_RESUME;
+				else if (rp->p_vmrequest.type != VMSTYPE_MAP)
+					panic("unexpected retired VM request target");
+				RTS_UNSET(rp, RTS_VMREQUEST);
+				continue;
+			}
 			target = proc_addr(proc_nr);
 
 			/* Check against IPC filters. */
-			if (!allow_ipc_filtered_memreq(rp, target))
+			if (!allow_ipc_filtered_memreq(rp, target)) {
+				rpp = &rp->p_vmrequest.nextrequestor;
 				continue;
+			}
 
 			/* Reply with request fields. */
 			if (rp->p_vmrequest.req_type != VMPTYPE_CHECK)
@@ -101,6 +117,7 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 
 			/* Remove from request chain. */
 			*rpp = rp->p_vmrequest.nextrequestor;
+			rp->p_vmrequest.nextrequestor = NULL;
 
 			return rp->p_vmrequest.req_type;
 		}
@@ -108,15 +125,19 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 		return ENOENT;
 
 	case VMCTL_MEMREQ_REPLY:
-		assert(RTS_ISSET(p, RTS_VMREQUEST));
-		assert(p->p_vmrequest.vmresult == VMSUSPEND);
-		assert(m_ptr->SVMCTL_VALUE != VMSUSPEND);
+		/* Do not accept a reply to an unsent or already finished
+		 * operation. A rejected reply leaves the request unchanged. */
+		if (!RTS_ISSET(p, RTS_VMREQUEST) ||
+		    p->p_vmrequest.vmresult != VMSUSPEND ||
+		    m_ptr->SVMCTL_VALUE == VMSUSPEND)
+			return EINVAL;
         /* A normal asynchronous file read can complete after its target
          * exits. The requesting process is still identified by its exact
          * live endpoint above. Never report success for a retired target
          * or derive a pointer to a replacement in that slot. */
         target = NULL;
-        if (isokendpt(p->p_vmrequest.target, &proc_nr))
+        if (isokendpt(p->p_vmrequest.target, &proc_nr) &&
+            !RTS_ISSET(proc_addr(proc_nr), RTS_NO_ENDPOINT))
             target = proc_addr(proc_nr);
         p->p_vmrequest.vmresult = target ? m_ptr->SVMCTL_VALUE : EFAULT;
         assert(p->p_vmrequest.vmresult != VMSUSPEND);

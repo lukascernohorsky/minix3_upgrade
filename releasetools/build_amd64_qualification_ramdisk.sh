@@ -138,7 +138,16 @@ mkfs="$root/minix/usr.sbin/mkfs.mfs"
 "$hostcc" -I"$mkfs/v3" -I"$tooldir/include/compat" -I"$root/tools/compat" \
     -DHAVE_NBTOOL_CONFIG_H=1 -O2 "$mkfs/mkfs.c" "$tooldir/lib/libnbcompat.a" -o "$work/mkfs.mfs"
  "$hostcc" -std=c11 -O2 -Wall -Wextra -Werror "$root/releasetools/test_amd64_qualification_mfs.c" -o "$work/check-mfs"
-cp "$mfs" "$work/image/mfs.elf"
+if [ -n "$startup_rc" ]; then
+    # Match the existing stripped on-filesystem service convention. Keep
+    # the original boot ELF, 24-block scratch reserve and admission limit.
+    "$hostcc" -std=c17 -O2 -Wall -Wextra -Werror \
+        "$root/releasetools/check_amd64_stripped_service.c" -o "$work/check-stripped"
+    "${OBJCOPY:-objcopy}" -S "$mfs" "$work/image/mfs.elf"
+    "$work/check-stripped" "$mfs" "$work/image/mfs.elf"
+else
+    cp "$mfs" "$work/image/mfs.elf"
+fi
 printf '%s\n' 'MINIX amd64 qualification only' > "$work/image/marker"
 # -T and -d are mutually exclusive in mkfs; set source timestamp as well.
 touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"

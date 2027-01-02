@@ -333,3 +333,56 @@ copy. A scoped transaction for a valid kernel copy request and exact
 revalidation on resume is still required; an absent page must not be
 treated as a successful copy or as unrestricted mapping permission.
 No shared file mapping or writeback is enabled by this step.
+
+## Kernel memory-request retirement before and during VM delivery
+
+CI [#133](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53223760268)
+on df9d1574c2c7d37b5eea241a4f40d0aa4f3fdcc2 failed both jobs, but
+at different gates. IPC56 reached the archive and installer RAM-root
+checks, reporting `ARCHIVEQA_FILE_MMAP_FAILED_SHARED` and
+`ARCHIVEQA_INSTALL_MFS_OK`. IPC120 stopped before guest execution of
+the expanded archive root: MEMORY required 2241 ELF/stack plus 64 heap
+pages against the existing 2304-page service manifest.
+
+A pending kernel memory check now starts with an empty result. Only a
+request actually detached from the kernel queue for delivery to VM
+has VMSUSPEND as its result. Before applying the IPC filter, the
+kernel checks the full target endpoint and its live endpoint state;
+a retired target is removed from the queue and completed with EFAULT
+for the original requester. Unrelated requests retain their filter
+and ordering semantics. Replies to requests not yet delivered or
+already completed are rejected without changing their state. Once a
+request is detached or cancelled, no stale queue link is retained.
+An issued check may still report a normal error for a target that
+retired before completion. VM also checks the exact requester's
+and target's lifetime before beginning a memory check or continuing
+a file read; no new mapping is attempted on behalf of an exiting
+requester. Existing endpoint admission, IPC filtering and kernel-call
+authorization remain in force.
+
+The extended `test_vm_file_io_completion.sh` exercises the real
+queue, suspend, cleanup, and reply bodies in 32 lifecycle rounds per
+legacy/native build, both normal and UBSan. The VM side runs 448
+legacy and 480 native callback/initial-dispatch cases in each build,
+including ordinary file I/O failure and requester/target retirement.
+FIFO/VFS, file-cache/COW ownership, native data-fault, fork topology,
+and exec retirement host regressions also pass locally. The four modified
+production units compile into ELF32 IPC56 and ELF64 IPC56/120 objects
+against separately staged target headers (12 objects, host GCC model).
+The common and native kernel core partial link and the VM/libsys/libexec
+relocatable link also pass in both native profiles. These are host fixtures, not a native deferred kernel-call resume. The sealed
+root mmap and lazy allocation admission gates remain unchanged.
+
+To address the independent IPC120 build-size failure without raising
+the 2304-page manifest, full qualification RAM roots now stage a
+stripped MFS service copy, matching the other staged services.
+The original separate boot module is untouched, and the 24 free MFS
+blocks, 64-page service heap, disjoint archive/installer tools and
+aggregate loader cap remain unchanged. A new host C checker proves
+identical ELF64 program headers and segment bytes except for the
+non-runtime ELF section-table fields; normal and UBSan tests accept
+an ordinary stripped executable and reject altered or truncated
+runtime segments. The actual host-linked MFS service in each native
+profile shrinks from 144408 to 117488 bytes (36 to 29 MFS data blocks)
+with identical validated load geometry and contents. The expanded
+boot images themselves still require qualification in CI. No SATA or mmap success is claimed.

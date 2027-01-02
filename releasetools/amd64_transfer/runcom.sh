@@ -79,6 +79,7 @@ sh releasetools/test_amd64_file_mmap.sh
 sh releasetools/test_vm_vfs_request_state.sh
 sh releasetools/test_vm_file_page_ownership.sh
 sh releasetools/test_vm_file_io_completion.sh
+sh releasetools/test_amd64_stripped_service.sh
 sh releasetools/test_amd64_native_pagefault.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_directory_io.c -o "$work/directory-io-test"

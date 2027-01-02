@@ -318,3 +318,58 @@ Stále je třeba omezená transakce platného požadavku kopírování s přesno
 opětovnou kontrolou při obnovení; nepřítomná stránka nesmí být
 považována za úspěšné kopírování nebo neomezené přidělení mapování.
 Sdílené souborové mmap ani zápis zpět tento krok nepovoluje.
+
+## Uvolnění paměťových požadavků jádra před předáním a během obsluhy VM
+
+CI [#133](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53223760268)
+na df9d1574c2c7d37b5eea241a4f40d0aa4f3fdcc2 skončilo chybou v obou
+profilech, ale na různých místech. IPC56 dosáhlo archivního a
+instalačního RAM-root testu, zaznamenalo
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED` a `ARCHIVEQA_INSTALL_MFS_OK`.
+IPC120 skončilo ještě před spuštěním rozšířeného archivního kořene:
+MEMORY potřebovalo 2241 stránek ELF/stack + 64 stránek haldy při
+dosavadním manifestu 2304 stránek.
+
+Čekající paměťový požadavek jádra začíná s prázdným výsledkem.
+VMSUSPEND jako výsledek má pouze požadavek skutečně odebraný z
+kernelové fronty pro doručení VM. Ještě před aplikací IPC filtru
+jádro ověřuje celý endpoint cíle i jeho živý stav: zaniklý cíl
+znamená odebrání požadavku a EFAULT původnímu žadateli. Ostatní
+požadavky zachovávají filtr i pořadí. Odpověď na dosud nepředaný
+nebo již dokončený požadavek se odmítne beze změny jeho stavu.
+Po odebrání či zrušení nezůstává odkaz na kernelovou frontu.
+Již předaný požadavek může vrátit běžnou chybu, pokud cíl skončil
+před dokončením. VM rovněž ověřuje životnost přesného žadatele a
+cíle před zahájením paměťové kontroly či pokračováním čtení;
+pro ukončujícího se žadatele už nezačne nové mapování. Dosavadní
+autorizace endpointů, IPC filtrů a kernel callů zůstává zachována.
+
+Rozšířený `test_vm_file_io_completion.sh` spouští skutečná těla
+fronty, suspendu, úklidu a dokončení v 32 životních cyklech pro
+legacy i nativní model, s UBSan i bez něj. VM má 448 legacy a
+480 nativních případů callbacku/předání v každém sestavení,
+včetně běžné chyby I/O a ukončení žadatele i cíle. Lokálně prošly
+také host regrese FIFO/VFS, vlastnictví cache/COW, nativního page
+faultu, topologie fork a uvolnění po exec. Čtyři změněné produkční
+jednotky se přeložily proti odděleně připraveným cílovým hlavičkám
+do ELF32 IPC56 a ELF64 IPC56/120 objektů (12 objektů host GCC modelu).
+V obou nativních profilech prošlo i částečné slinkování kernel core
+a relokovatelné slinkování VM/libsys/libexec. Jde o host fixture,
+nikoli nativní obnovení odloženého kernel callu. Brány mmap
+uzavřených kořenů i lazy alokace jsou beze změny.
+
+Pro samostatnou velikostní překážku IPC120 se při sestavování
+plného kvalifikačního RAM kořene nyní použije kopie služby MFS
+zbavená symbolů stejně jako ostatní služby v souborovém systému.
+Původní samostatný boot modul se nemění. Zůstává 24 volných
+bloků MFS, 64 stránek haldy, nezávislé sady archivních a
+instalačních nástrojů, limit 2304 stránek i celkový limit loaderu.
+Nový hostitelský C checker ověřuje shodné ELF64 programové
+hlavičky a obsah segmentů kromě neruntime polí tabulky sekcí
+ELF. Běžný a UBSan test přijme standardně stripovaný program
+a odmítne změněné či zkrácené runtime segmenty. Skutečná hostitelsky
+slinkovaná MFS služba je v obou nativních profilech zmenšena ze
+144408 na 117488 bajtů (36 na 29 datových bloků MFS) při shodě
+geometrie a obsahu segmentů. Rozšířené boot obrazy samotné vyžadují
+další ověření v CI. Dokončení SATA
+ani mmap tím zatím nelze tvrdit.

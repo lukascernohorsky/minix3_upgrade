@@ -256,6 +256,9 @@ void vm_suspend(struct proc *caller, const struct proc *target,
         caller->p_vmrequest.params.check.length = len;
         caller->p_vmrequest.params.check.writeflag = writeflag;
         caller->p_vmrequest.type = type;
+        /* VMSUSPEND marks a request actually handed to VM, not one
+         * merely waiting on the kernel queue. Clear any older result. */
+        caller->p_vmrequest.vmresult = OK;
 
         /* Connect caller on vmrequest wait queue. */
         if(!(caller->p_vmrequest.nextrequestor = vmrequest))

@@ -536,6 +536,8 @@ static void clear_memreq(struct proc *rp)
 	}
   }
 
+  rp->p_vmrequest.nextrequestor = NULL;
+  rp->p_vmrequest.vmresult = EFAULT;
   RTS_UNSET(rp, RTS_VMREQUEST);
 }
 
