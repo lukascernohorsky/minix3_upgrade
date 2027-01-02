@@ -72,7 +72,7 @@ static int vm_pt64_snapshot_user(int *tree,struct vm_pt64_page *seen,
 static int map_retired_exec_inventory(struct vmproc *p,
     struct vm_pt64_user_page *pages,size_t *count,size_t cap,int allow_anon)
 {
-    assert(p&&pages[0].va==0x400000&&*count==1&&cap&&allow_anon==!p->vm_pt.slot->fork_root);
+    assert(p&&pages[0].va==0x400000&&*count==1&&cap&&allow_anon==1);
     if(p->vm_pt.slot==&newslot) live_preflight++;
     if(p->vm_pt.slot==&oldslot) prior_preflight++;
     if(!inventory_ok||p->vm_pt.slot==inventory_fail_slot)return EFAULT;
@@ -92,11 +92,11 @@ static void map_boot_regions_clear(struct vmproc *p)
 {
     assert(p->vm_pt.state==PT64_VM_INACTIVE);
     if(p==&exec_pending.vmp) {assert(p->vm_pt.slot==&stagedslot);release_staged++;}
-    else {assert(p->vm_pt.slot->fork_root);release_pinned++;}
+    else assert(0);
     p->vm_total=0;
 }
 static int map_free_proc(struct vmproc *p)
-{assert(p->vm_pt.state==PT64_VM_INACTIVE&&!p->vm_pt.slot->fork_root);p->vm_total=0;release_anon++;return OK;}
+{assert(p->vm_pt.state==PT64_VM_INACTIVE);if(p->vm_pt.slot->fork_root)release_pinned++;p->vm_total=0;release_anon++;return OK;}
 static void pt_discard_boot_clone(pt_t *pt,struct pt64_vm_boot_page *pages,size_t count)
 {
     assert(pt->state==PT64_VM_INACTIVE&&pages[0].phys==0x10000+0x1000*(unsigned)pt->pt_tree&&count==1);
@@ -130,7 +130,7 @@ static void reset(int fork)
     vmproc[2]=(struct vmproc){.vm_slot=2,.vm_endpoint=42,.vm_flags=VMF_INUSE,
         .vm_total=8192,.vm_boot_heap_floor=0x500000,.vm_pt={PT64_VM_SEALED,&newslot,1}};
     retired_execs[2]=(struct retired_exec_slot){.image={.vm_slot=2,.vm_endpoint=42,
-        .vm_flags=VMF_INUSE,.vm_total=fork?4096:8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}},.valid=1};
+        .vm_flags=VMF_INUSE,.vm_total=8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}},.valid=1};
     check_ok=bind_ok=snapshot_ok=inventory_ok=1;dma_owner=0;
     release_pinned=release_anon=release_tree=release_staged=0;
     inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=exit_checks=exit_acks=0;
@@ -152,7 +152,7 @@ int main(void)
         pt_reap_native_exec();assert(retired_execs[2].valid&&!release_tree);
         vmproc[2].vm_endpoint--;
         pt_reap_native_exec();
-        assert(!retired_execs[2].valid&&release_tree==1&&release_pinned==fork&&release_anon==!fork);
+        assert(!retired_execs[2].valid&&release_tree==1&&release_pinned==fork&&release_anon==1);
         assert(oldslot.kernel_root==0&&newslot.kernel_root==0x300000&&vmproc[2].vm_total==8192);
         pt_reap_native_exec();assert(release_tree==1);
         puts("PASS: confirmed active root reaps predecessor exactly once, pinned and anonymous owners separate");
@@ -178,7 +178,7 @@ int main(void)
         assert(!memcmp(&live,&vmproc[2],sizeof(live))&&!memcmp(&prior,&retired_execs[2],sizeof(prior)));
         assert(!memcmp(&live_root,&newslot,sizeof(live_root))&&!memcmp(&prior_root,&oldslot,sizeof(prior_root)));
         exit_receipt_result=OK;
-        assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2-fork&&release_pinned==fork&&!retired_execs[2].valid);
+        assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2&&release_pinned==fork&&!retired_execs[2].valid);
         assert(!oldslot.kernel_root&&!newslot.kernel_root&&exit_checks==2&&exit_acks==1);
         assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
     }

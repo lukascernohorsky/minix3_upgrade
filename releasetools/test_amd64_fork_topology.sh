@@ -35,6 +35,9 @@ cat > "$work/test.c" <<'C'
 #define MINIX_AMD64_BOOT_ANON_END UINT64_C(0x51000000)
 #define MINIX_AMD64_BOOT_ALLOC_LIMIT UINT64_C(0x80000000)
 #define MAP_NONE UINT64_MAX
+#define VM_PT64_OK 0
+#define VM_PT64_MISSING 1
+#define WMF_OVERWRITE 1
 #define VR_ANON 0x100
 #define VR_WRITABLE 0x001
 #define VR_BOOT_PINNED 0x1000
@@ -45,6 +48,10 @@ cat > "$work/test.c" <<'C'
 typedef uint64_t phys_bytes,vir_bytes;
 typedef uint32_t u32_t;
 struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
+struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
+struct vm_pt64_mapping {uint64_t phys;unsigned prot;};
+struct vm_pt64 {struct pt64_vm_boot_page pages[5];int present[5];};
+typedef struct {int state;struct vm_pt64 pt_tree;} pt_t;
 typedef struct mem_type {int dummy;} mem_type_t;
 static mem_type_t boot_pinned_type,mem_type_anon;
 struct phys_block;
@@ -68,13 +75,34 @@ typedef struct {avl_t *a;size_t i;} region_iter;
 struct vmproc {
     int vm_slot,vm_endpoint,vm_flags;
     void *vm_boot;
-    struct {int state;} vm_pt;
+    pt_t vm_pt;
     vir_bytes vm_total,vm_total_max;
     avl_t vm_regions_avl;
 };
 static struct vmproc vmproc[NR_PROCS];
 static struct {uint64_t user_end;} kernel_boot_info={UINT64_C(1)<<47};
 static unsigned allocs,live,fail_at;
+static unsigned transfers,fail_transfer,track_owners,released_frames[5];
+static struct vm_pt64 *tracking_tree;
+static int vm_pt64_lookup(struct vm_pt64 *pt,vir_bytes va,struct vm_pt64_mapping *out)
+{
+    for(size_t i=0;i<5;i++) if(pt->present[i]&&pt->pages[i].va==va) {
+        *out=(struct vm_pt64_mapping){pt->pages[i].phys,pt->pages[i].prot};
+        return VM_PT64_OK;
+    }
+    return VM_PT64_MISSING;
+}
+static int pt_writemap(struct vmproc *p,pt_t *pt,vir_bytes va,phys_bytes pa,
+    size_t bytes,unsigned flags,unsigned wmf)
+{
+    assert(!p&&pt->state==PT64_VM_INACTIVE&&pa==MAP_NONE&&bytes==VM_PAGE_SIZE&&
+        !flags&&wmf==WMF_OVERWRITE);
+    for(size_t i=0;i<5;i++) if(pt->pt_tree.present[i]&&pt->pt_tree.pages[i].va==va) {
+        if(++transfers==fail_transfer)return ENOMEM;
+        pt->pt_tree.present[i]=0;return OK;
+    }
+    assert(0);return EFAULT;
+}
 static void *allocate(size_t size)
 {
     if (++allocs==fail_at) return NULL;
@@ -110,6 +138,16 @@ static struct vir_region *region_new(struct vmproc *p,vir_bytes va,vir_bytes len
 }
 static struct phys_region *physblock_get(struct vir_region *r,vir_bytes off)
 {assert(off<r->length && !(off%VM_PAGE_SIZE));return r->physblocks[off/VM_PAGE_SIZE];}
+static struct vir_region *map_lookup(struct vmproc *p,vir_bytes va,struct phys_region **pr)
+{
+    for(size_t i=0;i<p->vm_regions_avl.n;i++) {
+        struct vir_region *r=p->vm_regions_avl.r[i];
+        if(va>=r->vaddr&&va-r->vaddr<r->length) {
+            *pr=physblock_get(r,va-r->vaddr);return r;
+        }
+    }
+    *pr=NULL;return NULL;
+}
 static struct phys_block *pb_new(phys_bytes pa)
 {struct phys_block *pb=allocate(sizeof(*pb)); if(pb)pb->phys=pa;return pb;}
 static void pb_free(struct phys_block *pb)
@@ -128,12 +166,18 @@ static struct phys_region *pb_reference(struct phys_block *pb,vir_bytes off,
 }
 static int map_free(struct vir_region *r)
 {
-    /* The fixture never frees a physical payload; pinned metadata and
-     * the original source allocation are separate host objects. */
+    /* The host fixture counts release claims for every detached frame
+     * independently of metadata. A pinned reference never claims it. */
     for(vir_bytes off=0;off<r->length;off+=VM_PAGE_SIZE) {
         struct phys_region *pr=physblock_get(r,off);
         if(!pr)continue;
         assert(pr->ph->refcount==1&&pr->ph->firstregion==pr);
+        if(track_owners&&pr->memtype==&mem_type_anon) {
+            for(size_t i=0;i<5;i++) if(tracking_tree->pages[i].phys==pr->ph->phys) {
+                assert(!tracking_tree->present[i]&&!released_frames[i]);
+                ++released_frames[i];
+            }
+        }
         r->parent->vm_total-=VM_PAGE_SIZE;
         release(pr->ph);release(pr);
     }
@@ -147,8 +191,10 @@ static int pt_checkrange(void *pt,vir_bytes va,size_t size,int write)
         avl_t *a=&vmproc[s].vm_regions_avl;
         for(size_t i=0;i<a->n;i++) {
             struct vir_region *r=a->r[i];
-            if(va>=r->vaddr&&va-r->vaddr<r->length)
+            if(va>=r->vaddr&&va-r->vaddr<r->length) {
+                if(!physblock_get(r,va-r->vaddr))return EFAULT;
                 return !write||r->flags&VR_WRITABLE?OK:EACCES;
+            }
         }
     }
     return EFAULT;
@@ -161,7 +207,13 @@ awk '/^#define PBF_INCACHE/{p=1} /^typedef struct vir_region/{p=0} p{print}' \
 awk '/^static unsigned boot_region_flags\(/{p=1}
     /^static int map_native_regions_add\(/{p=0}
     p{print}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^static int native_anon_holes_allowed\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^int map_fork_regions_add\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^int map_fork_regions_transfer\(/{p=1} p{print} p&&/^}/{exit}' \
+    "$root/minix/servers/vm/region.c" >> "$work/test.c"
+awk '/^void map_fork_regions_discard\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int map_native_region_inventory\(/{p=1} p{print} p&&/^}/{exit}' \
     "$root/minix/servers/vm/region.c" >> "$work/test.c"
@@ -251,8 +303,126 @@ int main(void)
         assert(live==source_live&&child->vm_total==0&&child->vm_total_max==123&&
             !child->vm_regions_avl.n&&!memcmp(parent,&source,sizeof(source)));
     }
-    fail_at=0;clear_source(parent);assert(!live);
+    fail_at=0;
+    /* Exercise publication and rollback from every normal transfer
+     * failure. Each copied payload is owned either by a construction
+     * leaf or by its exact ordinary region reference, never both. */
+    for(unsigned fail=0;fail<=4;fail++) {
+        init(child,PT64_VM_INACTIVE);
+        assert(map_fork_regions_add(parent,child,child_pages,5)==OK);
+        struct pt64_vm_boot_page copied[5],retained[5];
+        for(size_t i=0;i<5;i++) {
+            copied[i]=(struct pt64_vm_boot_page){child_pages[i].va,child_pages[i].phys,child_pages[i].prot};
+            child->vm_pt.pt_tree.pages[i]=copied[i];
+            child->vm_pt.pt_tree.present[i]=1;
+        }
+        tracking_tree=&child->vm_pt.pt_tree;track_owners=1;
+        memset(released_frames,0,sizeof(released_frames));
+        transfers=0;fail_transfer=fail;
+        size_t remain=0;
+        int r=map_fork_regions_transfer(child,copied,5,retained,&remain);
+        assert(r==(fail?ENOMEM:OK));
+        assert(remain==(fail?6-fail:1));
+        size_t ri=0;
+        for(size_t i=0;i<5;i++) {
+            struct phys_region *pr=NULL;
+            assert(map_lookup(child,copied[i].va,&pr)&&pr);
+            if(tracking_tree->present[i]) {
+                assert(retained[ri++].phys==copied[i].phys&&pr->memtype==&boot_pinned_type);
+            } else assert(pr->memtype==&mem_type_anon);
+        }
+        assert(ri==remain);
+        if(!fail) {
+            assert(child->vm_regions_avl.r[1]->def_memtype==&mem_type_anon&&
+                child->vm_regions_avl.r[2]->def_memtype==&mem_type_anon&&
+                child->vm_regions_avl.r[1]->flags==(VR_ANON|VR_WRITABLE));
+            child->vm_pt.state=PT64_VM_SEALED;child->vm_endpoint=43;
+            nr=remain;
+            retired[0]=(struct vm_pt64_user_page){retained[0].va,retained[0].phys,retained[0].prot};
+            assert(map_retired_exec_inventory(child,retired,&nr,PT64_BOOT_BIND_PAGES,1)==OK&&nr==5);
+            for(size_t i=0;i<nr;i++) assert(retired[i].phys==copied[i].phys&&retired[i].va==copied[i].va);
+            /* A repeated fork now sees ordinary anonymous regions, not
+             * inherited pinned leaves with ambiguous physical ownership. */
+            init(grand,PT64_VM_INACTIVE);
+            assert(map_fork_regions_add(child,grand,grand_pages,5)==OK);
+            assert(grand->vm_regions_avl.n==3&&(grand->vm_regions_avl.r[1]->flags&VR_BOOT_FORK_ANON));
+            map_boot_regions_clear(grand);
+            child->vm_pt.state=PT64_VM_INACTIVE;
+        }
+        /* Kernel commit failure (or retired committed image) drops
+         * ordinary references, then the retained construction leaves. */
+        map_fork_regions_discard(child);
+        for(size_t j=0;j<remain;j++) {
+            size_t i=0;while(i<5&&tracking_tree->pages[i].phys!=retained[j].phys)++i;
+            assert(i<5&&tracking_tree->present[i]&&!released_frames[i]);
+            tracking_tree->present[i]=0;++released_frames[i];
+        }
+        for(size_t i=0;i<5;i++) assert(released_frames[i]==1&&!tracking_tree->present[i]);
+        track_owners=0;
+        assert(live==source_live&&!memcmp(parent,&source,sizeof(source)));
+    }
+    clear_source(parent);assert(!live);
+
+    /* A normal sparse anonymous region has a resident middle page and
+     * NULL slots on both sides; a separate region is entirely unbacked.
+     * Only the two resident payload leaves count toward either inventory. */
+    init(parent,PT64_VM_SEALED);
+    source_region(parent,base-2*VM_PAGE_SIZE,1,&boot_pinned_type,
+        VR_BOOT_PINNED|VR_BOOT_EXEC,0x10000,child_pages,VM_PT64_USER|VM_PT64_EXEC,0x30000);
+    struct vir_region *sparse=region_new(parent,base,3*VM_PAGE_SIZE,
+        VR_ANON|VR_WRITABLE,&mem_type_anon);
+    assert(sparse);region_insert(&parent->vm_regions_avl,sparse);
+    assert(pb_reference(pb_new(0x20000),VM_PAGE_SIZE,sparse,&mem_type_anon));
+    child_pages[1]=(struct vm_pt64_user_page){base+VM_PAGE_SIZE,0x40000,VM_PT64_USER|VM_PT64_WRITE};
+    struct vir_region *empty=region_new(parent,base+3*VM_PAGE_SIZE,2*VM_PAGE_SIZE,
+        VR_ANON|VR_WRITABLE,&mem_type_anon);
+    assert(empty);region_insert(&parent->vm_regions_avl,empty);
+    source=*parent;source_live=live;
+    nr=1;retired[0]=(struct vm_pt64_user_page){child_pages[0].va,0x10000,child_pages[0].prot};
+    assert(map_native_region_inventory(parent,retired,&nr,2,1,1)==OK&&nr==2);
+    assert(retired[1].va==base+VM_PAGE_SIZE&&retired[1].phys==0x20000);
+    for(unsigned iteration=0;iteration<32;iteration++) {
+        init(child,PT64_VM_INACTIVE);
+        assert(map_fork_regions_add(parent,child,child_pages,2)==OK);
+        assert(child->vm_regions_avl.n==3&&child->vm_total==2*VM_PAGE_SIZE);
+        struct vir_region *copy=child->vm_regions_avl.r[1],*entire=child->vm_regions_avl.r[2];
+        assert(copy->length==3*VM_PAGE_SIZE&&physblock_get(copy,VM_PAGE_SIZE)&&
+            !physblock_get(copy,0)&&!physblock_get(copy,2*VM_PAGE_SIZE));
+        assert(entire->length==2*VM_PAGE_SIZE&&!physblock_get(entire,0)&&
+            !physblock_get(entire,VM_PAGE_SIZE));
+        struct pt64_vm_boot_page copied[2],retained[2];
+        for(size_t i=0;i<2;i++) {
+            copied[i]=(struct pt64_vm_boot_page){child_pages[i].va,child_pages[i].phys,child_pages[i].prot};
+            child->vm_pt.pt_tree.pages[i]=copied[i];
+            child->vm_pt.pt_tree.present[i]=1;
+        }
+        tracking_tree=&child->vm_pt.pt_tree;track_owners=1;
+        memset(released_frames,0,sizeof(released_frames));fail_transfer=0;transfers=0;
+        size_t remain=0;
+        assert(map_fork_regions_transfer(child,copied,2,retained,&remain)==OK&&remain==1);
+        assert(copy->def_memtype==&mem_type_anon&&entire->def_memtype==&mem_type_anon);
+        child->vm_pt.state=PT64_VM_SEALED;child->vm_endpoint=43;
+        nr=1;retired[0]=(struct vm_pt64_user_page){retained[0].va,retained[0].phys,retained[0].prot};
+        assert(map_native_region_inventory(child,retired,&nr,2,1,1)==OK&&nr==2);
+        nr=1;retired[0]=(struct vm_pt64_user_page){retained[0].va,retained[0].phys,retained[0].prot};
+        assert(map_retired_exec_inventory(child,retired,&nr,2,1)==OK&&nr==2);
+        assert(retired[1].va==base+VM_PAGE_SIZE&&retired[1].phys==copied[1].phys);
+        for(size_t i=0;i<2;i++) {grand_pages[i]=child_pages[i];grand_pages[i].phys+=0x20000;}
+        init(grand,PT64_VM_INACTIVE);
+        assert(map_fork_regions_add(child,grand,grand_pages,2)==OK);
+        assert(grand->vm_regions_avl.n==3&&grand->vm_total==2*VM_PAGE_SIZE);
+        assert(!physblock_get(grand->vm_regions_avl.r[1],0)&&!physblock_get(grand->vm_regions_avl.r[2],0));
+        map_boot_regions_clear(grand);
+        child->vm_pt.state=PT64_VM_INACTIVE;
+        map_fork_regions_discard(child);
+        assert(released_frames[1]==1&&!tracking_tree->present[1]&&!released_frames[0]&&tracking_tree->present[0]);
+        tracking_tree->present[0]=0;++released_frames[0];track_owners=0;
+        assert(live==source_live&&!memcmp(parent,&source,sizeof(source)));
+    }
+    clear_source(parent);assert(!live);
+    puts("PASS: sparse anonymous topology, fork/retirement inventory and exact resident owner transfer (32 lifecycles)");
     printf("PASS: native fork preserves independent region boundaries, anonymous provenance and repeated fork (%u allocation rollback stages)\n",prep_allocs);
+    puts("PASS: native fork copied anon owner transfer, mixed rollback and single-owner retirement (5 transactions)");
     return 0;
 }
 C

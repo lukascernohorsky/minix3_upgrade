@@ -245,3 +245,76 @@ transakci s bezpečným rollbackem; následně je nutné ověřit mapování
 a odmapování potomka přes VM/jádro. Teprve poté lze kopírovat
 nepřítomná místa regionů a doplňovat je lazily. Tento krok
 nezavádí lazy anonymní ani nové souborové mmap.
+
+## Převod kopírovaných anonymních stránek do běžného potomka fork
+
+Evidovaný původ anonymních stránek z předchozího kroku se nyní využije
+před potvrzením běžného fork. U každé kopírované anonymní stránky VM
+nejprve odstraní list z odděleného konstrukčního stromu a poté převede
+jediný fyzický rámec do běžné regionové reference potomka. Rámec
+zůstává po celou dobu alokovaný. Jádro stále dostává úplný inventář
+kopírovaných stránek a nezávisle jej ověřuje proti inventáři rodiče
+a záznamům kopírování. Zbývající konstrukční inventář VM obsahuje pouze
+nadále připnuté stránky.
+
+Při selhání převodu zůstane nepřevedený list i jeho fyzický vlastník
+zachován. Rollback regionů potomka uvolní pouze již převedené
+anonymní rámce a zbývající konstrukční inventář uvolní právě vlastní
+rámce. Po úspěchu převodu se typ a příznaky regionu změní na běžná
+anonymní metadata. Přijatý běžný potomek fork nyní může používat
+omezené soukromé anonymní mapování/odmapování, včetně přesné evidence
+datového page faultu. VM a jádro vyžadují zaznamenaný živý fork
+kořen a přesný endpoint; jádro zachovává kontrolu běžného
+uživatelského oprávnění, PM správce signálů i ostatních podmínek
+operace. Další fork, výměna exec a exit používají společný
+inventář připnutých a anonymních stránek a stejný postup uvolňování
+jako kořen exec.
+
+Host test pokrývá úspěšný převod a běžné selhání oddělení v každém
+ze čtyř kroků: všech pět kopírovaných rámců je uvolněno právě jednou,
+s UBSan i bez něj. Stávající regrese 16 alokačních fází metadat,
+opakovaného fork a inventáře uvolnění procházejí; nativní page fault
+fixture nyní pokrývá exec i fork obrazy. Skutečné změněné jednotky
+regionu, tabulek stránek a jádra se přeložily pro IPC56/120,
+legacy region jako ELF32. Nativní jednotky VM se také částečně
+slinkovaly s novými funkcemi převodu.
+
+Tento krok nepovoluje lazy anonymní ani souborové mmap. Před lazy
+regiony je nutné zachovat nepřítomné stránky v nativním inventáři a
+fork, zabránit ponechání nezveřejněné alokované stránky po selhání
+faultu a zohlednit synchronní kopírování jádra z/do jinak platné
+nepřítomné stránky. Sdílená RO souborová cache a následný zápis
+zůstávají samostatné milníky. Skutečná kvalifikace bootu, page faultu
+a souborového mmap v QEMU je stále nutná.
+
+## Řídký anonymní inventář a rollback publikace
+
+Běžný dynamický anonymní region nyní může v inventáři obsahovat NULL
+sloty bez přisvojení fyzického rámce. Živý inventář kontroluje, že u
+takového slotu neexistuje účinné mapování; oddělený inventář uvolnění
+počítá pouze skutečné reference. Fork zachová hranice regionů i prázdná
+místa (včetně úplně prázdného regionu) a převede pouze kopírované
+přítomné anonymní rámce. INIT a boot-service anonymní regiony zůstávají
+plně residentní.
+
+Společný anonymní page fault alokátor již nealokuje nevyužitý fyzický
+rámec, pokud již přítomná stránka nevyžaduje COW. Pro nativní uzavřený
+běžný soukromý anonymní region se při opakované kontrole přítomné
+paměti ověřuje skutečné zapisovatelné mapování; stránka se nealokuje
+ani znovu nezveřejňuje. Selhání alokace odstraní dočasná metadata;
+selhání publikace před vrácením rámce a metadat ověří, že list zůstává
+nepřítomný. Nejisté vlastnictví se nikdy nerecykluje.
+
+Host regrese pokrývá 32 cyklů řídkého inventáře/fork/uvolnění a
+32 cyklů anonymní alokace/publikace/rollback/opakování s UBSan i bez
+něj. Skutečné jednotky regionu a anonymního alokátoru se přeložily
+do ELF32 a ELF64 (IPC56/120). Stávající regrese topologie, převodu
+vlastnictví, uvolnění, souborového vlastnictví a page faultu procházejí.
+
+Veřejné lazy mmap zůstává vypnuté. Nativní dispatcher zatím odmítá
+odložené obnovení kernel callu; současné kontroly kopírování PM/VFS/TTY/MFS
+a přechodná evidence grantu vyžadují mapování před kopírováním.
+Stále je třeba omezená transakce platného požadavku kopírování s přesnou
+opětovnou kontrolou při obnovení; nepřítomná stránka nesmí být
+považována za úspěšné kopírování nebo neomezené přidělení mapování.
+Sdílené souborové mmap ani zápis zpět tento krok nepovoluje.

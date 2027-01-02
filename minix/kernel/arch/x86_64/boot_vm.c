@@ -725,6 +725,7 @@ static struct service_root {
     endpoint_t endpoint;
     int retired;
     int exec_image;
+    int fork_image; /* Committed ordinary PM fork, distinct from exec. */
     /* Nonzero only for a separately allocated private root. */
     size_t private_offset;
     vir_bytes service_heap_limit, service_heap_end;
@@ -1187,6 +1188,7 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     }
     slot->owner=p;
     slot->endpoint=p->p_endpoint;
+    slot->fork_image=1;
     slot->frame=p->p_reg;
     *child=p->p_endpoint;
     *msgaddr=mail;
@@ -1596,7 +1598,9 @@ amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     if (p->p_nr<NR_BOOT_MODULES) return EINVAL;
     struct service_root *slot=service_slot(p);
     if (slot->owner!=p || slot->endpoint!=p->p_endpoint ||
-        !slot->exec_image || !amd64_boot_copy_ready(p)) return EINVAL;
+        (!slot->exec_image && !slot->fork_image) || !amd64_boot_copy_ready(p) ||
+        priv(p)!=priv_addr(USER_PRIV_ID) || (priv(p)->s_flags&SYS_PROC) ||
+        priv(p)->s_sig_mgr!=PM_PROC_NR) return EINVAL;
     return root_anon_map(p,slot,va,pa,pages,remove,1,0);
 }
 

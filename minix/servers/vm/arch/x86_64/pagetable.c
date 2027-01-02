@@ -813,13 +813,9 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
     int r=pt_boot_region_snapshot(parent,&nr);
     if (r!=OK) return r;
     if (!nr || nr>capacity || nr>PT64_BOOT_BIND_PAGES) return E2BIG;
-    if (private_slot(&parent->vm_pt)->fork_root)
-        r=map_boot_regions_check(parent,boot_region_snapshot,nr);
-    else
-        /* INIT can own ordinary private anonymous pages too. The VM
-         * inventory must cover them before cloning; the kernel compares
-         * the result against the complete live parent map. */
-        r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
+    /* INIT, post-exec and fork-child roots all retain a separate
+     * pinned construction inventory and ordinary anonymous regions. */
+    r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
     if (r!=OK) return r;
     if (parent==&vmproc[RS_PROC_NR]) {
         r=rs_heap_inventory(parent,boot_region_snapshot,&nr,capacity);
@@ -892,6 +888,7 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
 {
     static struct pt64_fork_bind req;
     static struct vm_pt64_user_page inventory[PT64_BOOT_BIND_PAGES];
+    static struct pt64_vm_boot_page retained[PT64_BOOT_BIND_PAGES];
     if (!parent || !child || child->vm_slot<NR_BOOT_MODULES ||
         child->vm_slot>=NR_PROCS || child!=&vmproc[child->vm_slot] ||
         child->vm_endpoint!=NONE || child->vm_boot ||
@@ -902,16 +899,22 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
     int r=pt_clone_boot_root(parent,&child->vm_pt,req.pages,
         PT64_BOOT_BIND_PAGES,&count);
     if (r!=OK) return r;
+    size_t retained_count=count;
+    memcpy(retained,req.pages,count*sizeof(*retained));
     for (size_t i=0;i<count;++i)
         inventory[i]=(struct vm_pt64_user_page){req.pages[i].va,
             req.pages[i].phys,req.pages[i].prot};
     /* RS's detached heap inventory is a separate boot-service path.
      * Ordinary fork copies retain virtual region boundaries and the
-     * anonymous origin of each copied region without transferring its
-     * construction-tree payload ownership. */
+     * anonymous origin while initially staging construction-tree-owned
+     * frames. Transfer the ordinary anonymous payload before commit. */
     r=parent==&vmproc[RS_PROC_NR] ? map_boot_regions_add(child,inventory,count) :
         map_fork_regions_add(parent,child,inventory,count);
     if (r!=OK) goto discard;
+    if (parent!=&vmproc[RS_PROC_NR]) {
+        r=map_fork_regions_transfer(child,req.pages,count,retained,&retained_count);
+        if (r!=OK) goto regions;
+    }
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot) { r=EFAULT; goto regions; }
     req.child_slot=child->vm_slot;
@@ -940,9 +943,9 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
         panic("VM: native fork reply buffer");
     return OK;
 regions:
-    map_boot_regions_clear(child);
+    map_fork_regions_discard(child);
 discard:
-    pt_discard_boot_clone(&child->vm_pt,req.pages,count);
+    pt_discard_boot_clone(&child->vm_pt,retained,retained_count);
     return r;
 }
 
@@ -968,7 +971,7 @@ pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
             snapshot[i].prot};
     size_t total=pinned;
     if (map_retired_exec_inventory(image,snapshot,&total,
-        __arraycount(snapshot),!slot->fork_root)!=OK) return EFAULT;
+        __arraycount(snapshot),1)!=OK) return EFAULT;
     /* The merged inventory also contains eager anonymous pages. A
      * distinct root alone does not establish disjoint frame ownership. */
     if (!total || total>__arraycount(snapshot)) return EFAULT;
@@ -994,8 +997,7 @@ pt_release_image(struct vmproc *image,struct pt64_vm_boot_page *pages,
     struct private_pt *slot=private_slot(&image->vm_pt);
     if (!slot) panic("VM: native exec image owner lost");
     image->vm_pt.state=PT64_VM_INACTIVE;
-    if (slot->fork_root) map_boot_regions_clear(image);
-    else if (map_free_proc(image)!=OK || image->vm_total)
+    if (map_free_proc(image)!=OK || image->vm_total)
         panic("VM: native exec region release");
     pt_discard_boot_clone(&image->vm_pt,pages,count);
     slot->kernel_endpoint=NONE;
@@ -1333,8 +1335,7 @@ pt_commit_native_exec(struct vmproc *vmp)
     if (!oldslot || vm_dma_has_owner(vmp->vm_endpoint) ||
         pt_boot_region_snapshot(vmp,&old_count)!=OK || !old_count) return EFAULT;
     memcpy(old_pages,boot_region_snapshot,old_count*sizeof(*old_pages));
-    if (oldslot->fork_root ? map_boot_regions_check(vmp,old_pages,old_count)!=OK :
-        map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK)
+    if (map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK)
         return EFAULT;
     exec_pending.bind.previous_count=old_count;
     for (size_t i=0;i<old_count;++i)
@@ -1390,6 +1391,23 @@ vm_native_exec_anon_owner(struct vmproc *vmp)
     return pt_bind(&vmp->vm_pt,vmp)==OK;
 }
 
+/* The committed ordinary fork root owns its detached private pages
+ * through the same bounded anonymous region allocator as an exec root.
+ * The recorded fork identity and live endpoint/root must still agree. */
+static int vm_native_fork_anon_owner(struct vmproc *vmp)
+{
+    endpoint_t ep;
+    phys_bytes root;
+    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES ||
+        vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+        vmp->vm_pt.state!=PT64_VM_SEALED) return 0;
+    struct private_pt *slot=private_slot(&vmp->vm_pt);
+    return slot && slot->fork_root &&
+        native_pt_target(&vmp->vm_pt,&ep,&root)==OK && ep==vmp->vm_endpoint &&
+        pt_bind(&vmp->vm_pt,vmp)==OK;
+}
+
 /* The initial ordinary user process has no retired exec image. It is
  * admitted only by its exact static identity and live sealed root. */
 int
@@ -1406,7 +1424,7 @@ vm_native_user_anon_owner(struct vmproc *vmp)
             native_pt_target(&vmp->vm_pt,&ep,&root)==OK && ep==INIT_PROC_NR &&
             pt_bind(&vmp->vm_pt,vmp)==OK;
     }
-    return vm_native_exec_anon_owner(vmp);
+    return vm_native_exec_anon_owner(vmp) || vm_native_fork_anon_owner(vmp);
 }
 
 /* Common VM calls this after changes to address mappings. Native UP

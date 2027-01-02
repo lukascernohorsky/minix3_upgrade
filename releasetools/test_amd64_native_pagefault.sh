@@ -73,7 +73,7 @@ enum { VM_PT64_USER=1, VM_PT64_WRITE=2 };
 struct vm_pt64_mapping { uint64_t phys; unsigned prot; };
 struct vm_pt64 {uint64_t va;struct vm_pt64_mapping leaf;};
 struct service_root {
-    struct proc *owner; int endpoint,exec_image;
+    struct proc *owner; int endpoint,exec_image,fork_image;
     uint64_t service_heap_limit,service_heap_end;
     struct {struct {struct vm_pt64 pt_tree;} pt;} arena;
 };
@@ -178,6 +178,7 @@ int main(void)
         reset();
         uint64_t va=MINIX_AMD64_USER_ANON_BASE+(i%8)*PAGE, pa=2*PAGE;
         addr=va+123; queued=i%2;
+        service.exec_image=!(i%2);service.fork_image=i%2;
         boot_publish_pagefault(&process,addr,i%2 ? 6 : 4);
         if (queued) {
             assert(!amd64_boot_fault_allows_private_map(&process,va,1));

@@ -504,7 +504,8 @@ static unsigned boot_region_flags(unsigned prot)
  * construction tree, just like every other fork leaf. Retain its origin
  * explicitly rather than confusing it with ELF/stack/heap metadata.
  * This marker neither admits ordinary mutable mappings nor transfers
- * physical ownership; the latter needs a separate lifecycle transaction. */
+ * physical ownership; map_fork_regions_transfer performs that transaction
+ * before an ordinary child is admitted. */
 static int boot_pinned_region_flags_match(const struct vmproc *vmp,
     const struct vir_region *vr, unsigned prot)
 {
@@ -608,12 +609,22 @@ int map_exec_regions_add(struct vmproc *vmp,
     return map_native_regions_add(vmp,pages,count,1);
 }
 
+/* Only a normal dynamic anonymous image can retain empty region slots.
+ * INIT and boot services still use fully resident eager anonymous pages.
+ * A NULL phys_region has no payload owner; an allocated MAP_NONE record
+ * or an incomplete publication is not a stable hole. */
+static int native_anon_holes_allowed(const struct vmproc *vmp)
+{
+    return vmp->vm_slot>=NR_BOOT_MODULES && vmp->vm_slot<NR_PROCS &&
+        !vmp->vm_boot;
+}
+
 /* Preserve the parent's exact virtual region topology across detached fork
  * preparation. The existing clone transaction copied only resident leaves;
  * it must not merge adjacent independently allocated regions merely because
- * their protections match. All copied payload frames still belong to the
- * detached tree. Lazy holes and file-backed regions remain refused until
- * their separate physical/descriptor ownership can safely survive fork. */
+ * their protections match. Empty anonymous slots consume no copied leaf.
+ * All copied payload frames still belong to the detached tree. File-backed
+ * regions remain refused until descriptor and shared ownership are ready. */
 int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     const struct vm_pt64_user_page *pages,size_t count)
 {
@@ -641,28 +652,39 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     region_start_iter_least(&parent->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
         if (vr->parent!=parent || !vr->length || (vr->length%VM_PAGE_SIZE) ||
-            i>=count || vr->vaddr!=pages[i].va ||
-            vr->length/VM_PAGE_SIZE>count-i) return EFAULT;
-        unsigned prot=pages[i].prot;
+            !vr->vaddr || vr->vaddr%VM_PAGE_SIZE ||
+            vr->vaddr>=kernel_boot_info.user_end ||
+            vr->length>kernel_boot_info.user_end-vr->vaddr) return EFAULT;
         int anon=vr->def_memtype==&mem_type_anon;
+        unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
         if (anon) {
             if (vr->flags!=(VR_ANON|VR_WRITABLE) ||
-                prot!=(VM_PT64_USER|VM_PT64_WRITE) ||
                 vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
                 vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
                 vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr)
                 return EFAULT;
-        } else if (vr->def_memtype!=&boot_pinned_type ||
-            !boot_pinned_region_flags_match(parent,vr,prot)) return EFAULT;
-        for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE,++i) {
+        } else {
+            if (vr->def_memtype!=&boot_pinned_type || i>=count ||
+                vr->vaddr!=pages[i].va || vr->length/VM_PAGE_SIZE>count-i ||
+                !boot_pinned_region_flags_match(parent,vr,pages[i].prot))
+                return EFAULT;
+            prot=pages[i].prot;
+        }
+        for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
             struct phys_region *pr=physblock_get(vr,off);
-            if (!pb_exclusive_mapping(pr) || pr->parent!=vr ||
+            if (!pr && anon && native_anon_holes_allowed(parent)) {
+                /* The live parent inventory already checked that this
+                 * slot does not describe a resident kernel leaf. */
+                continue;
+            }
+            if (i>=count || !pb_exclusive_mapping(pr) || pr->parent!=vr ||
                 pr->offset!=off || pr->memtype!=vr->def_memtype ||
                 !pr->ph->phys || pr->ph->phys==MAP_NONE ||
                 pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
                 pr->ph->phys%VM_PAGE_SIZE ||
                 pages[i].va!=vr->vaddr+off || pages[i].prot!=prot ||
                 pages[i].phys==pr->ph->phys) return EFAULT;
+            ++i;
         }
         region_incr_iter(&it);
     }
@@ -675,14 +697,16 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
     i=0;
     region_start_iter_least(&parent->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
-        unsigned flags=boot_region_flags(pages[i].prot);
-        if (vr->def_memtype==&mem_type_anon || (vr->flags&VR_BOOT_FORK_ANON))
+        int anon=vr->def_memtype==&mem_type_anon;
+        unsigned flags=boot_region_flags(anon ? VM_PT64_USER|VM_PT64_WRITE : pages[i].prot);
+        if (anon || (vr->flags&VR_BOOT_FORK_ANON))
             flags|=VR_BOOT_FORK_ANON;
         struct vir_region *copy=region_new(child,vr->vaddr,vr->length,
             flags,&boot_pinned_type);
         if (!copy) goto nomem;
         region_insert(&child->vm_regions_avl,copy);
-        for (vir_bytes off=0;off<copy->length;off+=VM_PAGE_SIZE,++i) {
+        for (vir_bytes off=0;off<copy->length;off+=VM_PAGE_SIZE) {
+            if (anon && !physblock_get(vr,off)) continue;
             struct phys_block *pb=pb_new(MAP_NONE);
             if (!pb) goto nomem;
             if (!pb_reference(pb,off,copy,&boot_pinned_type)) {
@@ -690,6 +714,7 @@ int map_fork_regions_add(struct vmproc *parent, struct vmproc *child,
                 goto nomem;
             }
             USE(pb,pb->phys=pages[i].phys;);
+            ++i;
         }
         region_incr_iter(&it);
     }
@@ -699,6 +724,97 @@ nomem:
     map_boot_regions_clear(child);
     child->vm_total_max=previous_max;
     return ENOMEM;
+}
+
+/* A fork allocation remains unpublished until the kernel accepts the
+ * complete copied-page manifest. Retire only the anonymous leaf in the
+ * VM-private construction tree (not the future live kernel tree), then
+ * transfer its payload ownership to that exact region reference. The
+ * retained array is always the complete inventory of frames that still
+ * belong to the construction tree, including on partial failure. */
+int map_fork_regions_transfer(struct vmproc *child,
+    const struct pt64_vm_boot_page *pages,size_t count,
+    struct pt64_vm_boot_page *retained,size_t *retained_count)
+{
+    if (!child || !pages || !retained || !retained_count || pages==retained ||
+        !count || count>PT64_BOOT_BIND_PAGES ||
+        child->vm_pt.state!=PT64_VM_INACTIVE) return EINVAL;
+    memcpy(retained,pages,count*sizeof(*pages));
+    *retained_count=count;
+    /* Preflight every detached leaf and its sole metadata reference
+     * before changing the first owner. The kernel still receives pages. */
+    for (size_t i=0;i<count;++i) {
+        struct phys_region *pr=NULL;
+        struct vir_region *vr=map_lookup(child,pages[i].va,&pr);
+        struct vm_pt64_mapping leaf;
+        if (!vr || vr->parent!=child || vr->def_memtype!=&boot_pinned_type ||
+            !boot_pinned_region_flags_match(child,vr,pages[i].prot) ||
+            !pb_exclusive_mapping(pr) || pr->parent!=vr ||
+            pr->memtype!=&boot_pinned_type || pr->ph->phys!=pages[i].phys ||
+            vm_pt64_lookup(&child->vm_pt.pt_tree,pages[i].va,&leaf)!=VM_PT64_OK ||
+            leaf.phys!=pages[i].phys || leaf.prot!=pages[i].prot)
+            return EFAULT;
+    }
+    size_t keep=0;
+    for (size_t i=0;i<count;++i) {
+        struct phys_region *pr=NULL;
+        struct vir_region *vr=map_lookup(child,pages[i].va,&pr);
+        assert(vr && pr);
+        if (!(vr->flags&VR_BOOT_FORK_ANON)) {
+            retained[keep++]=pages[i];
+            continue;
+        }
+        int r=pt_writemap(NULL,&child->vm_pt,pages[i].va,MAP_NONE,
+            VM_PAGE_SIZE,0,WMF_OVERWRITE);
+        struct vm_pt64_mapping observed;
+        int status=vm_pt64_lookup(&child->vm_pt.pt_tree,pages[i].va,&observed);
+        if (r!=OK) {
+            /* The ordinary page-table transaction leaves the original
+             * leaf on failure; never let both owners release its frame. */
+            if (status!=VM_PT64_OK || observed.phys!=pages[i].phys ||
+                observed.prot!=pages[i].prot)
+                panic("VM: detached fork owner transfer rollback");
+            for (;i<count;++i) retained[keep++]=pages[i];
+            *retained_count=keep;
+            return r;
+        }
+        if (status!=VM_PT64_MISSING)
+            panic("VM: detached fork owner transfer did not remove leaf");
+        /* No fallible operation between removing the leaf and installing
+         * its one new payload owner. The independent physical allocator
+         * still records the frame as allocated throughout. */
+        pr->memtype=&mem_type_anon;
+    }
+    *retained_count=keep;
+    region_iter it;
+    struct vir_region *vr;
+    region_start_iter_least(&child->vm_regions_avl,&it);
+    while ((vr=region_get_iter(&it))) {
+        if (vr->flags&VR_BOOT_FORK_ANON) {
+            for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
+                struct phys_region *pr=physblock_get(vr,off);
+                assert(!pr || pr->memtype==&mem_type_anon);
+            }
+            vr->def_memtype=&mem_type_anon;
+            vr->flags=VR_ANON|VR_WRITABLE;
+        }
+        region_incr_iter(&it);
+    }
+    return OK;
+}
+
+/* Rollback before kernel admission. Pinned references release metadata
+ * only; the already transferred anonymous references release their
+ * exact frames. The caller separately discards the retained tree. */
+void map_fork_regions_discard(struct vmproc *child)
+{
+    assert(child && child->vm_pt.state==PT64_VM_INACTIVE);
+    struct vir_region *vr;
+    while ((vr=region_search_root(&child->vm_regions_avl))) {
+        region_remove(&child->vm_regions_avl,vr->vaddr);
+        if (map_free(vr)!=OK) panic("VM: native fork region rollback");
+    }
+    assert(!child->vm_total);
 }
 
 /* Both the old retired record and the new live record retain valid
@@ -735,13 +851,17 @@ static int map_native_region_inventory(struct vmproc *vmp,
     const vir_bytes limit = rs ? MINIX_AMD64_BOOT_ANON_END : MINIX_AMD64_USER_ANON_END;
     if (rs && (!check_active || !vm_native_rs_image(vmp))) return EINVAL;
     size_t pinned=0, used=0;
+    vir_bytes previous_end=0;
     region_iter it;
     struct vir_region *vr;
     region_start_iter_least(&vmp->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
         int anon=vr->def_memtype==&mem_type_anon;
         if (vr->parent!=vmp || !vr->length || vr->length%VM_PAGE_SIZE ||
-            vr->length/VM_PAGE_SIZE>capacity-used) return EFAULT;
+            !vr->vaddr || vr->vaddr%VM_PAGE_SIZE || vr->vaddr<previous_end ||
+            vr->vaddr>=kernel_boot_info.user_end ||
+            vr->length>kernel_boot_info.user_end-vr->vaddr) return EFAULT;
+        previous_end=vr->vaddr+vr->length;
         if (anon) {
             if (!allow_anon || vr->flags!=(VR_ANON|VR_WRITABLE) ||
                 vr->vaddr<base || vr->vaddr>=limit ||
@@ -750,8 +870,15 @@ static int map_native_region_inventory(struct vmproc *vmp,
         for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
             struct phys_region *pr=physblock_get(vr,off);
             vir_bytes va=vr->vaddr+off;
-            if (!pb_exclusive_mapping(pr) || pr->parent!=vr ||
-                pr->memtype!=vr->def_memtype ||
+            if (!pr && anon && native_anon_holes_allowed(vmp)) {
+                /* A stable hole owns no frame. A live leaf without a
+                 * matching metadata owner must not be silently omitted. */
+                if (check_active && pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,0)!=EFAULT)
+                    return EFAULT;
+                continue;
+            }
+            if (used>=capacity || !pb_exclusive_mapping(pr) || pr->parent!=vr ||
+                pr->offset!=off || pr->memtype!=vr->def_memtype ||
                 !pr->ph->phys || pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
                 pr->ph->phys%VM_PAGE_SIZE || (used && merged[used-1].va>=va))
                 return EFAULT;
@@ -1085,7 +1212,25 @@ int map_pf(struct vmproc *vmp,
 
 	SANITYCHECK(SCL_FUNCTIONS);
 
-	if(!(ph = physblock_get(region, offset))) {
+	ph=physblock_get(region,offset);
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The initial VM's private anonymous active-root map operation is
+	 * transactional: it installs a missing leaf or leaves it absent.
+	 * A resident private reference is already writable; do not allocate
+	 * or re-publish it when an ordinary memory check visits it again. */
+	int native_anon=region->parent==vmp &&
+	    vmp->vm_pt.state==PT64_VM_SEALED &&
+	    region->def_memtype==&mem_type_anon &&
+	    region->flags==(VR_ANON|VR_WRITABLE);
+	if (native_anon && ph) {
+		if (!pb_exclusive_mapping(ph) || ph->parent!=region ||
+		    ph->offset!=offset || ph->memtype!=&mem_type_anon)
+			return EFAULT;
+		if (ph->ph->phys!=MAP_NONE)
+			return pt_checkrange(&vmp->vm_pt,region->vaddr+offset,VM_PAGE_SIZE,1);
+	}
+#endif
+	if(!ph) {
 		struct phys_block *pb;
 
 		/* New block. */
@@ -1125,8 +1270,14 @@ int map_pf(struct vmproc *vmp,
 #if 0
 			printf("map_pf: pagefault in %s failed\n", ph->memtype->name);
 #endif
-			if(ph)
+			if(ph) {
 				pb_unreferenced(region, ph, 1);
+#if defined(__x86_64__) && defined(__LP64__)
+				/* No native private leaf was published. Remove the
+				 * temporary reference record as well as its block. */
+				if (native_anon) SLABFREE(ph);
+#endif
+			}
 			return r;
 		}
 
@@ -1140,6 +1291,19 @@ int map_pf(struct vmproc *vmp,
 
 	if((r = map_ph_writept(vmp, region, ph)) != OK) {
 		printf("map_pf: writept failed\n");
+#if defined(__x86_64__) && defined(__LP64__)
+		if (native_anon) {
+			/* Only a newly allocated private slot can reach
+			 * this branch. Confirm the leaf is still absent
+			 * before returning the frame and metadata to their
+			 * allocators. Never recycle uncertain ownership. */
+			if (pt_checkrange(&vmp->vm_pt,region->vaddr+offset,
+			    VM_PAGE_SIZE,0)!=EFAULT)
+				panic("VM: native anonymous publication rollback");
+			pb_unreferenced(region,ph,1);
+			SLABFREE(ph);
+		}
+#endif
 		return r;
 	}
 

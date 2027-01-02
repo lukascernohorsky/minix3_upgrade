@@ -68,10 +68,14 @@ static int anon_pagefault(struct vmproc *vmp, struct vir_region *region,
 	phys_bytes new_page, new_page_cl;
 	u32_t allocflags;
 
-	allocflags = vrallocflags(region->flags);
-
 	assert(ph->ph->refcount > 0);
 
+	/* A resident page that needs no COW already satisfies the ordinary
+	 * request. Do not allocate an unused physical frame on this path. */
+	if(ph->ph->phys != MAP_NONE && (ph->ph->refcount < 2 || !write))
+		return OK;
+
+	allocflags = vrallocflags(region->flags);
 	if((new_page_cl = alloc_mem(1, allocflags)) == NO_MEM) {
 		printf("anon_pagefault: out of memory\n");
 		return ENOMEM;
@@ -86,10 +90,6 @@ static int anon_pagefault(struct vmproc *vmp, struct vir_region *region,
 		return OK;
 	}
 
-	if(ph->ph->refcount < 2 || !write) {
-		/* memory is ready already */
-		return OK;
-	}	
 
         assert(region->flags & VR_WRITABLE);
 

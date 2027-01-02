@@ -104,7 +104,7 @@ typedef struct vir_region {
 #define VR_BOOT_GUARD 0x800 /* Reserved, deliberately never mapped. */
 #define VR_BOOT_PINNED 0x1000 /* Metadata for a separately owned boot image. */
 #define VR_BOOT_EXEC 0x2000 /* Native executable, never writable. */
-#define VR_BOOT_FORK_ANON 0x4000 /* Anonymous provenance; still a pinned clone owner. */
+#define VR_BOOT_FORK_ANON 0x4000 /* Staged anonymous clone; construction tree owns until transfer. */
 #endif
 
 /* map_page_region_flags */

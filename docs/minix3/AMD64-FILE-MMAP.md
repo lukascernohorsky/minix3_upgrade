@@ -261,3 +261,75 @@ detached transaction, followed by qualifying kernel/VM fork-child
 map and unmap handling. Only then can absent region slots be copied as
 holes and lazily populated. This step does not introduce a lazy
 anonymous mapping or a new file-backed mapping.
+
+## Transferring copied anonymous pages to the ordinary fork child
+
+The staged anonymous provenance from the preceding step is now consumed
+before an ordinary fork commit. For each copied anonymous page, VM first
+removes its leaf from the detached construction tree, then assigns that
+one physical frame to the child's ordinary anonymous region reference.
+The frame remains allocated throughout. The kernel still receives the
+complete copied-page manifest and independently checks it against its
+parent snapshot and copy receipts. The retained VM construction inventory
+contains only the still-pinned frames.
+
+A failed transfer retains the untransferred leaf and its frame owner.
+Rollback of child regions releases only already transferred anonymous
+frames, and the retained construction inventory separately releases
+exactly its own frames. After successful transfer the region type and
+flags become ordinary anonymous metadata. The admitted ordinary fork
+child can now use its bounded private anonymous map/unmap lifetime,
+including the exact data-fault receipt path. VM and kernel require the
+recorded live fork root and exact endpoint; kernel retains the ordinary
+user privilege, PM signal manager and existing per-operation checks.
+Fork again, exec replacement and exit use the same combined pinned/anon
+inventory and physical retirement discipline as an exec root.
+
+In the host test, ordinary detached mapping failure at each of four
+transfer stages and a successful transfer all release five copied frames
+exactly once, in normal and UBSan builds. The existing 16 metadata
+allocation failure stages, repeated fork and retirement model pass;
+the native page-fault fixture now exercises both exec and fork images.
+Actual modified region, page-table and kernel units compile for the native
+IPC56/120 profiles, and the legacy region unit compiles as ELF32.
+The native VM units also partially link with the new transfer functions.
+
+This step does not enable lazy anonymous mmap or file-backed mmap.
+Before allowing lazy regions, preserve holes throughout native
+inventories/fork, ensure an unsuccessful fault cannot retain an
+unpublished allocated page, and account for synchronous kernel copies
+to and from an otherwise valid missing page. The shared read-only file
+cache and subsequent writeback remain separate milestones. Actual QEMU
+boot, fault and file-mmap qualification remain required.
+
+## Sparse anonymous inventory and publication rollback
+
+An ordinary dynamic anonymous region can now retain NULL page slots in
+its metadata inventory without claiming a resident physical frame.
+The live inventory checks that each such slot has no effective mapping;
+the detached retirement inventory counts only actual reference records.
+Fork preserves region boundaries and empty slots (including a completely
+empty region) and transfers only copied resident anonymous frames.
+INIT and boot-service anonymous regions remain fully resident.
+
+The common anonymous page-fault allocator now avoids allocating an unused
+physical frame when an already resident page does not require COW. For a
+native sealed ordinary private anonymous region, the resident memory-check
+path confirms the actual writable mapping instead of allocating or
+re-publishing it. Failed allocation drops the temporary metadata; failed
+publication checks that the leaf remains absent before returning its
+backing frame and metadata. No uncertain ownership is recycled.
+
+The host regression exercises 32 sparse inventory/fork/retirement
+lifecycles and 32 anonymous allocation/publication/rollback/retry cycles
+with UBSan and without it. Actual region and anonymous allocator units
+compile for ELF32 and ELF64 (IPC56/120). The existing topology, owner
+transfer, retirement, file ownership and page-fault fixtures also pass.
+
+Public lazy mmap remains disabled. The native dispatcher currently
+rejects deferred kernel-call resume, and existing PM/VFS/TTY/MFS copy
+admission and transient grant scope require the mapped pages before the
+copy. A scoped transaction for a valid kernel copy request and exact
+revalidation on resume is still required; an absent page must not be
+treated as a successful copy or as unrestricted mapping permission.
+No shared file mapping or writeback is enabled by this step.

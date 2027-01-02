@@ -25,7 +25,10 @@ cat >"$tmp/test.c" <<'C'
 typedef uint64_t phys_bytes;
 typedef int endpoint_t;
 struct bootinfo {int proc_nr,endpoint;};
+struct private_pt {int fork_root;};
 struct pt {int state;};
+static struct private_pt fork_slot;
+static struct private_pt *private_slot(struct pt *pt) { (void)pt;return &fork_slot; }
 struct vmproc {
     int vm_slot,vm_endpoint,vm_flags;
     struct bootinfo *vm_boot;
@@ -36,8 +39,9 @@ static struct bootinfo boot={INIT_PROC_NR,INIT_PROC_NR};
 static int endpoint_ok=1, bind_ok=1, prior_owner;
 static int native_pt_target(struct pt *pt,endpoint_t *ep,phys_bytes *root)
 {
-    assert(pt==&vmproc[INIT_PROC_NR].vm_pt);
-    *ep=endpoint_ok?INIT_PROC_NR:INIT_PROC_NR+100;*root=4096;return OK;
+    int slot=pt==&vmproc[INIT_PROC_NR].vm_pt?INIT_PROC_NR:NR_BOOT_MODULES;
+    assert(pt==&vmproc[slot].vm_pt);
+    *ep=vmproc[slot].vm_endpoint+(endpoint_ok?0:100);*root=4096;return OK;
 }
 static int pt_bind(struct pt *pt,struct vmproc *p)
 {assert(pt==&p->vm_pt);return bind_ok?OK:EINVAL;}
@@ -45,7 +49,7 @@ static int vm_native_exec_anon_owner(struct vmproc *p)
 {return p==&vmproc[NR_BOOT_MODULES]&&prior_owner;}
 struct priv {int s_flags,s_sig_mgr;};
 struct proc {int p_nr,p_endpoint,ready;struct priv *p_priv;};
-struct service_root {struct proc *owner;int endpoint,retired,exec_image;};
+struct service_root {struct proc *owner;int endpoint,retired,exec_image,fork_image;};
 static struct proc procs[NR_PROCS];
 static struct priv user_priv;
 static struct service_root services[NR_PROCS],exec_replacements[NR_PROCS];
@@ -62,6 +66,7 @@ static int root_anon_map(struct proc *p,struct service_root *slot,uint64_t va,ui
     return OK;
 }
 C
+awk '/^static int vm_native_fork_anon_owner\(/ {p=1} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 awk '/^vm_native_user_anon_owner\(/ {p=1;print "int"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
 awk '/^service_slot\(/ {p=1;print "static struct service_root *"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
 awk '/^amd64_boot_user_anon_map\(/ {p=1;print "int"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/test.c"
@@ -81,10 +86,15 @@ int main(void)
     bind_ok=0;assert(!vm_native_user_anon_owner(v));bind_ok=1;
     assert(!vm_native_user_anon_owner(&vmproc[INIT_PROC_NR-1]));
     prior_owner=1;assert(vm_native_user_anon_owner(&vmproc[NR_BOOT_MODULES]));
+    prior_owner=0;
+    struct vmproc *fork=&vmproc[NR_BOOT_MODULES];
+    *fork=(struct vmproc){NR_BOOT_MODULES,1234,VMF_INUSE,NULL,{PT64_VM_SEALED}};
+    fork_slot.fork_root=1;
+    assert(vm_native_user_anon_owner(fork));
     struct proc *p=proc_addr(INIT_PROC_NR);
     *p=(struct proc){INIT_PROC_NR,INIT_PROC_NR,1,&user_priv};
     user_priv.s_sig_mgr=PM_PROC_NR;
-    services[INIT_PROC_NR]=(struct service_root){p,INIT_PROC_NR,0,0};
+    services[INIT_PROC_NR]=(struct service_root){p,INIT_PROC_NR,0,0,0};
     assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==OK);
     p->p_endpoint++;assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==EPERM);p->p_endpoint--;
     p->ready=0;assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==EPERM);p->ready=1;
@@ -96,17 +106,19 @@ int main(void)
     assert(map_calls==1);
     p=proc_addr(NR_BOOT_MODULES);
     *p=(struct proc){NR_BOOT_MODULES,1234,1,&user_priv};
-    services[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,0};
+    services[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,0,0};
     assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==EINVAL);
-    exec_replacements[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,1};
+    exec_replacements[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,1,0};
     memset(&services[NR_BOOT_MODULES],0,sizeof(services[0]));
     assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==OK);
     memset(&exec_replacements[NR_BOOT_MODULES],0,sizeof(services[0]));
-    services[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,1};
+    services[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,1,0};
+    assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==OK);
+    services[NR_BOOT_MODULES]=(struct service_root){p,p->p_endpoint,0,0,1};
     assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==OK);
     p->p_endpoint++;
     assert(amd64_boot_user_anon_map(p,0x1000,0x2000,1,0)==EINVAL);
-    assert(map_calls==3);
+    assert(map_calls==4);
     puts("PASS: native INIT private anonymous root identity, sealed ownership and negative cases");
 }
 C
