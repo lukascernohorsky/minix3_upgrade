@@ -1379,3 +1379,12 @@ green/yellow pixels using two 4096-byte writes and reads, crosses the
 scanline at both supported resolutions and requires exact guest and full
 scanout comparison. Six host tests passed; the new isolated FullHD guest
 run remains pending.
+
+GPU FullHD CI #5 (53224364039) verified actual login, two exact
+1920x1080 captures with 2048 cross-row pixels, all 17 guest commands
+and unchanged disk image. The next Sound qualification retains full
+3840-byte PCM periods and adds six aligned 1280-byte transfers in both
+directions per service start. Capture must match the exact 7680-byte
+silent reference; both output files are cleaned up. Four host tests
+passed; the actual QEMU run remains pending. The silent backend does
+not verify audible physical output or the number of DMA periods.

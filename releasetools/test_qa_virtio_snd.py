@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Independent ordinary silent PCM qualification fixture checks."""
+import re
+import subprocess
 import unittest
 from qa_virtio_snd import guest_plan, qualification, qemu_options, RECEIPT
 
@@ -18,23 +20,46 @@ class SoundFixture(unittest.TestCase):
 
     def test_plan(self):
         p = guest_plan(self.nonce)
-        self.assertEqual(len(p), 13)
+        self.assertEqual(len(p), 19)
         self.assertEqual(len({m for _, m, _ in p}), len(p))
         self.assertTrue(all(c.endswith(" && echo " + m) and len(c.encode("ascii")) <= 240
                             for c, m, _ in p))
         self.assertEqual(sum("minix-service up" in c for c, _, _ in p), 2)
         self.assertEqual(sum("minix-service down" in c for c, _, _ in p), 2)
-        self.assertEqual(sum("cmp " in c for c, _, _ in p), 2)
+        self.assertEqual(sum("cmp " in c for c, _, _ in p), 4)
         self.assertEqual(sum("bs=3840 count=2" in c for c, _, _ in p), 5)
-        self.assertEqual(sum("-eq 7680" in c for c, _, _ in p), 3)
+        self.assertEqual(sum("-eq 7680" in c for c, _, _ in p), 5)
+        self.assertEqual(sum("bs=1280 count=6" in c for c, _, _ in p), 4)
         with self.assertRaises(ValueError):
             guest_plan("not-a-nonce")
+
+
+    def test_local_short_pcm_geometry(self):
+        # Real local dd reads of the same ordinary silent input; the guest
+        # commands retain their exact-device and output-length checks.
+        plan = guest_plan(self.nonce)
+        reference = subprocess.run(
+            ["dd", "if=/dev/zero", "bs=3840", "count=2"],
+            capture_output=True, check=True).stdout
+        self.assertEqual(len(reference), 7680)
+        self.assertEqual(reference, bytes(7680))
+        for command, marker, _ in plan:
+            if marker.endswith(("-partial-play", "-partial-capture")):
+                block, count = re.search(r"bs=([0-9]+) count=([0-9]+)", command).groups()
+                self.assertEqual((int(block), int(count)), (1280, 6))
+                self.assertEqual(int(block) % 4, 0)
+                self.assertEqual(3840 % int(block), 0)
+                result = subprocess.run(
+                    ["dd", "if=/dev/zero", "bs=" + block, "count=" + count],
+                    capture_output=True, check=True)
+                self.assertEqual(result.stdout, reference)
 
     def test_receipt(self):
         done = [c for c, _, _ in guest_plan(self.nonce)]
         line = "virtio_snd: PCM 48000 S16, playback 1 capture 1\r\n"
         self.assertEqual(qualification({"completed_checks": done}, line * 2, self.nonce), RECEIPT)
-        for invalid in (done[:-1], done + done[:1], []):
+        for invalid in (done[:-1], done + done[:1], done[::-1],
+                        [c for c in done if "partial" not in c], []):
             with self.assertRaises(ValueError):
                 qualification({"completed_checks": invalid}, line * 2, self.nonce)
         for invalid in (line, line * 3, line.replace("capture 1", "capture 0") * 2):

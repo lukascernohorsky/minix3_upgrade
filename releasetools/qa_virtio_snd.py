@@ -1,7 +1,7 @@
 """Bounded silent PCM qualification for a private modern VirtIO Sound device."""
 import re
 
-RECEIPT = "two private VirtIO Sound PCM playback/capture cycles and clean restart"
+RECEIPT = "two private VirtIO Sound full/partial PCM playback/capture cycles and clean restart"
 
 
 def qemu_options(version):
@@ -34,7 +34,14 @@ def guest_plan(nonce):
         step(f"{attempt}-play", f"dd if={prefix}.ref of={device} bs=3840 count=2")
         step(f"{attempt}-capture", f"test ! -e {capture} && (umask 077 && dd if={device} of={capture} bs=3840 count=2) && test $(wc -c < {capture}) -eq 7680")
         step(f"{attempt}-compare", f"cmp {prefix}.ref {capture}")
-        step(f"{attempt}-stop", f"minix-service down virtio_snd && rm {capture} && test ! -e {capture}")
+        # A third of the 3840-byte PCM period is still aligned to both
+        # supported channel counts. One dd open per direction exercises
+        # repeated short playback and capture requests on the live service.
+        partial = capture + ".partial"
+        step(f"{attempt}-partial-play", f"dd if={prefix}.ref of={device} bs=1280 count=6")
+        step(f"{attempt}-partial-capture", f"test ! -e {partial} && test ! -L {partial} && (umask 077 && dd if={device} of={partial} bs=1280 count=6)")
+        step(f"{attempt}-partial-compare", f"test $(wc -c < {partial}) -eq 7680 && cmp {prefix}.ref {partial}")
+        step(f"{attempt}-stop", f"minix-service down virtio_snd && rm {capture} {partial} && test ! -e {capture} && test ! -e {partial}")
     step("cleanup", f"rm {prefix}.ref {device} && test ! -e {device} && test ! -e {prefix}.ref")
     return checks
 
@@ -42,7 +49,8 @@ def guest_plan(nonce):
 def qualification(status, serial, nonce):
     plan = guest_plan(nonce)
     completed = status.get("completed_checks", [])
-    if not all(completed.count(command) == 1 for command, _, _ in plan):
+    commands = [command for command, _, _ in plan]
+    if [command for command in completed if command in commands] != commands:
         raise ValueError("VirtIO Sound incomplete guest PCM checks")
     if len(re.findall(r"(?m)^virtio_snd: PCM 48000 S16, playback 1 capture 1\r?$", serial)) != 2:
         raise ValueError("VirtIO Sound did not announce both PCM directions twice")

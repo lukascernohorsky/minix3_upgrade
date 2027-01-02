@@ -1126,3 +1126,13 @@ pixelů červená/modrá nebo zelená/žlutá ve dvou blocích po 4096 bajtech.
 Přechází přes hranici řádku při obou rozlišeních a vyžaduje přesnou
 shodu guestu i celého obrazu. Šest hostitelských testů prošlo; nový
 izolovaný FullHD běh v QEMU zatím čeká.
+
+GPU FullHD CI #5 (53224364039) potvrdilo skutečné přihlášení,
+dva přesné snímky 1920×1080 s přenosem 2048 pixelů přes hranici
+řádku, všech 17 příkazů a nezměněný diskový obraz. Následující Sound
+kvalifikace zachovává plné PCM periody 3840 bajtů a při každém startu
+přidává šest zarovnaných přenosů po 1280 bajtech v obou směrech.
+Záznam musí mít přesně 7680 bajtů a odpovídat tiché referenci; oba
+výstupy se uklidí. Čtyři hostitelské testy prošly, skutečný QEMU test
+čeká. Tichý backend neprokazuje zvukový výstup na fyzickém zařízení
+ani počet DMA period.
