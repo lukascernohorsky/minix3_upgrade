@@ -290,3 +290,52 @@ no repeated `__PLUSEQ_TEST` diagnostics. The serial plan now covers 123 full
 commands, still at most 210 bytes including the result markers. Native
 zlib and the combined dependency closure remain pending; OpenSSL 3, TLS,
 Tk, C17 and full installed pkgsrc are not certified.
+
+Targeted [CI #10](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53276980860),
+job `164990626871`, source `fbc721c2d8911f1bde55fd3cb1dfadf9794ca51d`,
+confirmed the actual native vendored zlib 1.3.1 core build, stage and both
+SDK compression/gzip roundtrip consumers (`MINIX_ZLIB_CORE_STAGED_PREFIX_OK`).
+The rebuilt native static no-TLS curl 8.24.0 also passed the local CLI
+comparison and both independent SDK full/range/full transfers with zlib
+1.3.1. The real staged pkgconf dependency closure and second SDK succeeded
+(`MINIX_CURL_PKGCONF_STAGED_SDK_OK`). All prior native staged core checks
+remained qualified. The overall installed-consumer gate still correctly
+failed; no OpenSSL 3, TLS, Tk, C17 or installed pkgsrc claim follows.
+The measured portable libtool shell path yielded `libtool append=no` and
+zero repeated `__PLUSEQ_TEST` diagnostics in CI #10. Three `brew: not found`
+messages instead come from upstream curl's optional Homebrew lookups for
+caddy, h2o and vsftpd test executables. In exact curl 8.24.0 `configure.ac`
+(lines 332, 348, 364), these lookups precede their `AC_ARG_WITH(test-...)`
+option handling, so the documented `--without-test-*` options cannot
+prevent the initial lookup. This is not a build failure or a missing
+runtime library. We do not invent a `brew` command or mask diagnostics.
+
+The next actual OpenSSL build-tool prerequisite is GNU make 4.4.1 from the
+locked `devel/gmake` recipe tree `e5f3d0589d536f650cd0ccf2f0c0c5a7bf1f1241`.
+The host fetches the exact upstream archive (2,348,200 bytes), checks the
+locked SHA-512/BLAKE2s and the expanded tar SHA-256, and checksums the local
+consumer fixture beside it. The upstream archive remains unchanged. The
+guest uses a fresh disk-space-checked workspace and the documented
+`configure` + `sh build.sh` bootstrap rather than assuming a preinstalled
+GNU make. The supported g prefix and no-NLS option follow the locked
+recipe; Guile is disabled for this standalone core build, and the recipe's
+`ac_cv_func_getloadavg_setgid=no` keeps installation nonprivileged. The
+actual bootstrapped binary then runs its own `install-exec`; the staged
+`gmake` must have exact version 4.4.1 and neither setuid nor setgid mode.
+This is the actual executable needed by subsequent builds, not a package
+registration, pkgsrc patch-set qualification or upstream full Perl-based
+test suite.
+
+From a fresh isolated consumer cwd, the staged executable must support GNU
+jobserver features, shell functions, included config, wildcard/pattern
+rules, order-only prerequisites, normal parallel `-j2` and recursive
+`$(MAKE)`. It compiles and links two C units and runs the result, verifies
+an unchanged build remains up to date even after its order-only directory
+changes, then checks a changed header causes a rebuild and a different
+compiled result. A deliberately failing ordinary recipe must report
+failure and not execute the next line. Both actual host consumer runs
+passed, including scratch cleanup, and the executable was installed with
+mode 0755. The native proof remains pending; the serial plan has 136 full
+commands, still max 210 bytes including result markers. The locked Perl
+5.44.0 recipe has a MINIX Configure patch and extra dependency/patch
+requirements; it remains a separate next prerequisite for OpenSSL 3.6.5.

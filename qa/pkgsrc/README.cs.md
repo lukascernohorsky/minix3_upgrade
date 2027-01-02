@@ -253,3 +253,51 @@ v CLI a druhém SDK. Přenosná volba shellu již neměla opakovanou diagnostiku
 `__PLUSEQ_TEST`. Sériový plán obsahuje 123 úplných příkazů, nejvýše 210
 bajtů včetně potvrzení. Nativní zlib a společná úplnost závislostí teprve
 čekají; OpenSSL 3, TLS, Tk, C17 a plné instalované pkgsrc nejsou ověřeny.
+
+Cílená [CI #10](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53276980860),
+úloha `164990626871`, commit `fbc721c2d8911f1bde55fd3cb1dfadf9794ca51d`,
+potvrdila nativní sestavení a dočasnou instalaci přesné zlib 1.3.1 a oba
+SDK testy komprese/gzip (`MINIX_ZLIB_CORE_STAGED_PREFIX_OK`). Znovu
+sestavený nativní statický curl 8.24.0 bez TLS prošel lokálním porovnáním
+CLI a oběma SDK přenosy celého souboru/části/celého souboru se zlib 1.3.1.
+Skutečná úplnost dočasných závislostí pkgconf i druhý SDK prošly
+(`MINIX_CURL_PKGCONF_STAGED_SDK_OK`). Dřívější nativní zkoušky jader
+zůstaly úspěšné. Celá kontrola instalovaných předpokladů správně stále
+neprošla; nejde o OpenSSL 3, TLS, Tk, C17 ani instalované pkgsrc.
+Změřená přenosná větev libtool měla v CI #10 `libtool append=no` a nula
+opakovaných diagnostik `__PLUSEQ_TEST`. Tři `brew: not found` pocházejí
+z volitelného upstream hledání testovacích aplikací caddy, h2o a vsftpd
+přes Homebrew. V přesném curl 8.24.0 `configure.ac` (řádky 332, 348, 364)
+probíhá toto hledání před zpracováním příslušných `AC_ARG_WITH(test-...)`,
+takže popsané volby `--without-test-*` počáteční hledání nezabrání. Nejde
+o chybu sestavení ani chybějící běhovou knihovnu. Nevytváříme falešný
+příkaz `brew` ani neskrýváme diagnostiku.
+
+Dalším skutečným stavebním předpokladem OpenSSL je GNU make 4.4.1 z
+připnutého stromu receptu `devel/gmake`
+(`e5f3d0589d536f650cd0ccf2f0c0c5a7bf1f1241`). Hostitel stáhne přesný
+upstream archiv o 2 348 200 bajtech; ověří zamčený SHA-512, BLAKE2s a
+SHA-256 rozbaleného taru. Kontrolní součet má i lokální zkušební zdroj.
+Archiv se nemění. Guest použije nový pracovní adresář s kontrolou místa
+a dokumentovaný bootstrap `configure` + `sh build.sh` bez předpokladu
+předem instalovaného GNU make. Podporovaný prefix g a nepoužití NLS
+odpovídají připnutému receptu, pro toto samostatné jádro se vypne Guile a
+hodnota receptu `ac_cv_func_getloadavg_setgid=no` zachová neprivilegovanou
+instalaci. Skutečně přeložený binární soubor sám spustí `install-exec`;
+dočasný `gmake` musí být přesně verze 4.4.1 bez režimu setuid/setgid.
+Jde o skutečný nástroj potřebný pro další sestavení, nikoli o registraci
+balíčku, kvalifikaci sady patchů pkgsrc či celou upstream testovací sadu
+vyžadující Perl.
+
+V novém izolovaném adresáři zkouška požaduje GNU jobserver, shellové
+funkce, include konfigurace, wildcard/pattern pravidla, order-only
+závislosti, běžné paralelní `-j2` i rekurzivní `$(MAKE)`. Přeloží a
+slinkuje dva C zdroje, spustí výsledek, ověří, že nezměněný build není
+nutné opakovat ani po změně času order-only adresáře, a změna hlavičky
+vyžádá nový překlad a jiný výsledek programu. Záměrně neúspěšný běžný
+příkaz v receptu musí selhat a další řádek se nesmí provést. Obě skutečné
+hostitelské zkoušky prošly včetně úklidu pracovního adresáře; program má
+režim 0755. Nativní ověření čeká; sériový plán má 136 úplných příkazů,
+nejvýše 210 bajtů včetně potvrzení. Připnutý recept Perl 5.44.0 má patch
+Configure pro MINIX a další závislosti a patche; zůstává samostatným
+následujícím předpokladem OpenSSL 3.6.5.

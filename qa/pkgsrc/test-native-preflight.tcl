@@ -33,8 +33,8 @@ set count 0
 native_checks source.iso
 set allCommands $commands
 set fullCount $count
-assert {$fullCount > $baselineCount && [llength $receipts] == 7} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run bootstrap-medium-unmount guest-alive} {
+assert {$fullCount > $baselineCount && [llength $receipts] == 8} "missing successful complete-plan receipts"
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run gmake-source-id gmake-recipe-id gmake-workdir gmake-unpack gmake-configure-prefix gmake-configure-options gmake-configure gmake-native-bootstrap gmake-bootstrap-version gmake-stage gmake-stage-mode gmake-stage-version gmake-stage-consumer bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -91,6 +91,15 @@ native_checks source.iso
 assert {[dict exists $commands curl-sdk-run] && ![dict exists $commands curl-pc-sdk-build] && ![dict exists $commands curl-pc-sdk-run]} "consumer executed after failed pkgconf closure"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost closure cleanup/liveness"
 assert {[llength $receipts] == 6} "incorrect receipts after failed pkgconf closure"
+# GNU make bootstrap failure cannot claim the core build-tool receipt.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName gmake-native-bootstrap
+native_checks source.iso
+assert {![dict exists $commands gmake-stage] && ![dict exists $commands gmake-stage-consumer]} "GNU make consumer executed after failed bootstrap"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost GNU make cleanup/liveness"
+assert {[llength $receipts] == 7} "incorrect receipts after failed GNU make bootstrap"
 # Test the exact emitted shell lines with an inert configure fixture, preserving
 # positional arguments across checks and paths containing spaces. No actual
 # package commands, mounts, or device paths are executed in these tests.

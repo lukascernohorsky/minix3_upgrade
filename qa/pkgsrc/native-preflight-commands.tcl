@@ -215,6 +215,39 @@ proc native_checks {media} {
         if {$ready} {set ready [check curl-pc-sdk-build {cc curl-core-sdk.c "$@" -o curl-core-sdk-pc}]}
         if {$ready} {set ready [check curl-pc-sdk-run {./curl-core-sdk-pc "$qa/consumer/curl-smoke.bin"}]}
         if {$ready} {native_receipt "MINIX_CURL_PKGCONF_STAGED_SDK_OK (not TLS or installed pkgsrc)"}
+        # OpenSSL 3 requires GNU make and Perl. Qualify GNU make first via
+        # upstream's documented configure + shell bootstrap (no existing
+        # GNU make required), then install its own executable into the
+        # private prefix. This is not a full package registration/test suite.
+        if {$ready} {set ready [check gmake-source-id {grep -qx 'gmake_version=4.4.1' "$qa/media/GMAKE.txt"}]}
+        if {$ready} {set ready [check gmake-recipe-id {grep -qx 'gmake_recipe=e5f3d0589d536f650cd0ccf2f0c0c5a7bf1f1241' "$qa/media/GMAKE.txt"}]}
+        if {$ready} {set ready [check gmake-workdir {gmakeqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" gmake) && test -d "$gmakeqa"}]}
+        if {$ready} {set ready [check gmake-unpack {cd "$gmakeqa" && tar xf "$qa/media/gmake.tar" && cd make-4.4.1}]}
+        if {$ready} {set ready [check gmake-configure-prefix {set -- --prefix="$prefix" --program-prefix=g --disable-nls}]}
+        if {$ready} {set ready [check gmake-configure-options {set -- "$@" --without-libintl-prefix --without-libiconv-prefix --without-guile ac_cv_func_getloadavg_setgid=no}]}
+        if {$ready} {
+            set timeout 900
+            set ready [check gmake-configure {CC=cc sh ./configure "$@"}]
+        }
+        if {$ready} {
+            set timeout 1800
+            set ready [check gmake-native-bootstrap {sh ./build.sh}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check gmake-bootstrap-version {test "$(./make --version | sed -n '1p')" = 'GNU Make 4.4.1'}]}
+        if {$ready} {
+            set timeout 900
+            set ready [check gmake-stage {./make install-exec}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check gmake-stage-mode {test -x "$prefix/bin/gmake" && test ! -g "$prefix/bin/gmake" && test ! -u "$prefix/bin/gmake"}]}
+        if {$ready} {set ready [check gmake-stage-version {test "$("$prefix/bin/gmake" --version | sed -n '1p')" = 'GNU Make 4.4.1'}]}
+        if {$ready} {
+            set timeout 300
+            set ready [check gmake-stage-consumer {cd "$qa/consumer" && sh "$qa/media/gmake-core-smoke.sh" "$prefix"}]
+        }
+        set timeout 60
+        if {$ready} {native_receipt "MINIX_GMAKE_CORE_STAGED_PREFIX_OK (not installed pkgsrc)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}
