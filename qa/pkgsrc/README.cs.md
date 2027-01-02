@@ -126,3 +126,43 @@ nebo `readlink`. Hostitelská regrese API ověřuje skutečnou funkční větev,
 překladu. Plán obsahuje 57 úplných kontrol, každá nejvýše 210 bajtů včetně
 potvrzení. Nativní ověření nových kontrol i původní povinné předpoklady
 instalovaného systému zůstávají otevřené.
+
+Cílená [CI #7](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53264428255),
+úloha `164950551914`, commit `7a5a55da1c9574f2f7cb5457d88a18d147702142`,
+potvrdila skutečný nativní dočasný prefix bmake i pkgconf. Běžný `readlink`
+fungoval, `readlinkat` nebyl dostupný a existující náhradní větev upstream
+se zvolila i ověřila v konfigurační hlavičce. Nativní pkgconf 3.0.11 se
+sestavil a nainstaloval do dočasného prefixu. Prošly verze, výchozí hledání
+`.pc`, splněná i nesplněná mez verze, překlad a běh C programu s příznaky
+překladače i určení rodičovského adresáře relativních a absolutních
+symbolických odkazů. Odpojení média, kontrola funkčnosti systému a součet
+ISO prošly. Celá kontrola správně stále neprošla: skutečné instalované
+pkgsrc, C17 a další povinné předpoklady zatím nefungují či nejsou ověřeny.
+
+Připnutý upstream návod pro MINIX popisuje historický předinstalovaný
+`pkg_install` v základním systému a použití pkgsrc přes bmake; aktuální
+i386 guest skutečně obsahuje `pkg_add`, `pkg_info` a `pkg_delete`. To ještě
+neprokazuje moderní bootstrap pkgsrc ani funkční databázi balíčků. Dalším
+nezávislým předpokladem je Tcl 8.6.18 z přesně připnutého stromu receptu
+`lang/tcl` (`03d552f96d577db05fd891bb0affd385a7506a74`). Hostitel stáhne
+oficiální archiv o 11 816 279 bajtech; ověří zamčený SHA-512 a BLAKE2s
+včetně přesného SHA-256 rozbaleného taru. Archiv se nemění, kontrolní součty
+malých testovacích zdrojů jsou evidovány u čtecího média. Guest ověří volné
+místo (32 MiB pro stávající prefix, 128 MiB pro nový izolovaný pracovní
+adresář) a pomocí nativního dočasného bmake sestaví pouze **jádro Tcl** s
+podporovanými volbami `--disable-shared --disable-threads --without-tzdata`.
+Nainstaluje binární soubory, knihovny, zprávy a veřejné hlavičky. Tato
+záměrně statická bezvláknová zkouška ještě nekvalifikuje sadu patchů
+receptu, přibalená rozšíření, Tk ani registrovaný balíček pkgsrc.
+
+Nová nezávislá kontrola ověří instalovaný profil, verzi Tcl přes dočasný
+pkgconf a skutečný interpret z jiného pracovního adresáře bez proměnných
+`TCL_LIBRARY` a `TCLLIBPATH`: přesnou cestu knihovny skriptů, TclOO,
+převod UTF-8, zlib, vytvoření/čtení/smazání souboru a časovač. Oddělený C
+program se přeloží a spustí se skutečnou dočasnou veřejnou hlavičkou,
+statickou knihovnou a vygenerovanými linkovacími příznaky. Musí fungovat
+`Tcl_Init`, přesná verze, cesta knihovny skriptů a vyhodnocení výrazu.
+Na hostiteli prošly přesné upstream zdroje, bmake, pkgconf i celý tento
+Tcl test. Nativní ověření, vláknový a sdílený profil, Tk, registrace balíčků
+i C17 zatím čekají. Hostitelská regrese sériového plánu zahrnuje 72 úplných
+kontrol, nejvýše 210 bajtů včetně potvrzení.

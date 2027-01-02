@@ -156,3 +156,45 @@ also checks actual available API, controlled optional link failure, and a
 broken baseline that cannot emit a feature result. The serial plan now has
 57 full checks, still at most 210 bytes including result markers. The new
 native proof remains pending, as do the original installed prerequisites.
+
+Targeted [CI #7](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53264428255),
+job `164950551914`, source `7a5a55da1c9574f2f7cb5457d88a18d147702142`,
+confirmed the actual native staged bmake and pkgconf proofs. Ordinary
+`readlink` worked, `readlinkat` was unavailable, and the existing upstream
+fallback was selected and confirmed in its config header. Native pkgconf
+3.0.11 built and installed under the temporary prefix, then passed its
+version, default `.pc` search, satisfied/unsatisfied version checks,
+compiler flag compile/run, and both relative and absolute symlink parent
+checks. The source medium unmounted, the guest remained alive, and the
+host ISO hash was unchanged. The overall preflight still correctly failed:
+this is not the installed pkgsrc environment and C17 and other mandatory
+prerequisites remain unavailable or unverified.
+
+The locked upstream README for MINIX describes a historical prebootstrapped
+`pkg_install` in base and the use of pkgsrc via bmake; the actual current
+i386 guest has `pkg_add`, `pkg_info`, and `pkg_delete`. That does not yet
+establish a modern pkgsrc bootstrap or a working package database. The next
+independent prerequisite is Tcl 8.6.18, as selected by the exact locked
+`lang/tcl` recipe tree `03d552f96d577db05fd891bb0affd385a7506a74`.
+The host fetches the official 11,816,279-byte archive; the locked SHA-512
+and BLAKE2s and the exact decompressed tar SHA-256 are checked. The archive
+is unchanged, and the small workspace/interpreter/SDK fixtures are recorded
+in the source-media SHA-256 manifest. The offline guest checks free space
+(32 MiB for the existing prefix, 128 MiB scratch in a fresh private directory)
+and uses its staged bmake to configure and build the upstream **core only**
+with supported `--disable-shared --disable-threads --without-tzdata` options.
+It stages binaries, libraries, messages, and public headers; no recipe
+patch set, bundled extension suite, Tk, or registered pkgsrc package is
+qualified by this intentionally static/unthreaded prerequisite proof.
+
+The new independent gate checks the installed profile, Tcl version through
+the staged pkgconf, and an actual interpreter from an unrelated consumer
+cwd without `TCL_LIBRARY` or `TCLLIBPATH`: exact script library path, TclOO,
+UTF-8 conversion, zlib roundtrip, create/read/delete, and timer. It then
+compiles and runs a separate C consumer using only the staged public header,
+static archive and generated Tcl link libraries; `Tcl_Init`, exact patchlevel
+and script library path, and evaluation must work. The exact upstream sources
+and staged bmake/pkgconf/Tcl path passed these tests on the host. Native
+qualification remains pending, as do the threaded/shared profile, Tk, full
+package registration, and C17 gate. The serial formatter remains bounded;
+the host plan covers 72 full checks, at most 210 bytes including receipts.

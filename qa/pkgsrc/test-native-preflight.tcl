@@ -33,8 +33,8 @@ set count 0
 native_checks source.iso
 set allCommands $commands
 set fullCount $count
-assert {$fullCount > $baselineCount && [llength $receipts] == 3} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent bootstrap-medium-unmount guest-alive} {
+assert {$fullCount > $baselineCount && [llength $receipts] == 4} "missing successful complete-plan receipts"
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -54,6 +54,15 @@ native_checks source.iso
 assert {![dict exists $commands pkgconf-native-build] && ![dict exists $commands pkgconf-stage]} "build executed after failed configure"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost cleanup/liveness"
 assert {[llength $receipts] == 2} "incorrect receipts after failed configure"
+# Likewise a Tcl configure failure cannot claim a later core/SDK proof.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName tcl-configure
+native_checks source.iso
+assert {![dict exists $commands tcl-native-build] && ![dict exists $commands tcl-stage] && ![dict exists $commands tcl-sdk-run]} "Tcl executed after failed configure"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost Tcl cleanup/liveness"
+assert {[llength $receipts] == 3} "incorrect receipts after failed Tcl configure"
 # Test the exact emitted shell lines with an inert configure fixture, preserving
 # positional arguments across checks and paths containing spaces. No actual
 # package commands, mounts, or device paths are executed in these tests.

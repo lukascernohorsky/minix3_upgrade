@@ -99,6 +99,38 @@ proc native_checks {media} {
         if {$ready} {set ready [check pkgconf-relative-parent {test "$("$prefix/bin/pkg-config" --variable=pcfiledir native-relative)" = "$targetdir"}]}
         if {$ready} {set ready [check pkgconf-absolute-parent {test "$("$prefix/bin/pkg-config" --variable=pcfiledir native-absolute)" = "$targetdir"}]}
         if {$ready} {native_receipt "MINIX_PKGCONF_STAGED_PREFIX_OK (not installed pkgsrc)"}
+        # An independent core-only Tcl prerequisite proof using the exact
+        # locked source, upstream supported static/unthreaded options, and
+        # the already staged bmake/pkgconf. No package or Tk installation.
+        if {$ready} {set ready [check tcl-source-id {grep -qx 'tcl_version=8.6.18' "$qa/media/TCL.txt"}]}
+        if {$ready} {set ready [check tcl-recipe-id {grep -qx 'tcl_recipe=03d552f96d577db05fd891bb0affd385a7506a74' "$qa/media/TCL.txt"}]}
+        if {$ready} {set ready [check tcl-workdir {tclqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix") && test -d "$tclqa"}]}
+        if {$ready} {
+            set timeout 600
+            set ready [check tcl-unpack {cd "$tclqa" && tar xf "$qa/media/tcl.tar" && mkdir build && cd build}]
+        }
+        if {$ready} {set ready [check tcl-configure-args {set -- --prefix="$prefix" --disable-shared --disable-threads --without-tzdata}]}
+        if {$ready} {
+            set timeout 900
+            set ready [check tcl-configure {CC=cc MAKE="$prefix/bin/bmake" sh ../tcl8.6.18/unix/configure "$@"}]
+        }
+        if {$ready} {
+            set timeout 3600
+            set ready [check tcl-native-build {"$prefix/bin/bmake" binaries}]
+        }
+        if {$ready} {
+            set timeout 600
+            set ready [check tcl-stage {"$prefix/bin/bmake" install-binaries install-libraries install-msgs install-headers}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check tcl-stage-profile {. "$prefix/lib/tclConfig.sh" && test "$TCL_SHARED_BUILD:$TCL_THREADS:$TCL_LIB_FILE" = '0:0:libtcl8.6.a'}]}
+        if {$ready} {set ready [check tcl-stage-metadata {test "$("$prefix/bin/pkg-config" --modversion tcl)" = 8.6.18}]}
+        if {$ready} {set ready [check tcl-stage-interpreter {cd "$qa/consumer" && unset TCL_LIBRARY TCLLIBPATH && "$prefix/bin/tclsh8.6" "$qa/media/tcl-core-smoke.tcl" "$prefix"}]}
+        if {$ready} {set ready [check tcl-sdk-source {cp "$qa/media/tcl-core-sdk.c" tcl-core-sdk.c}]}
+        if {$ready} {set ready [check tcl-sdk-flags {set -- $TCL_LIBS}]}
+        if {$ready} {set ready [check tcl-sdk-build {cc -I"$prefix/include" tcl-core-sdk.c "$prefix/lib/$TCL_LIB_FILE" "$@" -o tcl-core-sdk}]}
+        if {$ready} {set ready [check tcl-sdk-run {./tcl-core-sdk "$prefix/lib/tcl8.6"}]}
+        if {$ready} {native_receipt "MINIX_TCL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or Tk)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}
