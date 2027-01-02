@@ -3,12 +3,17 @@
 #include <sys/types.h>
 #include <stddef.h>
 #include <limits.h>
+#include <time.h>
+#include <stdlib.h>
 #include <config.h>
 #ifndef _config_h_
 #error generated config.h guard missing
 #endif
 #if !defined(I8TYPE) || !defined(U32TYPE) || !defined(IVTYPE) || !defined(NVTYPE) || !defined(Size_t) || !defined(USE_PERLIO)
 #error incomplete Perl Configure header
+#endif
+#if !defined(HAS_SETENV) || !defined(HAS_UNSETENV) || !defined(HAS_TIME)
+#error header-resolved libc API missing from generated Perl header
 #endif
 #define CHECK(name, expression) typedef char name[(expression) ? 1 : -1]
 CHECK(i8_size, sizeof(I8TYPE) == I8SIZE && sizeof(I8TYPE) * CHAR_BIT == 8);
@@ -17,4 +22,5 @@ CHECK(iv_size, sizeof(IVTYPE) == IVSIZE);
 CHECK(nv_size, sizeof(NVTYPE) == NVSIZE);
 CHECK(size_t_size, sizeof(Size_t) == Size_t_size && sizeof(Size_t) == sizeof(size_t));
 CHECK(ptr_size, sizeof(void *) == PTRSIZE);
-int main(void) { I8TYPE i = -1; U32TYPE u = 1; IVTYPE v = -1; NVTYPE n = 1.5; Size_t s = sizeof(void *); return !(i < 0 && u == 1 && v < 0 && n > 1 && s == PTRSIZE); }
+CHECK(time_size, sizeof(Time_t) == sizeof(time_t));
+int main(void) { Time_t now; if (time(&now) == (time_t)-1) return 2; I8TYPE i = -1; U32TYPE u = 1; IVTYPE v = -1; NVTYPE n = 1.5; Size_t s = sizeof(void *); return !(i < 0 && u == 1 && v < 0 && n > 1 && s == PTRSIZE); }
