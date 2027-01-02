@@ -54,7 +54,7 @@ static int read_block(struct buf *bp, size_t size);
 static int freeblock(struct buf *bp);
 static int flush_all_dirty(void);
 static void cache_heuristic_check(void);
-static void put_block(struct buf *bp, int put_flags);
+static int put_block(struct buf *bp, int put_flags);
 
 static int vmcache = 0; /* are we using vm's secondary cache? (initially not) */
 
@@ -199,7 +199,7 @@ static void free_unused_blocks(void)
 	printf("libminixfs: freeing; %d blocks, %d bytes\n", freed, bytes);
 }
 
-static void lmfs_alloc_block(struct buf *bp, size_t block_size)
+static int lmfs_alloc_block(struct buf *bp, size_t block_size)
 {
   ASSERT(!bp->data);
   ASSERT(bp->lmfs_bytes == 0);
@@ -209,12 +209,14 @@ static void lmfs_alloc_block(struct buf *bp, size_t block_size)
 	free_unused_blocks();
 	if((bp->data = mmap(0, block_size, PROT_READ|PROT_WRITE,
 		MAP_PREALLOC|MAP_ANON, -1, 0)) == MAP_FAILED) {
-		panic("libminixfs: could not allocate block");
+		bp->data = NULL;
+		return ENOMEM;
 	}
   }
   assert(bp->data);
   bp->lmfs_bytes = block_size;
   bp->lmfs_needsetcache = 1;
+  return OK;
 }
 
 /*===========================================================================*
@@ -366,7 +368,7 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 	/* Block needed has been found. */
 	if (bp->lmfs_count == 0) {
 		rm_lru(bp);
-		ASSERT(bp->lmfs_needsetcache == 0);
+		/* A prior VM publication failure may require a retry. */
 		ASSERT(!(bp->lmfs_flags & VMMC_BLOCK_LOCKED));
 		/* FIXME: race condition against the VMMC_EVICTED check */
 		bp->lmfs_flags |= VMMC_BLOCK_LOCKED;
@@ -404,7 +406,7 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
   if(bp) {
   	ASSERT(bp->lmfs_flags & VMMC_EVICTED);
   } else {
-	if ((bp = front) == NULL) panic("all buffers in use: %d", nr_bufs);
+	if ((bp = front) == NULL) return ENOMEM;
   }
   assert(bp);
 
@@ -494,7 +496,11 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 
   /* Not in the cache; reserve memory for its contents. */
 
-  lmfs_alloc_block(bp, block_size);
+  if ((r = lmfs_alloc_block(bp, block_size)) != OK) {
+      bp->lmfs_dev = NO_DEV;
+      put_block(bp, ONE_SHOT);
+      return r;
+  }
 
   assert(bp->data);
 
@@ -537,7 +543,7 @@ int lmfs_get_partial_block(struct buf **bpp, dev_t dev, block64_t block,
 /*===========================================================================*
  *				put_block				     *
  *===========================================================================*/
-static void put_block(struct buf *bp, int put_flags)
+static int put_block(struct buf *bp, int put_flags)
 {
 /* Return a block to the list of available blocks.   Depending on 'put_flags'
  * it may be put on the front or rear of the LRU chain.  Blocks that are
@@ -546,7 +552,7 @@ static void put_block(struct buf *bp, int put_flags)
  */
   dev_t dev;
   uint64_t dev_off;
-  int r, setflags;
+  int r = OK, setflags;
 
   assert(bp != NULL);
 
@@ -555,7 +561,7 @@ static void put_block(struct buf *bp, int put_flags)
   dev_off = bp->lmfs_blocknr * fs_block_size;
 
   lowercount(bp);
-  if (bp->lmfs_count != 0) return;	/* block is still in use */
+  if (bp->lmfs_count != 0) return OK;	/* block is still in use */
 
   /* Put this block back on the LRU chain.  */
   if (dev == NO_DEV || dev == DEV_RAM || (put_flags & ONE_SHOT)) {
@@ -607,12 +613,16 @@ static void put_block(struct buf *bp, int put_flags)
 			 */
 			printf("libminixfs: no memory for cache block!\n");
 		} else {
-			panic("libminixfs: setblock of %p dev 0x%llx off "
-				"0x%llx failed\n", bp->data, (unsigned long long)dev, (unsigned long long)dev_off);
+			printf("libminixfs: setblock dev 0x%llx off 0x%llx failed (%d)\n",
+			    (unsigned long long)dev, (unsigned long long)dev_off, r);
 		}
 	}
   }
-  bp->lmfs_needsetcache = 0;
+  /* A failed publication must not make a later cache hit appear to have
+   * been published already. Keep ordinary buffers retryable until VM
+   * accepts them; one-use and invalid buffers are retired below. */
+  if (r == OK || (put_flags & ONE_SHOT) || dev == NO_DEV)
+      bp->lmfs_needsetcache = 0;
 
   /* Now that we (may) have given the block to VM, invalidate the block if it
    * is a one-shot block.  Otherwise, it may still be reobtained immediately
@@ -621,6 +631,7 @@ static void put_block(struct buf *bp, int put_flags)
    */
   if (put_flags & ONE_SHOT)
 	bp->lmfs_dev = NO_DEV;
+  return r;
 }
 
 /*===========================================================================*
@@ -633,6 +644,21 @@ void lmfs_put_block(struct buf *bp)
   if (bp == NULL) return;	/* for poorly written file systems */
 
   put_block(bp, 0);
+}
+
+/* A peek is successful only when the exact data buffer is available to
+ * VM. Release the buffer on every path; a later ordinary peek can retry
+ * a failed publication without allocating a second file block. */
+int lmfs_put_block_peek(struct buf *bp)
+{
+  int r, status = OK;
+
+  assert(bp != NULL && bp->lmfs_count > 0);
+  if (!vmcache) status = ENOSYS;
+  else if (bp->lmfs_dev == NO_DEV) status = EIO;
+  else if (bp->lmfs_count != 1) status = EBUSY;
+  r = put_block(bp, 0);
+  return r != OK ? r : status;
 }
 
 /*===========================================================================*
@@ -680,7 +706,7 @@ void lmfs_free_block(dev_t dev, block64_t block)
 /*===========================================================================*
  *				lmfs_zero_block_ino			     *
  *===========================================================================*/
-void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t ino_off)
+int lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t ino_off)
 {
 /* Files may have holes. From an application perspective, these are just file
  * regions filled with zeroes. From a file system perspective however, holes
@@ -701,7 +727,7 @@ void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t ino_off)
   int r;
 
   if (!vmcache)
-	return;
+	return ENOSYS;
 
   assert(fs_block_size > 0);
 
@@ -712,20 +738,18 @@ void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t ino_off)
    * FIXME: it does not seem like VM actually verifies mmap offsets though..
    */
   if (fake_block == 0 || ++fake_block >= UINT64_MAX / fs_block_size)
-	fake_block = ((uint64_t)INT64_MAX + 1) / fs_block_size;
+	fake_block = (uint64_t)INT64_MAX / fs_block_size + 1;
 
   /* Obtain a block. */
   if ((r = lmfs_get_block_ino(&bp, dev, fake_block, NO_READ, ino,
       ino_off)) != OK)
-	panic("libminixfs: getting a NO_READ block failed: %d", r);
+	return r;
   assert(bp != NULL);
   assert(bp->lmfs_dev != NO_DEV);
 
-  /* The block is already zeroed, as it has just been allocated with mmap. File
-   * systems do not rely on this assumption yet, so if VM ever gets changed to
-   * not clear the blocks we allocate (e.g., by recycling pages in the VM cache
-   * for the same process, which would be safe), we need to add a memset here.
-   */
+  /* A hole has no backing disk data. Explicitly initialize every byte
+   * before publishing the one-use cache block, even on buffer reuse. */
+  memset(bp->data, 0, bp->lmfs_bytes);
 
   /* Release the block. We don't expect it to be accessed ever again. Moreover,
    * if we keep the block around in the VM cache, it may erroneously be mapped
@@ -733,7 +757,7 @@ void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t ino_off)
    * TODO: tell VM that it is an all-zeroes block, so that VM can deduplicate
    * all such pages in its cache.
    */
-  put_block(bp, ONE_SHOT);
+  return put_block(bp, ONE_SHOT);
 }
 
 void lmfs_set_blockusage(fsblkcnt_t btotal, fsblkcnt_t bused)

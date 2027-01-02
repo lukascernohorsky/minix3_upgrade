@@ -201,6 +201,7 @@ void lock_bsf(void);
 void unlock_bsf(void);
 void check_bsf_lock(void);
 int do_read_write_peek(int rw_flag, int fd, vir_bytes buf, size_t bytes);
+int actual_peek_at(struct fproc *rfp, int fd, u64_t offset, u32_t length);
 int actual_read_write_peek(struct fproc *rfp, int rw_flag, int fd,
 	vir_bytes buf, size_t bytes);
 int read_write(struct fproc *rfp, int rw_flag, int fd, struct filp *f,

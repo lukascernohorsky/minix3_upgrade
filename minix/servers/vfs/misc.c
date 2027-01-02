@@ -497,13 +497,7 @@ int do_vm_call(void)
 		}
 		case VMVFSREQ_FDIO:
 		{
-			result = actual_lseek(fp, req_fd, SEEK_SET, offset,
-				NULL);
-
-			if(result == OK) {
-				result = actual_read_write_peek(fp, PEEKING,
-					req_fd, /* vir_bytes */ 0, length);
-			}
+			result = actual_peek_at(fp, req_fd, offset, length);
 
 			break;
 		}

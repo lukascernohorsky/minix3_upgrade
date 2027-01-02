@@ -16,6 +16,7 @@ static struct buf buffers[2];
 static unsigned char blocks[2][BS];
 static int dirties, zone_clears, reads, prefetches, cached, fault_input, allow_new, new_blocks;
 static unsigned char output[2*BS];
+static int get_status, publication_status, hole_status, peeks, holes;
 
 #define CHECK(x) do { if (!(x)) { printf("MFS file I/O:%d: %s\n", __LINE__, #x); return 1; } } while (0)
 void panic(const char *fmt, ...) { (void)fmt; __builtin_trap(); }
@@ -37,6 +38,7 @@ int lmfs_get_block_ino(struct buf **bp, dev_t dev, block64_t block, int how,
 {
     if (dev != fs_dev || ino != file.i_num || block < 10 || block > 11 ||
         off != (block-10)*BS) __builtin_trap();
+    if (get_status) return get_status;
     if (how == PEEK && !cached) return ENOENT;
     *bp = &buffers[block-10];
     reads++;
@@ -64,9 +66,18 @@ void lmfs_prefetch(dev_t dev, const block64_t *blockset, unsigned int nblocks)
     prefetches++;
     cached = 1;
 }
-void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t off)
+int lmfs_put_block_peek(struct buf *bp)
 {
-    (void)dev; (void)ino; (void)off; __builtin_trap();
+    lmfs_put_block(bp);
+    peeks++;
+    return publication_status;
+}
+int lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t off)
+{
+    if (dev != fs_dev || ino != file.i_num || off != BS)
+        __builtin_trap();
+    holes++;
+    return hole_status;
 }
 void clear_zone(struct inode *rip, off_t pos, int flag)
 {
@@ -137,6 +148,7 @@ static void setup(void)
     memset(output, 'x', sizeof(output));
     dirties = zone_clears = reads = prefetches = 0;
     cached = fault_input = allow_new = new_blocks = 0;
+    get_status = publication_status = hole_status = peeks = holes = 0;
 }
 
 int main(void)
@@ -159,6 +171,39 @@ int main(void)
     CHECK(fs_readwrite(file.i_num, &data, 100, BS, FSC_READ) == 25);
     for (int i = 0; i < 25; i++) CHECK(output[i] == 0);
     CHECK(output[25] == 'x');
+
+    /* The actual demand read uses the backing block and propagates
+     * allocation, disk and publication errors instead of claiming success. */
+    setup();
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == 25);
+    CHECK(peeks == 1 && reads == 1 && !prefetches && !file.i_update);
+    CHECK(fs_readwrite(file.i_num, NULL, 100, file.i_size, FSC_PEEK) == 0);
+    CHECK(peeks == 1);
+    setup();
+    get_status = EIO;
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == EIO);
+    CHECK(!peeks && !reads && !file.i_update);
+    CHECK(fs_readwrite(file.i_num, &data, 100, BS, FSC_READ) == EIO);
+    CHECK(!reads && output[0] == 'x');
+    setup();
+    get_status = ENOMEM;
+    CHECK(fs_readwrite(file.i_num, &data, 5, BS, FSC_WRITE) == ENOMEM);
+    CHECK(!reads && !dirties && file.i_size == BS+25);
+    setup();
+    publication_status = ENOMEM;
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == ENOMEM);
+    CHECK(peeks == 1 && reads == 1 && !file.i_update);
+    publication_status = OK;
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == 25);
+    CHECK(peeks == 2);
+    setup();
+    file.i_zone[1] = NO_ZONE;
+    hole_status = EIO;
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == EIO);
+    CHECK(!peeks && !reads && holes == 1);
+    hole_status = OK;
+    CHECK(fs_readwrite(file.i_num, NULL, 100, BS, FSC_PEEK) == 25);
+    CHECK(holes == 2 && !file.i_update);
 
     /* Empty operations do not mutate inode contents/size or allocation. */
     setup();

@@ -46,3 +46,8 @@ L6:	xorl	%eax,%eax		/* Perform unsigned comparison	*/
 	popl	%edi
 	ret
 END(memcmp)
+
+/* MINIX ELF objects do not require an executable stack. */
+#if defined(__minix) || defined(__minix__)
+.section .note.GNU-stack,"",@progbits
+#endif

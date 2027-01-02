@@ -225,7 +225,8 @@ lmfs_bio(dev_t dev, struct fsdriver_data * data, size_t bytes, off_t pos,
 				    (char *)bp->data + block_off, chunk);
 		}
 
-		lmfs_put_block(bp);
+		if (call == FSC_PEEK) r = lmfs_put_block_peek(bp);
+		else lmfs_put_block(bp);
 
 		if (r != OK)
 			break;

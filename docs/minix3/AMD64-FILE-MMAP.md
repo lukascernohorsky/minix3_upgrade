@@ -574,3 +574,52 @@ The actual RS dynamic service transaction still stops at ENOTSUP
 warnings. They require authorized service publication and device
 lifecycle completion. Neither those refusals nor the native file
 mmap or SATA installation gate have been removed.
+
+## Runcom #139: positional demand I/O and cache publication errors
+
+Runcom [#139](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53274010511)
+at 87a723b3b50b6afe6a14a3d4407afbbc4eecadca failed in both IPC56
+and IPC120 at `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. MFS passed; the
+installer status was 2. Independent BIOS transfer, real BIOS kernel,
+EFI and development USB/ISO checks returned 0. OVMF booted the
+development media to the RAM-root login and shell (UID 1001).
+The previous VM-statistics and EFI ISO layout diagnostics are absent,
+and media checksums match. There remained seven GNU-stack linker
+diagnostics per profile (including the derived getty libc prefix).
+This is not a SATA installation.
+
+* VM's FDIO request now peeks at its explicit offset under a single
+  filp lock, without seeking or changing the open file description
+  shared by dup/fork/VM. The VFS checks the read mode, file type and
+  representable offset/count; block devices retain their existing
+  serialization. PEEK replies reporting no bytes or an impossible
+  overcount now return an error, and valid short tails are allowed.
+* Actual LMFS/MFS and ext2 demand peeks propagate failed buffer
+  allocation, disk reads, and cache publication rather than reporting
+  success or panicking in those paths. Normal MFS demand reads also
+  propagate errors. Ordinary cache buffers with failed publication
+  retain retry state; one-shot holes are explicitly zeroed and retired.
+  The generic FS driver does not publish an absent EOF page, validates
+  the returned byte count and initializes a valid partial-page tail.
+* Remaining reported stack-note input sources (setjmp/sigsetjmp,
+  floor and both memcmp variants) carry non-executable metadata,
+  without changing instructions or forcing the linker policy.
+  Local assembly tests pass for 30 ELF32 and 28 ELF64 inputs each
+  in both staged SDK profiles.
+
+Local evidence: 32 lifecycles per mode for each of the new VFS
+positional peek, LMFS publication and generic FS-driver peek host
+fixtures (normal and UBSan). The actual MFS read/write fixture covers
+EOF, holes, allocation/read/publication errors and retry; normal and
+ASan/UBSan runs passed in both staged profiles (local LeakSanitizer
+disabled because ptrace prevents it from running; CI settings
+unchanged). All eight changed production C units in VFS, MFS, ext2,
+LMFS and the FS driver compile as ELF32 and ELF64 in both SDKs with
+`-Wformat -Werror`. The real VM production support link gate passed
+in both profiles using the host-model build. The host file-mmap
+contract includes an unchanged descriptor offset after mapped reads.
+These are local compile/link and fixture results, not a native boot
+of the new revision. Shared-cache reattachment/coherence with live
+readers, file mapping fork/COW and authorized deferred kernel-copy
+resume remain prerequisites; the public mmap and installation gates
+stay closed. RS ENOTSUP and its dependent device warnings remain.

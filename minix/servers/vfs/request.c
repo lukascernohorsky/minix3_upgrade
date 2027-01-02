@@ -6,6 +6,7 @@
  */
 
 #include "fs.h"
+#include <stdint.h>
 #include <minix/com.h>
 #include <minix/const.h>
 #include <minix/endpoint.h>
@@ -89,6 +90,11 @@ int req_breadwrite(endpoint_t fs_e, endpoint_t user_e, dev_t dev, off_t pos,
 int req_bpeek(endpoint_t fs_e, dev_t dev, off_t pos, unsigned int num_of_bytes)
 {
   message m;
+  int r;
+
+  if (pos < 0 || !num_of_bytes ||
+      (uint64_t)num_of_bytes - 1 > (uint64_t)INT64_MAX - pos)
+      return EINVAL;
 
   memset(&m, 0, sizeof(m));
 
@@ -99,7 +105,11 @@ int req_bpeek(endpoint_t fs_e, dev_t dev, off_t pos, unsigned int num_of_bytes)
   m.m_vfs_fs_breadwrite.nbytes = num_of_bytes;
 
   /* Send/rec request */
-  return fs_sendrec(fs_e, &m);
+  r = fs_sendrec(fs_e, &m);
+  if (r != OK) return r;
+  if (!m.m_fs_vfs_breadwrite.nbytes) return EFAULT;
+  if (m.m_fs_vfs_breadwrite.nbytes > num_of_bytes) return EIO;
+  return OK;
 }
 
 /*===========================================================================*
@@ -926,11 +936,17 @@ int req_readwrite(endpoint_t fs_e, ino_t inode_nr, off_t pos,
 int req_peek(endpoint_t fs_e, ino_t inode_nr, off_t pos, unsigned int bytes)
 {
   message m;
+  int r;
+  struct vmnt *vmp;
+
+  if (pos < 0 || !bytes ||
+      (uint64_t)bytes - 1 > (uint64_t)INT64_MAX - pos)
+      return EINVAL;
+  vmp = find_vmnt(fs_e);
+  if (!vmp || (!(vmp->m_fs_flags & RES_64BIT) && pos > INT_MAX))
+      return EINVAL;
 
   memset(&m, 0, sizeof(m));
-
-  if (ex64hi(pos) != 0)
-	  panic("req_peek: pos too large");
 
   /* Fill in request message */
   m.m_type = REQ_PEEK;
@@ -940,7 +956,13 @@ int req_peek(endpoint_t fs_e, ino_t inode_nr, off_t pos, unsigned int bytes)
   m.m_vfs_fs_readwrite.nbytes = bytes;
 
   /* Send/rec request */
-  return fs_sendrec(fs_e, &m);
+  r = fs_sendrec(fs_e, &m);
+  if (r != OK) return r;
+  /* A wholly absent page at EOF cannot be reported as loaded. A short
+   * final page is allowed; its cache identity/tail is handled by VM/FS. */
+  if (!m.m_fs_vfs_readwrite.nbytes) return EFAULT;
+  if (m.m_fs_vfs_readwrite.nbytes > bytes) return EIO;
+  return OK;
 }
 
 /*===========================================================================*

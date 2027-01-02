@@ -558,3 +558,53 @@ Náhradní datum RTC, selhání block skriptu devmand, chybějící
 Vyžadují dokončení autorizovaného zveřejnění služeb a životního cyklu
 zařízení. Tyto odmítací podmínky ani brány nativního souborového mmap
 a instalace na SATA nebyly odstraněny.
+
+## Runcom #139: poziční demand I/O a chyby zveřejnění cache
+
+Runcom [#139](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53274010511)
+na 87a723b3b50b6afe6a14a3d4407afbbc4eecadca selhal v IPC56
+i IPC120 na `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. MFS prošlo,
+stav instalátoru byl 2. Nezávislé kontroly BIOS transferu,
+skutečného BIOS kernelu, EFI i vývojového USB/ISO vrátily 0.
+OVMF nastartovalo vývojové médium až k přihlášení a shellu
+z RAM-root (UID 1001). Předchozí diagnostika statistik VM
+a EFI rozložení ISO se již neobjevuje, kontrolní součty médií
+souhlasí. Zůstalo sedm linkovacích varování GNU-stack v každém
+profilu (včetně odvozeného libc prefixu getty). Nejde o instalaci
+na SATA.
+
+* FDIO požadavek VM nyní čte explicitní offset pod jediným zámkem
+  filp, bez seeku či změny společné pozice deskriptorů dup/fork/VM.
+  VFS ověřuje režim čtení, typ souboru a reprezentovatelný rozsah;
+  bloková zařízení zachovávají stávající serializaci. Odpověď PEEK
+  s nulovým či nadměrným počtem bajtů nově vrátí chybu, platný
+  krátký konec souboru je povolen.
+* Skutečné demand peek cesty LMFS/MFS a ext2 předávají chyby
+  alokace bufferu, čtení disku a zveřejnění cache namísto falešného
+  úspěchu či paniky v těchto cestách. Běžné demand čtení MFS také
+  předává chyby. Běžný buffer při neúspěšném zveřejnění zůstane
+  připraven k opakování; jednorázová stránka díry se explicitně
+  nuluje a vyřadí. Obecný FS driver nezveřejní neexistující stránku
+  za EOF, ověřuje počet bajtů a vynuluje platný neúplný konec.
+* Zbývající hlášené vstupní assemblerové objekty (setjmp/sigsetjmp,
+  floor a obě varianty memcmp) mají nespustitelná metadata zásobníku
+  bez změny instrukcí či vynucení politiky linkeru. Lokální testy
+  assembleru prošly pro 30 ELF32 a 28 ELF64 vstupů v každém SDK.
+
+Lokální výsledky: 32 životních cyklů v každém režimu tří nových
+host fixture skutečných částí VFS pozičního peeku, zveřejnění LMFS
+a obecného FS driver peeku (běžně i s UBSan). Skutečná MFS fixture
+čtení/zápisu pokrývá EOF, díry, chyby alokace/čtení/zveřejnění
+a opakování; běžné a ASan/UBSan testy prošly pro oba staged profily
+(lokální LeakSanitizer vypnut pouze kvůli nekompatibilitě s ptrace,
+CI nastavení se nemění). Všech osm změněných produkčních C jednotek
+VFS, MFS, ext2, LMFS a FS driver se přeložilo jako ELF32 i ELF64
+v obou SDK s `-Wformat -Werror`. Produkční VM support link gate
+prošel v obou profilech s host-model sestavením. Host test mmap
+ověřuje také zachování pozice deskriptoru po přístupu do mapování.
+Jde o lokální kompilaci/linkování a fixture, nikoli nativní boot
+nové revize. Zbývá opětovné připojení/koherence sdílené cache
+s živými čtenáři, fork/COW souborových mapování a autorizované
+obnovení odložených kernel-copy operací; brány veřejného mmap a
+instalace zůstávají uzavřené. RS ENOTSUP a odvozená varování
+zařízení zůstávají.

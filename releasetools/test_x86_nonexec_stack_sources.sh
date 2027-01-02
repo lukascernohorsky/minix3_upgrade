@@ -22,7 +22,7 @@ for bits in 32 64; do
     n=0
     # POSIX sh does not expand brace lists.
     set --
-    for name in bcopy bzero ffs memchr memcpy memmove memset strcat strchr strcmp strcpy strlen strncmp strrchr swab; do
+    for name in bcopy bzero ffs memchr memcmp memcpy memmove memset strcat strchr strcmp strcpy strlen strncmp strrchr swab; do
         [ "$bits:$name" != 64:bzero ] || continue
         for dir in lib/libc/arch/$arch/string lib/libc/string common/lib/libc/arch/$arch/string; do
             if [ -f "$dir/$name.S" ]; then set -- "$@" "$dir/$name.S"; break; fi
@@ -35,7 +35,12 @@ for bits in 32 64; do
     test -s "$work/sysident_assym.h"
     set -- "$@" lib/csu/common/sysident.S
     set -- "$@" common/lib/libc/arch/$arch/atomic/atomic.S
-    for name in flt_rounds alloca; do set -- "$@" lib/libc/arch/$arch/gen/$name.S; done
+    for name in flt_rounds alloca _setjmp; do set -- "$@" lib/libc/arch/$arch/gen/$name.S; done
+    case "$bits" in
+        32) set -- "$@" lib/libc/arch/i386/gen/setjmp.S lib/libc/arch/i386/gen/sigsetjmp.S common/lib/libc/arch/i386/string/small/memcmp.S;;
+        64) set -- "$@" lib/libc/arch/x86_64/gen/__setjmp14.S lib/libc/arch/x86_64/gen/__sigsetjmp14.S;;
+    esac
+    set -- "$@" lib/libm/arch/i387/s_floor.S
     for name in crt0 crtbegin crti crtn crtend; do set -- "$@" lib/csu/arch/$arch/$name.S; done
     for source do
         obj="$work/$(basename "$source" .S).o"

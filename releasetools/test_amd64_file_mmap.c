@@ -73,6 +73,8 @@ main(int argc, char **argv)
         stage = "open read-only file";
         fd = open(path, O_RDONLY);
         if (fd < 0) goto done;
+        stage = "set original seek position";
+        if (lseek(fd, (off_t)(n/2), SEEK_SET) != (off_t)(n/2)) goto done;
         stage = "shared read-only first page";
         a = mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0);
         if (a == MAP_FAILED || memcmp(a, expected, n)) goto done;
@@ -84,6 +86,8 @@ main(int argc, char **argv)
         stage = "private read-only second page";
         b = mmap(NULL, n, PROT_READ, MAP_PRIVATE, fd, (off_t)n);
         if (b == MAP_FAILED || memcmp(b, expected+n, n)) goto done;
+        stage = "mapping preserves original descriptor position";
+        if (lseek(fd, 0, SEEK_CUR) != (off_t)(n/2)) goto done;
         stage = "close while mappings remain live";
         if (close(fd)) { fd = -1; goto done; }
         fd = -1;
