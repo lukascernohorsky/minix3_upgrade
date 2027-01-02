@@ -1458,6 +1458,7 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
         !amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm || !service_matches(p) ||
         (remove!=0 && remove!=1) || pages<1 || pages>1024 ||
+        cache_remap<0 || cache_remap>2 ||
         (va&(PAGE-1))) return EINVAL;
     /* The existing synchronous IPC path is unchanged for non-faulting
      * processes. A blocked hardware fault may install exactly its missing
@@ -1520,9 +1521,14 @@ root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
             retired[i]=old.phys;
         } else {
             uint64_t n=pa/PAGE+i;
-            if (r!=VM_PT64_MISSING || (cache_remap ?
-                !amd64_frame_cache_only(&frame_roles,n) :
-                !amd64_frame_available(&frame_roles,n))) return EEXIST;
+            /* Keep the established cache-only and ordinary owned-page
+             * transitions unchanged. Reattachment is a different state:
+             * an independent pin, live readers, and no existing writer. */
+            int eligible=cache_remap==2 ?
+                amd64_frame_cache_with_readers(&frame_roles,n) :
+                cache_remap==1 ? amd64_frame_cache_only(&frame_roles,n) :
+                amd64_frame_available(&frame_roles,n);
+            if (r!=VM_PT64_MISSING || !eligible) return EEXIST;
         }
     }
     if (remove) {
@@ -1606,6 +1612,19 @@ amd64_boot_mfs_cache_map(struct proc *p,uint64_t va,uint64_t pa,int pages)
     if (p!=proc_addr(MFS_PROC_NR) || p->p_endpoint!=MFS_PROC_NR) return EPERM;
     if (pages!=1) return EINVAL;
     return root_anon_map(p,service_slot(p),va,pa,pages,0,0,1);
+}
+
+/* Restore the unique MFS writer for its existing, pinned cache frame.
+ * The authenticated VM supplies its canonical cache record; the kernel
+ * independently checks the exact MFS root and waiting IPC state, bounded
+ * cache arena, absent destination, independent pin, and absence of any
+ * writer. Existing counted RO/NX aliases are untouched. */
+int
+amd64_boot_mfs_cache_reattach(struct proc *p,uint64_t va,uint64_t pa,int pages)
+{
+    if (p!=proc_addr(MFS_PROC_NR) || p->p_endpoint!=MFS_PROC_NR) return EPERM;
+    if (pages!=1 || !amd64_boot_copy_ready(p)) return EINVAL;
+    return root_anon_map(p,service_slot(p),va,pa,pages,0,0,2);
 }
 
 /* Native ordinary post-exec private anonymous memory. The original boot

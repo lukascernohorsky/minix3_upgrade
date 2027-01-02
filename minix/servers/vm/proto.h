@@ -204,6 +204,9 @@ int map_exec_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size
 void map_exec_regions_reparent(struct vmproc *);
 int map_exec_fork_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t);
 int map_retired_exec_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t, int);
+struct vm_native_borrowed_file_ref;
+int map_native_borrowed_file_inventory(const struct vmproc *,
+    struct vm_native_borrowed_file_ref *, size_t *, size_t);
 int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);
@@ -302,6 +305,9 @@ void vm_native_mfs_cache_unpin(struct phys_block *);
 #endif
 int addcache(dev_t dev, u64_t def_off, ino_t ino, u64_t ino_off, int flags,
 	struct phys_block *pb);
+int cache_has_file_refs(const struct cached_page *);
+int replacecache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
+    struct phys_block *pb);
 void cache_sanitycheck_internal(void);
 int cache_freepages(int pages);
 void get_stats_info(struct vm_stats_info *vsi);

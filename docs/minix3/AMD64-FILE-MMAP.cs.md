@@ -670,3 +670,68 @@ ostatní sériový výstup se neuchovává a selhání se nemůže změnit v ús
 Testuje se běžné mapování hostitele i řízený návrat nedostupného API,
 skutečný shellový klasifikátor a konzolová cesta. Jde pouze o diagnostiku;
 produkční podmínky se nemění.
+
+## CI #142 a typovaná evidence zapůjčených souborových referencí
+
+[CI #142](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53284711312)
+v obou profilech IPC56 a IPC120 potvrdilo odmítnutí běžného sdíleného
+souborového mapování jen pro čtení již ve fázi `SHARED_CALL`, před
+prvním přístupem, s errno 86 (`ENOTSUP`). MFS samostatně prošel,
+instalátor zatím není kvalifikován. Samostatný běh cross-toolchain #35 prošel.
+
+Nativní VM nyní samostatně eviduje metadata běžných souborových slotů
+pouze pro čtení. Rezidentní pozorování obsahuje identitu souboru, offset
+a fyzický blok; stabilní prázdný slot zachovává jen soubor a offset.
+Existující reference čtenářů zůstávají pozorovatelné i po uvolnění
+nezávislého vlastníka cache. Běžná nativní kontrola výhradních rámců
+před fork/exec/exit nově nejprve získá ověřený počet zapůjčených slotů.
+Další souborové reference téhož bloku se porovnávají podle zařízení,
+inode a offsetu, nikoli podle deskriptoru či ukazatele. Přítomnost
+souborového slotu stále znamená ENOTSUP; brána veřejného mmap,
+kontroly vlastnictví i autorizace jádra zůstávají nezměněny. Ukazatele
+metadat platí jen během serializovaného pozorování.
+
+Stávající fixture topologie fork nyní ověřuje skutečné funkce evidence
+zapůjčených slotů i kontroly výhradního vlastnictví nad běžnými živými
+a odloženými pohledy, stabilním prázdným slotem, odlišným offsetem,
+ekvivalentními nezávislými deskriptory a zachovanými pohledy po uvolnění
+vlastníka cache. Všech 64 pozorování i dosavadních 32 řídkých anonymních
+cyklů, 16 etap rollbacku alokace a pět transakcí smíšeného vlastnictví
+prošlo na hostiteli běžně i s UBSan. Identita listů v jádře, koherence
+při opětovném připojení cache, fork/COW a odložený I/O jádra stále
+vyžadují samostatnou kvalifikaci. Úspěch skutečného nativního mmap
+ani instalace SATA není doložen.
+
+## Náhrada kanonické cache a opětovné připojení zapisujícího MFS
+
+Nativní MFS rezervuje nový uzel cache před odstraněním kanonického
+záznamu zařízení a offsetu. Alokace může vyřadit pouze cache záznamy,
+proto po rezervaci znovu vyhledáme původní klíč. Záznam držený čtenáři
+souboru se nenahrazuje ani nepřejmenovává a odmítnutý dotaz vrací EBUSY
+namísto chybějícího bloku. Rollback kandidáta ponechává původního
+vlastníka. Libsys vrací přesný stav a nativní LMFS nevytváří duplicitní
+buffer pro čtení či přepis drženého bloku. Dotaz NO_READ pouze podle
+zařízení nemůže obnovit mapování bloku drženého čtenáři; běžný dotaz
+na blok pouze v cache stále odpojí dočasné mapování a užije nový buffer.
+Historické cesty ponechávají původní rozhraní.
+
+Pro přesně odpovídající inode a offset a živé běžné reference souboru
+pouze pro čtení může VM požádat o obnovení jediného zapisujícího MFS.
+Jde o samostatnou transakci jádra pouze pro VM, která zachovává kontroly
+existujícího autorizovaného kořene MFS, čekajícího IPC, omezené oblasti
+cache, nepřítomného cílového listu a nezávislého pinu. Vyžaduje navíc
+nenulový počet evidovaných čtenářů a nepřítomnost zapisujícího vlastníka.
+Operace pro blok pouze v cache a výhradní anonymní mapování zachovávají
+svá pravidla. Obnovení nechává stávající RO/NX pohledy beze změny;
+nepřípustný nebo neúspěšný pokus vrací EBUSY a nevytváří druhý
+kanonický blok.
+
+Testy skutečných hostitelských funkcí prošly 32 cykly kanonické cache
+a 32 cykly opětovného připojení zapisujícího MFS v běžném režimu i pod
+UBSan. Stávající testy LMFS prošly v legacy i native konfiguraci včetně
+stavu zachovaných čtenářů. Skutečné objekty VM cache, regionu, libsys
+a LMFS se sestavily jako ELF32 i ELF64 pro oba profily IPC; změněné
+části jádra i tabulky stránek VM jako ELF64. Jde o implementovanou
+samostatnou transakci zapisující cache, nikoliv povolení veřejného mmap.
+Nativní ověření, dokončení fork/COW, odloženého I/O, invalidace souboru,
+autorizovaného životního cyklu ovladačů a instalace SATA stále čeká.

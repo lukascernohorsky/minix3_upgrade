@@ -105,6 +105,22 @@ typedef struct vir_region {
 #define VR_BOOT_PINNED 0x1000 /* Metadata for a separately owned boot image. */
 #define VR_BOOT_EXEC 0x2000 /* Native executable, never writable. */
 #define VR_BOOT_FORK_ANON 0x4000 /* Staged anonymous clone; construction tree owns until transfer. */
+
+/* Internal read-only metadata observation, never an owned physical frame
+ * or kernel admission request. A hole retains the file identity only.
+ * References are valid only within the serialized observation; do not
+ * retain them across callbacks or include them in IPC. */
+enum vm_native_borrowed_kind {
+    VM_NATIVE_BORROWED_HOLE,
+    VM_NATIVE_BORROWED_RESIDENT
+};
+struct vm_native_borrowed_file_ref {
+    vir_bytes va;
+    u64_t file_offset;
+    const struct fdref *file;
+    const struct phys_block *block;
+    enum vm_native_borrowed_kind kind;
+};
 #endif
 
 /* map_page_region_flags */

@@ -687,3 +687,69 @@ serial text is not retained and a failure can never become success.
 Ordinary host mapping and a controlled unavailable-API return are
 tested, including the actual shell classifier and console receipt
 path. This is diagnostic only; production admission is unchanged.
+
+## CI #142 and typed borrowed file metadata inventory
+
+[CI #142](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53284711312)
+confirmed for both IPC56 and IPC120 that the ordinary read-only shared
+file map is refused at `SHARED_CALL` with errno 86 (`ENOTSUP`), before
+the first access. MFS passed independently; the installer is not
+qualified. The separate candidate cross-toolchain run #35 passed.
+
+The native VM now has a distinct metadata-only inventory for ordinary
+read-only file-region slots. A resident observation carries the file,
+offset and physical-block identity; a stable hole retains only the file
+and offset. Existing reader references remain observable after the
+independent cache owner has been released. The ordinary native
+fork/exec/exit exclusive-frame preflight obtains a validated borrowed
+slot count before its existing exclusive inventory. A resident block's
+other file aliases are compared by device, inode and file offset rather
+than descriptor or pointer identity. Any file slot still makes this
+preflight return ENOTSUP; the public mmap gate, ownership checks and
+kernel authorization are unchanged. Metadata pointers are valid only
+during the serialized observation.
+
+The existing fork-topology fixture tests actual borrowed-inventory and
+exclusive-preflight functions over ordinary live and retired views,
+a stable hole, a distinct offset, equivalent independently retained
+descriptors, and retained views after cache-owner removal. All 64
+observations and the unchanged 32 sparse anonymous lifecycles, 16
+allocation rollback stages and five mixed owner transactions passed
+in normal and UBSan host runs. Kernel leaf identity, coherent cache
+reattachment, fork/COW and deferred kernel I/O still require separate
+qualification. No native mmap or SATA installation success is claimed.
+
+## Canonical cache replacement and MFS writer reattachment
+
+Native MFS reserves a replacement cache node before removing the old
+canonical device/offset record. Allocation may evict cache-only entries,
+so the original key is looked up again after reservation. A record
+retained by file readers is not replaced or relabelled; a refused lookup
+reports EBUSY rather than an absent block. The ordinary candidate
+rollback leaves its predecessor independently owned. The status-preserving
+libsys wrapper allows native LMFS to avoid allocating a duplicate read
+or overwrite buffer when the canonical record is still retained.
+A device-only NO_READ probe cannot reattach a reader-held block; an
+ordinary cache-only probe still discards its temporary mapping and uses
+a fresh overwrite buffer. Legacy callers retain the prior interface.
+
+For an exact matching inode/offset and ordinary live read-only file
+references, VM can now request restoration of the single MFS writer.
+This is a distinct, VM-only kernel transition with the existing admitted
+MFS root, waiting IPC, bounded cache arena, absent destination and
+independent pin checks. It additionally requires a nonzero counted
+reader set and no existing writer. The cache-only operation and private
+anonymous operation retain their respective rules. Reattachment leaves
+existing RO/NX aliases untouched. An ineligible or failed reattachment
+reports EBUSY rather than allowing a second backing to become canonical.
+
+Actual source host fixtures pass 32 canonical-cache and 32 kernel
+writer-reattachment lifecycles in each normal and UBSan mode. The normal
+LMFS fixtures pass in legacy and native configurations, including the
+native retained-reader status. Actual VM cache, region, libsys and LMFS
+objects compile as ELF32/ELF64 against both staged IPC header profiles;
+the changed native kernel and VM page-table units compile as ELF64.
+This is an implementation of the distinct cache writer transition,
+not public file mapping admission. Actual native execution and complete
+fork/COW, deferred I/O, file invalidation, authorized driver lifecycle
+and SATA installation qualification remain necessary.

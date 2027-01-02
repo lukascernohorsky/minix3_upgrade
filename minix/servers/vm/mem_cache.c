@@ -133,6 +133,43 @@ static int native_mfs_cache_reusable(const struct cached_page *hb)
 	    pb_cache_only(hb->page) && (hb->page->flags&PBF_NATIVE_CACHE) &&
 	    hb->page->phys != MAP_NONE;
 }
+/* Only the exact canonical inode/offset may recover the writer while
+ * existing live ordinary file readers retain their RO backing. A
+ * device-only NO_READ probe cannot authorize this transition. */
+static int native_mfs_cache_reattachable(const struct cached_page *hb,
+    ino_t ino, u64_t ino_off)
+{
+    if (!hb || !hb->page || (hb->flags&VMSF_ONCE) ||
+        ino==VMC_NO_INODE || hb->ino!=ino || hb->ino_offset!=ino_off ||
+        !hb->page->phys || hb->page->phys==MAP_NONE ||
+        (hb->page->flags&(PBF_INCACHE|PBF_NATIVE_CACHE))!=
+            (PBF_INCACHE|PBF_NATIVE_CACHE)) return 0;
+    const struct phys_block *pb=hb->page;
+    u32_t readers=0;
+    for (const struct phys_region *pr=pb->firstregion;pr;pr=pr->next_ph_list) {
+        const struct vir_region *vr=pr->parent;
+        if (readers>=pb->refcount || pr->ph!=pb ||
+            pr->memtype!=&mem_type_mappedfile || !vr ||
+            vr->def_memtype!=&mem_type_mappedfile || vr->flags ||
+            !vr->param.file.inited || !vr->param.file.fdref ||
+            vr->param.file.clearend ||
+            vr->param.file.fdref->dev!=hb->dev ||
+            vr->param.file.fdref->ino!=ino ||
+            pr->offset>=vr->length || pr->offset%VM_PAGE_SIZE ||
+            vr->param.file.offset>INT64_MAX ||
+            pr->offset>(u64_t)INT64_MAX-vr->param.file.offset ||
+            vr->param.file.offset+pr->offset!=ino_off)
+            return 0;
+        const struct vmproc *vmp=vr->parent;
+        if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
+            vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+            !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+            vmp->vm_pt.state!=PT64_VM_SEALED)
+            return 0;
+        ++readers;
+    }
+    return readers && pb_mapping_refs_match(pb,readers);
+}
 #endif
 
 int
@@ -209,13 +246,31 @@ do_mapcache(message *msg)
 		assert(vr->length == bytes);
 		assert(offset < vr->length);
 
-		if(!(hb = find_cached_page_bydev(dev, dev_off + offset,
-		    msg->m_vmmcp.ino, ino_off + offset, 1)) ||
-		    (hb->flags & VMSF_ONCE)
 #if defined(__x86_64__) && defined(__LP64__)
-		    || (native_mfs && !native_mfs_cache_reusable(hb))
+		int retained_reader=0;
+		if (native_mfs) {
+			hb=find_cached_page_bydev(dev,dev_off+offset,VMC_NO_INODE,0,0);
+			/* A retained canonical reader block is not a cache miss.
+			 * Reattach only the exact existing inode/offset; otherwise
+			 * preserve the canonical record and report a retry. */
+			if (hb && cache_has_file_refs(hb)) {
+				if (!native_mfs_cache_reattachable(hb,msg->m_vmmcp.ino,
+				    ino_off+offset)) {
+					if (map_unmap_region(caller,vr,0,bytes)!=OK)
+						panic("VM: retained cache rollback");
+					return EBUSY;
+				}
+				retained_reader=1;
+				cache_lru_touch(hb);
+			} else if (hb && native_mfs_cache_reusable(hb))
+				hb=find_cached_page_bydev(dev,dev_off+offset,
+				    msg->m_vmmcp.ino,ino_off+offset,1);
+			else hb=NULL;
+		} else
 #endif
-		    ) {
+			hb=find_cached_page_bydev(dev,dev_off+offset,
+			    msg->m_vmmcp.ino,ino_off+offset,1);
+		if (!hb || (hb->flags & VMSF_ONCE)) {
 			if (map_unmap_region(caller, vr, 0, bytes) != OK)
 				panic("VM: cache miss region rollback");
 			return ENOENT;
@@ -230,6 +285,10 @@ do_mapcache(message *msg)
 		if(map_pf(caller, vr, offset, 1, NULL, NULL, 0, &io) != OK) {
 			if (map_unmap_region(caller, vr, 0, bytes) != OK)
 				panic("VM: cache page publication rollback");
+#if defined(__x86_64__) && defined(__LP64__)
+			/* A failed reattachment cannot turn into a fresh buffer. */
+			if (retained_reader) return EBUSY;
+#endif
 			printf("VM: map_pf failed\n");
 			return ENOMEM;
 		}
@@ -302,20 +361,44 @@ do_setcache(message *msg)
 			return EFAULT;
 		}
 
-		if((hb=find_cached_page_bydev(dev, dev_off + offset,
-			msg->m_vmmcp.ino, ino_off + offset, 1))) {
-			/* block inode info updated */
-			if(hb->page != phys_region->ph ||
-			    (hb->flags & VMSF_ONCE)) {
-				/* previous cache entry has become
-				 * obsolete; make a new one. rmcache
-				 * removes it from the cache and frees
-				 * the page if it isn't mapped in anywhere
-				 * else.
-				 */
-                        	rmcache(hb);
+#if defined(__x86_64__) && defined(__LP64__)
+		int native_mfs=caller==&vmproc[MFS_PROC_NR] &&
+		    caller->vm_pt.state==PT64_VM_SEALED;
+		int deferred_replace=0;
+		/* Do not relabel or touch a different canonical block before
+		 * the candidate has been validated and published. */
+		if (native_mfs)
+			hb=find_cached_page_bydev(dev,dev_off+offset,VMC_NO_INODE,0,0);
+		else
+#endif
+			hb=find_cached_page_bydev(dev,dev_off+offset,
+			    msg->m_vmmcp.ino,ino_off+offset,1);
+		if (hb) {
+#if defined(__x86_64__) && defined(__LP64__)
+			/* A same-buffer publication may keep its identity with live
+			 * readers, but must not repurpose that backing underneath them. */
+			if (native_mfs && hb->page==phys_region->ph &&
+			    cache_has_file_refs(hb) &&
+			    ((hb->flags & VMSF_ONCE) ||
+			     (msg->m_vmmcp.ino!=VMC_NO_INODE &&
+			      (hb->ino!=msg->m_vmmcp.ino ||
+			       hb->ino_offset!=ino_off+offset))))
+				return EBUSY;
+#endif
+			if (hb->page!=phys_region->ph || (hb->flags & VMSF_ONCE)) {
+#if defined(__x86_64__) && defined(__LP64__)
+				if (native_mfs && hb->page!=phys_region->ph)
+					deferred_replace=1;
+				else
+#endif
+					rmcache(hb);
 			} else {
-				/* block was already there, inode info might've changed which is fine */
+				/* The same published buffer can update its identity. */
+#if defined(__x86_64__) && defined(__LP64__)
+				if (native_mfs)
+					(void)find_cached_page_bydev(dev,dev_off+offset,
+					    msg->m_vmmcp.ino,ino_off+offset,1);
+#endif
 				continue;
 			}
 		}
@@ -335,7 +418,7 @@ do_setcache(message *msg)
 		mem_type_t *previous_type=phys_region->memtype;
 #if defined(__x86_64__) && defined(__LP64__)
 		int pinned=0;
-		if (caller==&vmproc[MFS_PROC_NR] && caller->vm_pt.state==PT64_VM_SEALED) {
+		if (native_mfs) {
 			if (!pb_exclusive_mapping(phys_region)) return EFAULT;
 			r=native_mfs_cache_pin(caller,v,phys_region->ph);
 			if (r!=OK) return r;
@@ -344,8 +427,15 @@ do_setcache(message *msg)
 #endif
 		phys_region->memtype = &mem_type_cache;
 
-		if((r=addcache(dev, dev_off + offset, msg->m_vmmcp.ino,
-		    ino_off + offset, flags, phys_region->ph)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		if (deferred_replace)
+			r=replacecache(dev,dev_off+offset,msg->m_vmmcp.ino,
+			    ino_off+offset,flags,phys_region->ph);
+		else
+#endif
+			r=addcache(dev,dev_off+offset,msg->m_vmmcp.ino,
+			    ino_off+offset,flags,phys_region->ph);
+		if (r!=OK) {
 #if defined(__x86_64__) && defined(__LP64__)
 			if (pinned) vm_native_mfs_cache_unpin(phys_region->ph);
 #endif

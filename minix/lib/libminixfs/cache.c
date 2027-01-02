@@ -310,6 +310,26 @@ static struct buf *find_block(dev_t dev, block64_t block)
 /*===========================================================================*
  *				get_block_ino				     *
  *===========================================================================*/
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+static int native_lmfs_try_vm_cache(struct buf *bp,dev_t dev,u64_t dev_off,
+    ino_t ino,u64_t ino_off,size_t block_size,int how)
+{
+    void *mapped;
+    int r=vm_map_cacheblock_status(dev,dev_off,
+        how==NO_READ ? VMC_NO_INODE : ino,how==NO_READ ? 0 : ino_off,
+        &bp->lmfs_flags,roundup(block_size,PAGE_SIZE),&mapped);
+    if (r!=OK) return r;
+    if (how==NO_READ) {
+        /* Preserve the ordinary fresh-buffer overwrite contract: this
+         * probe only detects retained canonical backing, not old content. */
+        munmap_t(mapped,block_size);
+        return ENOENT;
+    }
+    bp->data=mapped;
+    bp->lmfs_bytes=block_size;
+    return OK;
+}
+#endif
 static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 	ino_t ino, u64_t ino_off, size_t block_size)
 {
@@ -467,9 +487,28 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
    * prefetched, and 3) blocks about to be fully overwritten. In the first two
    * cases, VM will not have the block in its cache anyway, and for the third
    * we save on one VM call only if the block is in the VM cache.
+   * Native MFS probes even NO_READ to distinguish retained canonical
+   * backing from an actual cache miss, without reusing old bytes.
    */
   assert(!bp->data);
   assert(!bp->lmfs_bytes);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+  if (vmcache) {
+	r=native_lmfs_try_vm_cache(bp,dev,dev_off,ino,ino_off,block_size,how);
+	if (r==OK) {
+		ASSERT(!bp->lmfs_needsetcache);
+		*bpp=bp;
+		return OK;
+	}
+	if (r==EBUSY) {
+		/* Do not allocate a duplicate ordinary read or overwrite buffer
+		 * while VM still retains the canonical file backing. */
+		bp->lmfs_dev=NO_DEV;
+		put_block(bp,ONE_SHOT);
+		return r;
+	}
+  }
+#else
   if (how != NO_READ && vmcache) {
 	if((bp->data = vm_map_cacheblock(dev, dev_off, ino, ino_off,
 	    &bp->lmfs_flags, roundup(block_size, PAGE_SIZE))) != MAP_FAILED) {
@@ -479,6 +518,7 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 		return OK;
 	}
   }
+#endif
   bp->data = NULL;
 
   /* The block is not in the cache, and VM does not know about it. If we were

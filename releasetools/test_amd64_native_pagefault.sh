@@ -82,7 +82,7 @@ static struct service_root service;
 static struct {int pending;} exec_start;
 static int map_nomem;
 static struct service_root *service_slot(struct proc *p)
-{ assert(p==&process); return &service; }
+{ assert(p==&process || p==&others[MFS_PROC_NR]); return &service; }
 static int service_matches(struct proc *p)
 { return p==service.owner && p->p_endpoint==service.endpoint && p->p_seg.p_cr3==0x1000; }
 static int vm_pt64_lookup(struct vm_pt64 *pt,uint64_t va,struct vm_pt64_mapping *leaf)
@@ -140,6 +140,8 @@ awk '/^boot_pagefault_user\(struct proc \*p\)/{print "static int";p=1;n++} /^str
 # Exercise the exact kernel mapping admission and page publication body.
 # Page table operations in this fixture are ordinary inert one-page storage.
 awk '/^root_anon_map\(/{print "static int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
+    "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
+awk '/^amd64_boot_mfs_cache_reattach\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
 awk '/^amd64_boot_user_anon_map\(/{print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' \
     "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$work/test.c"
@@ -305,6 +307,38 @@ int main(void)
         assert(amd64_boot_user_cache_map(&process,va,pa,0)==EPERM);
         assert(!mapped && !amd64_frame_readers(&frame_roles,2));
     }
+    for (unsigned i=0;i<32;i++) {
+        reset();
+        /* Ordinary MFS returns its sole writer while two independently
+         * admitted file readers keep the pinned frame. Reattachment
+         * restores only the MFS leaf, leaving both read counts intact. */
+        struct proc *mfs=&others[MFS_PROC_NR];
+        *mfs=(struct proc){MFS_PROC_NR,MFS_PROC_NR,RTS_RECEIVING,1,
+            &ordinary,{0x1000},VM_PROC_NR};
+        service.owner=mfs;service.endpoint=MFS_PROC_NR;
+        uint64_t va=MINIX_AMD64_BOOT_ANON_BASE+(i%8)*PAGE,pa=2*PAGE;
+        self_frames[0]|=1u<<2;
+        assert(amd64_frame_pin(&frame_roles,2));
+        assert(amd64_frame_share(&frame_roles,2));
+        assert(amd64_frame_share(&frame_roles,2));
+        self_frames[0]&=~(1u<<2);
+        assert(amd64_frame_cache_with_readers(&frame_roles,2));
+        assert(!amd64_frame_cache_only(&frame_roles,2));
+        assert(amd64_boot_mfs_cache_reattach(mfs,va,pa,1)==OK);
+        struct vm_pt64_mapping actual;
+        assert(vm_pt64_lookup(&service.arena.pt.pt_tree,va,&actual)==VM_PT64_OK &&
+            actual.phys==pa && actual.prot==(VM_PT64_USER|VM_PT64_WRITE));
+        assert(amd64_frame_mapped(&frame_roles,2) &&
+            amd64_frame_cached(&frame_roles,2) && amd64_frame_readers(&frame_roles,2)==2);
+        assert(root_anon_map(mfs,&service,va,0,1,1,0,0)==OK);
+        assert(amd64_frame_cache_with_readers(&frame_roles,2) &&
+            amd64_frame_readers(&frame_roles,2)==2);
+        assert(amd64_frame_unshare(&frame_roles,2) &&
+            amd64_frame_unshare(&frame_roles,2) &&
+            amd64_frame_cache_only(&frame_roles,2));
+        assert(amd64_frame_unpin(&frame_roles,2) && amd64_frame_available(&frame_roles,2));
+    }
+    puts("PASS: MFS writer reattachment retains two RO aliases (32 ordinary lifecycles)");
     puts("PASS: actual native RO cache map/unmap, two aliases, exact resident verification, allocation and admission failures (32 lifecycles)");
     puts("PASS: native private missing-page publication, normal unmap and allocation failure (64 lifecycles)");
     puts("PASS: native saved data-fault frame, kernel-origin ordinary queue, effective mapping and exact completion (160 lifecycles)");

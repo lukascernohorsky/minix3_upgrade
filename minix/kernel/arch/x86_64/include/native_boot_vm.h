@@ -77,6 +77,7 @@ int amd64_boot_user_cache_map(struct proc *, uint64_t, uint64_t, int);
 int amd64_boot_mfs_cache_pin(struct proc *, uint64_t, uint64_t);
 int amd64_boot_mfs_cache_unpin(struct proc *, uint64_t);
 int amd64_boot_mfs_cache_map(struct proc *, uint64_t, uint64_t, int);
+int amd64_boot_mfs_cache_reattach(struct proc *, uint64_t, uint64_t, int);
 int amd64_boot_switch_service(struct proc *, int);
 int amd64_boot_switch_copy(struct proc *, int);
 int amd64_boot_kernel_active(void);

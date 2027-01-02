@@ -214,8 +214,16 @@ struct cached_page *find_cached_page_byino(dev_t dev, ino_t ino, u64_t ino_off, 
 	return NULL;
 }
 
-int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
-	struct phys_block *pb)
+int cache_has_file_refs(const struct cached_page *cp)
+{
+    for (const struct phys_region *pr=cp->page->firstregion;pr;
+        pr=pr->next_ph_list)
+        if (pr->memtype==&mem_type_mappedfile) return 1;
+    return 0;
+}
+
+static int publish_cache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off,
+    int flags, struct phys_block *pb, int replace)
 {
 	int hv_dev;
         struct cached_page *hb;
@@ -232,6 +240,21 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
         }
 
 	assert(dev != NO_DEV);
+    if (replace) {
+        /* Allocation may evict cache-only entries. Reacquire the old
+         * record by its key only after reserving the replacement node. */
+        struct cached_page *old=find_cached_page_bydev(dev,dev_off,
+            VMC_NO_INODE,0,0);
+        if (old) {
+            /* Until native MFS can reattach the same backing, preserve the
+             * canonical record if ordinary file mappings still refer to it. */
+            if (cache_has_file_refs(old)) {
+                SLABFREE(hb);
+                return EBUSY;
+            }
+            rmcache(old);
+        }
+    }
 #if CACHE_SANITY
 	assert(!find_cached_page_bydev(dev, dev_off, ino, ino_off));
 #endif
@@ -256,6 +279,20 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
 	lru_add(hb);
 
 	return OK;
+}
+
+int addcache(dev_t dev,u64_t dev_off,ino_t ino,u64_t ino_off,int flags,
+    struct phys_block *pb)
+{
+    return publish_cache(dev,dev_off,ino,ino_off,flags,pb,0);
+}
+
+/* Native MFS has already validated and pinned the candidate frame.
+ * Do not destroy an existing record before all fallible allocation. */
+int replacecache(dev_t dev,u64_t dev_off,ino_t ino,u64_t ino_off,int flags,
+    struct phys_block *pb)
+{
+    return publish_cache(dev,dev_off,ino,ino_off,flags,pb,1);
 }
 
 void rmcache(struct cached_page *cp)

@@ -84,6 +84,7 @@ sh releasetools/test_vm_vfs_request_state.sh
 sh releasetools/test_vm_positional_peek.sh
 sh releasetools/test_fsdriver_builtin_peek.sh
 sh releasetools/test_lmfs_peek_status.sh
+sh releasetools/test_amd64_canonical_cache.sh
 sh releasetools/test_vm_file_page_ownership.sh
 sh releasetools/test_vm_file_io_completion.sh
 sh releasetools/test_vm_prefix_unmap.sh

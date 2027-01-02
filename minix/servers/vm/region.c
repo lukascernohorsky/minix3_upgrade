@@ -856,6 +856,109 @@ void map_exec_regions_reparent(struct vmproc *vmp)
     }
 }
 
+/* Inventory of borrowed file metadata, deliberately separate from the
+ * exclusive construction/anonymous frame inventory. This is observation
+ * only: it neither verifies kernel leaves nor permits their publication. */
+static int native_borrowed_file_slot(struct vir_region *vr,
+    vir_bytes off, struct vm_native_borrowed_file_ref *ref)
+{
+    struct phys_region *pr=physblock_get(vr,off);
+    *ref=(struct vm_native_borrowed_file_ref){
+        vr->vaddr+off,vr->param.file.offset+off,vr->param.file.fdref,NULL,
+        VM_NATIVE_BORROWED_HOLE
+    };
+    if (!pr) return OK;
+    if (!pr->ph || pr->parent!=vr || pr->offset!=off ||
+        pr->memtype!=&mem_type_mappedfile || pr->ph->phys==MAP_NONE ||
+        !pr->ph->phys || pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+        pr->ph->phys%VM_PAGE_SIZE) return EFAULT;
+    const struct phys_block *pb=pr->ph;
+    u32_t mappings=0;
+    int found=0;
+    for (const struct phys_region *p=pb->firstregion;p;p=p->next_ph_list) {
+        if (mappings>=pb->refcount || p->ph!=pb) return EFAULT;
+        ++mappings;
+        if (p==pr) found=1;
+        /* Different retained descriptors may name the same file.
+         * Compare object identity and file offset, not descriptor number
+         * or pointer identity. The independent filesystem/cache owner
+         * is checked by its own publication path. */
+        if (p->memtype==&mem_type_mappedfile) {
+            const struct vir_region *alias=p->parent;
+            const struct fdref *file=ref->file;
+            if (!alias || alias->def_memtype!=&mem_type_mappedfile ||
+                !alias->param.file.inited || !alias->param.file.fdref ||
+                alias->param.file.fdref->dev!=file->dev ||
+                alias->param.file.fdref->ino!=file->ino ||
+                p->offset>=alias->length ||
+                p->offset%VM_PAGE_SIZE ||
+                alias->param.file.offset>INT64_MAX ||
+                p->offset>(u64_t)INT64_MAX-alias->param.file.offset ||
+                alias->param.file.offset+p->offset!=ref->file_offset)
+                return EFAULT;
+        }
+    }
+    if (!found || !pb_mapping_refs_match(pb,mappings)) return EFAULT;
+    /* Cache membership and its independent native pin may have ended;
+     * an existing mapping still owns its reference to the same block. */
+    ref->block=pb;
+    ref->kind=VM_NATIVE_BORROWED_RESIDENT;
+    return OK;
+}
+
+int map_native_borrowed_file_inventory(const struct vmproc *vmp,
+    struct vm_native_borrowed_file_ref *refs,size_t *count,size_t capacity)
+{
+    if (!vmp || !count || capacity>PT64_BOOT_BIND_PAGES ||
+        vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || vmp->vm_pt.state!=PT64_VM_SEALED ||
+        (vmp!=&vmproc[vmp->vm_slot] &&
+         vmp!=pt_native_retired_metadata_at(vmp->vm_slot))) return EINVAL;
+
+    /* A NULL buffer requests only a validated count. Validate completely
+     * before writing records; both passes run in the serialized VM loop
+     * without callbacks, allocation or kernel calls. */
+    size_t used=0;
+    for (int pass=0;pass<(refs ? 2 : 1);++pass) {
+        region_avl entries=vmp->vm_regions_avl;
+        region_iter it;
+        struct vir_region *vr;
+        vir_bytes previous_end=0;
+        used=0;
+        region_start_iter_least(&entries,&it);
+        while ((vr=region_get_iter(&it))) {
+            if (vr->def_memtype==&mem_type_mappedfile) {
+                const struct fdref *file=vr->param.file.fdref;
+                if (vr->parent!=vmp || vr->flags || !vr->length ||
+                    vr->length%VM_PAGE_SIZE || vr->vaddr%VM_PAGE_SIZE ||
+                    vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
+                    vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
+                    vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr ||
+                    vr->vaddr<previous_end || !vr->param.file.inited ||
+                    vr->param.file.clearend || !file || file->fd<0 ||
+                    file->refcount<=0 || !file->close_request ||
+                    file->dev==NO_DEV || file->ino==VMC_NO_INODE ||
+                    vr->param.file.offset%VM_PAGE_SIZE ||
+                    vr->param.file.offset>INT64_MAX ||
+                    vr->length>(u64_t)INT64_MAX-vr->param.file.offset)
+                    return ENOTSUP;
+                previous_end=vr->vaddr+vr->length;
+                for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
+                    if (used>=capacity) return E2BIG;
+                    struct vm_native_borrowed_file_ref ref;
+                    int status=native_borrowed_file_slot(vr,off,&ref);
+                    if (status!=OK) return status;
+                    if (pass) refs[used]=ref;
+                    ++used;
+                }
+            }
+            region_incr_iter(&it);
+        }
+    }
+    *count=used;
+    return OK;
+}
+
 /* The sealed construction tree covers the ELF, heap and stack. Later
  * anonymous mappings exist only in the live kernel root and VM regions.
  * Merge these inventories in VA order. The kernel independently compares
@@ -868,6 +971,16 @@ static int map_native_region_inventory(struct vmproc *vmp,
     if (!vmp || !pages || !count || !*count || *count>capacity ||
         capacity>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED)
         return EINVAL;
+    /* Ordinary native fork/exec/exit preflight now observes borrowed
+     * file slots separately. The exclusive inventory still refuses any
+     * such region until the kernel lifecycle is independently qualified. */
+    if (vmp->vm_slot>=NR_BOOT_MODULES && vmp->vm_slot<NR_PROCS && !vmp->vm_boot) {
+        size_t borrowed;
+        int r=map_native_borrowed_file_inventory(vmp,NULL,&borrowed,
+            PT64_BOOT_BIND_PAGES);
+        if (r!=OK) return r;
+        if (borrowed) return ENOTSUP;
+    }
     const int rs = vmp==&vmproc[RS_PROC_NR];
     const vir_bytes base = rs ? MINIX_AMD64_BOOT_ANON_BASE : MINIX_AMD64_USER_ANON_BASE;
     const vir_bytes limit = rs ? MINIX_AMD64_BOOT_ANON_END : MINIX_AMD64_USER_ANON_END;

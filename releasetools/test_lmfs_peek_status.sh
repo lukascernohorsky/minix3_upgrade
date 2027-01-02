@@ -55,6 +55,9 @@ static unsigned nr_bufs=1,bufs_in_use;
 static size_t fs_block_size=PAGE_SIZE;
 static unsigned char payload[PAGE_SIZE];
 static int vmcache,alloc_fail,read_status,publish_status,allocs,publishes,unmaps,zero_expected;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+static int map_status,map_calls,probe_no_read;
+#endif
 static void *test_mmap(void *a,size_t n,int prot,int flag,int fd,off_t off) {
     assert(!a && n==PAGE_SIZE && prot==(PROT_READ|PROT_WRITE) &&
         flag==(MAP_PREALLOC|MAP_ANON) && fd==-1 && !off);
@@ -67,10 +70,22 @@ static int lmfs_flushdev(dev_t dev){(void)dev;abort();}
 static void munmap_t(void *a,int n){assert(a==payload && n==PAGE_SIZE);unmaps++;}
 static void free_unused_blocks(void){assert(bufs_in_use==1);}
 static void util_stacktrace(void){abort();}
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+static int vm_map_cacheblock_status(dev_t dev,u64_t off,ino_t ino,u64_t ino_off,
+    uint32_t *flags,size_t n,void **result) {
+    (void)dev;(void)off;assert(*flags==VMMC_BLOCK_LOCKED && n==PAGE_SIZE);
+    if(probe_no_read) assert(ino==VMC_NO_INODE && ino_off==0);
+    map_calls++;
+    *result=MAP_FAILED;
+    if(map_status==OK) {memset(payload,0x7a,sizeof(payload));*result=payload;}
+    return map_status;
+}
+#else
 static void *vm_map_cacheblock(dev_t dev,u64_t off,ino_t ino,u64_t ino_off,uint32_t *flags,size_t n) {
     (void)dev;(void)off;(void)ino;(void)ino_off;assert(*flags==VMMC_BLOCK_LOCKED && n==PAGE_SIZE);
     return MAP_FAILED;
 }
+#endif
 static int vm_set_cacheblock(void *p,dev_t dev,u64_t off,ino_t ino,u64_t ino_off,uint32_t *flags,size_t n,int opts) {
     assert(p==payload && dev==1 && ino==7 && ino_off==0 && !(*flags&VMMC_BLOCK_LOCKED) && n==PAGE_SIZE);
     publishes++;
@@ -89,6 +104,9 @@ static void rm_lru(struct buf *bp);
 static int put_block(struct buf *bp,int flags);
 C
 # Definitions only (the declarations have trailing semicolons).
+printf '#if MINIX_IPC_CONFIG_NATIVE_AMD64\n' >> "$work/test.c"
+sed -n '/^static int native_lmfs_try_vm_cache(/,/^}/p' minix/lib/libminixfs/cache.c >> "$work/test.c"
+printf '#endif\n' >> "$work/test.c"
 awk '/^static int lmfs_alloc_block\(.*\)$/ || /^static void (raisecount|lowercount|rm_lru)\(.*\)$/ ||
      /^static int freeblock\(.*\)$/ || /^static struct buf \*find_block\(.*\)$/ ||
      /^static int get_block_ino\(/ || /^static int put_block\(.*\)$/ ||
@@ -98,6 +116,9 @@ cat >> "$work/test.c" <<'C'
 static void reset(void) {
     memset(buf,0,sizeof(*buf));front=rear=hash[0]=buf;
     bufs_in_use=0;vmcache=1;alloc_fail=read_status=publish_status=allocs=publishes=unmaps=zero_expected=0;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    map_status=ENOENT;map_calls=probe_no_read=0;
+#endif
 }
 static void idle(void) {assert(!bufs_in_use && !buf->lmfs_count && front==buf && rear==buf &&
         !(buf->lmfs_flags&VMMC_BLOCK_LOCKED) && hash[0]==buf);}
@@ -133,10 +154,33 @@ int main(void) {
         assert(lmfs_zero_block_ino(1,7,0)==OK && buf->lmfs_dev==NO_DEV);idle();
         vmcache=0;assert(lmfs_zero_block_ino(1,7,0)==ENOSYS);idle();
     }
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    for(unsigned i=0;i<32;i++) {
+        struct buf *bp=NULL;
+        reset();map_status=EBUSY;
+        assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==EBUSY&&!bp);
+        assert(lmfs_get_block_ino(&bp,1,1,PEEK,7,0)==EBUSY&&!bp);
+        probe_no_read=1;
+        assert(lmfs_get_block_ino(&bp,1,1,NO_READ,7,0)==EBUSY&&!bp);
+        assert(map_calls==3&&!allocs&&!publishes&&!buf->data);idle();
+        reset();map_status=OK;
+        assert(lmfs_get_block_ino(&bp,1,1,NORMAL,7,0)==OK&&bp==buf);
+        assert(map_calls==1&&!allocs&&payload[0]==0x7a);
+        assert(lmfs_put_block_peek(bp)==OK&&!publishes);idle();
+        reset();map_status=OK;probe_no_read=1;
+        assert(lmfs_get_block_ino(&bp,1,1,NO_READ,7,0)==OK&&bp==buf);
+        assert(map_calls==1&&unmaps==1&&allocs==1&&payload[0]==0xc3);
+        payload[0]=0xab;
+        assert(lmfs_put_block_peek(bp)==OK&&publishes==1);idle();
+    }
+    puts("PASS: native LMFS retained-cache status and ordinary fresh overwrite contract (32 lifecycles)");
+#endif
     puts("PASS: actual LMFS buffer exhaustion, read and cache-publication failures, retry, and zero hole release (32 lifecycles)");
 }
 C
-for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
-    ${CC:-cc} -std=gnu99 -Wall -Wextra -Werror $flags "$work/test.c" -o "$work/test"
-    "$work/test"
+for native in 0 1; do
+    for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
+        ${CC:-cc} -std=gnu99 -Wall -Wextra -Werror -DMINIX_IPC_CONFIG_NATIVE_AMD64="$native" $flags "$work/test.c" -o "$work/test"
+        "$work/test"
+    done
 done

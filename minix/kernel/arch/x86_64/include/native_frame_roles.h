@@ -38,6 +38,15 @@ amd64_frame_cache_only(const struct amd64_native_frame_roles *r,uint64_t p)
     return amd64_frame_cached(r,p) && !amd64_frame_mapped(r,p) &&
         !amd64_frame_readers(r,p);
 }
+/* An independent cache pin can retain a frame after the filesystem
+ * detaches its one writable leaf. This state is distinct from cache-only:
+ * the already admitted read-only aliases retain their live counts. */
+static inline int
+amd64_frame_cache_with_readers(const struct amd64_native_frame_roles *r,uint64_t p)
+{
+    return amd64_frame_cached(r,p) && !amd64_frame_mapped(r,p) &&
+        amd64_frame_readers(r,p)>0;
+}
 static inline int
 amd64_frame_pin(struct amd64_native_frame_roles *r,uint64_t p)
 {

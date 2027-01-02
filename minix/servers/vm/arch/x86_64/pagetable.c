@@ -470,9 +470,16 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
             if (vmp==&vmproc[MFS_PROC_NR] && bytes==VM_PAGE_SIZE) {
                 struct phys_region *pr=NULL;
                 struct vir_region *vr=map_lookup(vmp,va,&pr);
-                if (vr && pr && vr->def_memtype==&mem_type_cache && pr->ph &&
-                    pr->ph->phys==pa && (pr->ph->flags&PBF_NATIVE_CACHE))
-                    m.SVMCTL_PARAM=VMCTL_AMD64_MAP_MFS_CACHE;
+                if (vr && pr && vr->parent==vmp && pr->parent==vr &&
+                    pr->offset==va-vr->vaddr &&
+                    vr->def_memtype==&mem_type_cache && pr->memtype==&mem_type_cache &&
+                    pr->ph && pr->ph->phys==pa && (pr->ph->flags&PBF_NATIVE_CACHE)) {
+                    /* The cache lookup admitted only ordinary cache-only
+                     * reuse or exact reader-backed canonical reattachment.
+                     * Kernel verifies the independent role state. */
+                    m.SVMCTL_PARAM=pr->ph->refcount>2 ?
+                        VMCTL_AMD64_REATTACH_MFS_CACHE : VMCTL_AMD64_MAP_MFS_CACHE;
+                }
             }
             m.SVMCTL_PTROOT=pa;
         } else if (user && vmp->vm_slot>=NR_BOOT_MODULES &&
