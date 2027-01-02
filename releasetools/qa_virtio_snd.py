@@ -1,7 +1,7 @@
 """Bounded silent PCM qualification for a private modern VirtIO Sound device."""
 import re
 
-RECEIPT = "two private VirtIO Sound full/partial PCM playback/capture cycles and clean restart"
+RECEIPT = "two private VirtIO Sound full/partial and interleaved duplex PCM cycles and clean restart"
 
 
 def qemu_options(version):
@@ -41,7 +41,14 @@ def guest_plan(nonce):
         step(f"{attempt}-partial-play", f"dd if={prefix}.ref of={device} bs=1280 count=6")
         step(f"{attempt}-partial-capture", f"test ! -e {partial} && test ! -L {partial} && (umask 077 && dd if={device} of={partial} bs=1280 count=6)")
         step(f"{attempt}-partial-compare", f"test $(wc -c < {partial}) -eq 7680 && cmp {prefix}.ref {partial}")
-        step(f"{attempt}-stop", f"minix-service down virtio_snd && rm {capture} {partial} && test ! -e {capture} && test ! -e {partial}")
+        # The public audio API supports one read/write open. Interleave both
+        # directions without closing the descriptor or restarting the service.
+        duplex = capture + ".duplex"
+        step(f"{attempt}-duplex-open", f'sref={prefix}.ref; sd={device}; sc={duplex}; test -c "$sd" && test ! -e "$sc" && test ! -L "$sc" && exec 3<>"$sd"')
+        step(f"{attempt}-duplex-first", 'dd if="$sref" bs=3840 count=1 >&3 && (umask 077; dd bs=1280 count=3 <&3 >"$sc")')
+        step(f"{attempt}-duplex-second", 'dd if="$sref" bs=1280 count=3 >&3 && dd bs=3840 count=1 <&3 >>"$sc"')
+        step(f"{attempt}-duplex-close", 'exec 3>&- && test $(wc -c < "$sc") -eq 7680 && cmp "$sref" "$sc"')
+        step(f"{attempt}-stop", f'minix-service down virtio_snd && rm {capture} {partial} "$sc" && test ! -e {capture} && test ! -e {partial} && test ! -e "$sc"')
     step("cleanup", f"rm {prefix}.ref {device} && test ! -e {device} && test ! -e {prefix}.ref")
     return checks
 

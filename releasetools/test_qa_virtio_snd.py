@@ -2,6 +2,9 @@
 """Independent ordinary silent PCM qualification fixture checks."""
 import re
 import subprocess
+import socket
+import tempfile
+from pathlib import Path
 import unittest
 from qa_virtio_snd import guest_plan, qualification, qemu_options, RECEIPT
 
@@ -20,15 +23,15 @@ class SoundFixture(unittest.TestCase):
 
     def test_plan(self):
         p = guest_plan(self.nonce)
-        self.assertEqual(len(p), 19)
+        self.assertEqual(len(p), 27)
         self.assertEqual(len({m for _, m, _ in p}), len(p))
         self.assertTrue(all(c.endswith(" && echo " + m) and len(c.encode("ascii")) <= 240
                             for c, m, _ in p))
         self.assertEqual(sum("minix-service up" in c for c, _, _ in p), 2)
         self.assertEqual(sum("minix-service down" in c for c, _, _ in p), 2)
-        self.assertEqual(sum("cmp " in c for c, _, _ in p), 4)
+        self.assertEqual(sum("cmp " in c for c, _, _ in p), 6)
         self.assertEqual(sum("bs=3840 count=2" in c for c, _, _ in p), 5)
-        self.assertEqual(sum("-eq 7680" in c for c, _, _ in p), 5)
+        self.assertEqual(sum("-eq 7680" in c for c, _, _ in p), 7)
         self.assertEqual(sum("bs=1280 count=6" in c for c, _, _ in p), 4)
         with self.assertRaises(ValueError):
             guest_plan("not-a-nonce")
@@ -53,6 +56,45 @@ class SoundFixture(unittest.TestCase):
                     ["dd", "if=/dev/zero", "bs=" + block, "count=" + count],
                     capture_output=True, check=True)
                 self.assertEqual(result.stdout, reference)
+
+    def test_duplex_exchange(self):
+        plan = guest_plan(self.nonce)
+        reference = bytes(7680)
+        for attempt in (1, 2):
+            with tempfile.TemporaryDirectory() as root:
+                ref = Path(root) / "reference"
+                cap = Path(root) / "capture"
+                ref.write_bytes(reference)
+                commands = [c for c, m, _ in plan
+                            if any(m.endswith(f"-{attempt}-duplex-{stage}")
+                                   for stage in ("first", "second", "close"))]
+                self.assertEqual(len(commands), 3)
+                host, guest = socket.socketpair()
+                with host, guest:
+                    host.settimeout(5)
+                    script = 'sref="$1"; sc="$2"; exec 3<&"$3"; ' + " && ".join(commands)
+                    with subprocess.Popen(["sh", "-c", script, "fixture", str(ref),
+                                           str(cap), str(guest.fileno())],
+                                          pass_fds=(guest.fileno(),), stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE) as process:
+                        try:
+                            guest.close()
+                            for _ in range(2):
+                                data = bytearray()
+                                while len(data) < 3840:
+                                    part = host.recv(3840 - len(data))
+                                    self.assertTrue(part)
+                                    data.extend(part)
+                                self.assertEqual(data, bytes(3840))
+                                host.sendall(bytes(3840))
+                            stdout, stderr = process.communicate(timeout=5)
+                            self.assertEqual(process.returncode, 0, stderr)
+                            self.assertEqual(len(stdout.splitlines()), 3)
+                        finally:
+                            if process.poll() is None:
+                                process.kill()
+                                process.communicate()
+                self.assertEqual(cap.read_bytes(), reference)
 
     def test_receipt(self):
         done = [c for c, _, _ in guest_plan(self.nonce)]

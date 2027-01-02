@@ -1196,3 +1196,23 @@ služby a úklid zůstávají povinné. Stávající marker develop
 `[minix-virtio-gpu-fullhd]` vybere 1920×1080 bez dalšího plného buildu.
 Skutečná kvalifikace přepisu zatím čeká; produkční kód, oprávnění
 zařízení a AMD64 se nemění.
+
+GPU FullHD CI #6 (53276313308, zdroj 0278c2ac7f5a2119a9c7b45c8fc34fdc6edaf919)
+potvrdilo oba skutečné snímky 1920×1080 s přepisem od nenulového offsetu
+po přihlášení i dosavadní úklid.
+
+### VirtIO Sound střídavý obousměrný přenos PCM
+
+Moderní zvukový test nyní používá přesný kvalifikovaný obraz CI169.
+Dva dříve ověřené plné a dílčí přenosy PCM zůstávají. Při každém
+spuštění služby nově jediný otevřený deskriptor pro čtení i zápis
+musí postupně provést přehrání 3840 bajtů, tři čtení záznamu po 1280
+bajtech, tři zápisy přehrávání po 1280 bajtech a čtení záznamu 3840
+bajtů. Mezi operacemi se deskriptor nezavírá a služba nerestartuje.
+Po uzavření musí přesně 7680 bajtů záznamu odpovídat tiché referenci;
+dočasné soubory i služba se uklidí. Stávající marker develop
+`[minix-virtio-snd]` spouští samostatnou kvalifikaci bez plného buildu.
+Hostitelský model prověřuje obě postupné výměny přes soukromý socketpair;
+skutečný obousměrný QEMU test zatím čeká. Tichý backend neověřuje
+slyšitelný výstup, souběžné zpracování hardwarem ani počet DMA period.
+Produkční kód, oprávnění zařízení a AMD64 se nemění.

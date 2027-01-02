@@ -1449,3 +1449,24 @@ and cleanup remain mandatory. The existing develop marker
 `[minix-virtio-gpu-fullhd]` selects 1920x1080 without a new full build.
 Actual offset overwrite qualification remains pending; production code,
 device permissions and AMD64 are unchanged.
+
+GPU FullHD CI #6 (53276313308, source 0278c2ac7f5a2119a9c7b45c8fc34fdc6edaf919)
+passed both actual 1920x1080 offset-overwrite scanouts after login and
+the existing cleanup checks.
+
+### VirtIO Sound interleaved duplex PCM
+
+The modern sound lane now pins the exact qualified CI169 release image.
+The two previously proven full and partial PCM transfers remain. During
+each service start an additional single read/write audio open must
+complete a 3840-byte playback, three 1280-byte capture reads, three
+1280-byte playback writes and a 3840-byte capture read, in that order.
+No intervening audio close or service restart is permitted. Closing the
+descriptor must leave exactly 7680 captured bytes matching the silent
+reference; all temporary files and the service are then removed.
+The existing develop marker `[minix-virtio-snd]` selects this standalone
+test without a new full build. The host model uses a private socketpair
+for the two ordered round trips; actual duplex QEMU qualification is
+pending. The silent backend does not qualify audible output, simultaneous
+hardware processing or DMA period counts. No production code, device
+permissions or AMD64 behavior is changed.

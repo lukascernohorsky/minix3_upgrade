@@ -19,10 +19,10 @@ jobs:
     container: debian:13
     timeout-minutes: 30
     env:
-      BASE_RUN: '53143322791'
-      BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
-      BASE_ARTIFACT_ID: 18405028850
-      BASE_ARTIFACT_DIGEST: sha256:867d40d8b03912f308a96a663d6c3f8e77f0a86768ae576ba23e6125ea51cb9c
+      BASE_RUN: '53228367020'
+      BASE_SHA: 27a9454a4bc0cb8eaa997a782528b5be90433d5d
+      BASE_ARTIFACT_ID: 18440424035
+      BASE_ARTIFACT_DIGEST: sha256:b51aa68e0d7b9b4a222a6bb8b18735734dcdc34e91a7e45d9f12cf07cb279757
     steps:
       - name: Install ordinary QEMU prerequisites in isolated Debian job
         shell: bash
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: minix-images
-          run-id: 53143322791
+          run-id: ${{ env.BASE_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/minix-sound-image
       - name: Restore and verify unchanged raw boot fixture
@@ -62,7 +62,7 @@ jobs:
           test "$(wc -l < sound-sha256)" -eq 1
           gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
           sha256sum --strict -c sound-sha256
-      - name: Verify full and partial silent PCM on both starts
+      - name: Verify full, partial and interleaved duplex PCM on both starts
         shell: bash
         run: |
           set -euo pipefail
@@ -70,7 +70,7 @@ jobs:
           out="$RUNNER_TEMP/minix-sound-results"
           mkdir -p "$out"
           vars=$(mktemp "$RUNNER_TEMP/virtio-sound-vars.XXXXXX")
-          trap 'rm -f "$vars"' EXIT
+          trap 'rc=$?; rm -f "$vars"; (cd "$fixture" && sha256sum --strict -c sound-sha256) || rc=1; exit "$rc"' EXIT
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-snd "$fixture/minix_x86_uefi.img" \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
@@ -79,7 +79,7 @@ jobs:
           with open(sys.argv[1]) as f:
               result = json.load(f)
           if (result.get("login") is not True or
-              result.get("virtio_snd") != "two private VirtIO Sound full/partial PCM playback/capture cycles and clean restart"):
+              result.get("virtio_snd") != "two private VirtIO Sound full/partial and interleaved duplex PCM cycles and clean restart"):
               raise SystemExit("Missing completed guest sound qualification")
           PY
           (cd "$fixture" && sha256sum --strict -c sound-sha256)
