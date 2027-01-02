@@ -33,8 +33,8 @@ set count 0
 native_checks source.iso
 set allCommands $commands
 set fullCount $count
-assert {$fullCount > $baselineCount && [llength $receipts] == 8} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run gmake-source-id gmake-recipe-id gmake-workdir gmake-unpack gmake-confstr-probe gmake-configure-prefix gmake-configure-options gmake-configure-spawn gmake-configure gmake-configure-spawn-header gmake-configure-fallback gmake-native-bootstrap gmake-bootstrap-version gmake-stage gmake-stage-mode gmake-stage-version gmake-stage-consumer bootstrap-medium-unmount guest-alive} {
+assert {$fullCount > $baselineCount && [llength $receipts] == 10} "missing successful complete-plan receipts"
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run gmake-source-id gmake-recipe-id gmake-workdir gmake-unpack gmake-confstr-probe gmake-configure-prefix gmake-configure-options gmake-configure-spawn gmake-configure gmake-configure-spawn-header gmake-configure-fallback gmake-native-bootstrap gmake-bootstrap-version gmake-stage gmake-stage-mode gmake-stage-version gmake-stage-consumer perl-source-id perl-recipe-id perl-workdir perl-private-prefix perl-unpack perl-configure-prefix perl-configure-scripts perl-configure-profile perl-configure-install perl-configure-libraries perl-configure perl-configure-os perl-configure-private perl-native-miniperl perl-miniperl-consumer perl-native-build perl-install-private perl-stage perl-stage-mode perl-stage-version perl-stage-consumer bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -109,6 +109,18 @@ native_checks source.iso
 assert {![dict exists $commands gmake-stage] && ![dict exists $commands gmake-stage-consumer]} "GNU make consumer executed after failed bootstrap"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost GNU make cleanup/liveness"
 assert {[llength $receipts] == 7} "incorrect receipts after failed GNU make bootstrap"
+# An unsafe Configure destination cannot run even the bootstrap; a later
+# unsafe installation plan cannot run install or claim the full interpreter.
+foreach {failed absent expected} {perl-configure-private perl-native-miniperl 8 perl-install-private perl-stage 9} {
+    set commands [dict create]
+    set receipts {}
+    set count 0
+    set failName $failed
+    native_checks source.iso
+    assert {![dict exists $commands $absent] && ![dict exists $commands perl-stage-consumer]} "Perl attempted after rejected install plan"
+    assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost Perl cleanup/liveness"
+    assert {[llength $receipts] == $expected} "incorrect receipts after rejected Perl plan"
+}
 # Test the exact emitted shell lines with an inert configure fixture, preserving
 # positional arguments across checks and paths containing spaces. No actual
 # package commands, mounts, or device paths are executed in these tests.
@@ -185,6 +197,24 @@ try {
         }
         assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "GNU make feature-dependent options or receipt mismatch"
     }
+    # Perl's paths and native library list remain distinct arguments in
+    # the exact generated shell plan, including paths with spaces.
+    set perlprefix [file join $qa {perl prefix}]
+    set f [open [file join $qa Configure] w]
+    puts $f {printf '%s\n' "$@"}
+    close $f
+    set script {qa=$1; prefix="$qa/prefix"; perlprefix="$qa/perl prefix"; cd "$qa" || exit 1}
+    append script \n
+    set expected ""
+    foreach name {perl-configure-prefix perl-configure-scripts perl-configure-profile perl-configure-install perl-configure-libraries perl-configure} {
+        lassign [dict get $allCommands $name] marker line
+        append script [string trimright $line \r] \n
+        if {$name eq "perl-configure"} {
+            append expected "-des\n-Dprefix=$perlprefix\n-Dsiteprefix=$perlprefix\n-Dvendorprefix=$perlprefix\n-Dscriptdir=$perlprefix/bin\n-Dsitescript=$perlprefix/bin\n-Dvendorscript=$perlprefix/bin\n-Dcc=cc\n-Dmake=$qa/prefix/bin/gmake\n-Uuseithreads\n-Uuseshrplib\n-Uusemymalloc\n-Uinstallusrbinperl\n-Dman1dir=none\n-Dman3dir=none\n-Dlibswanted=m crypt c\n-Dglibpth=/usr/lib\n"
+        }
+        append expected ${marker}_PASS \n
+    }
+    assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "Perl configure arguments or receipt mismatch"
 } finally {
     file delete -force $tmp
 }

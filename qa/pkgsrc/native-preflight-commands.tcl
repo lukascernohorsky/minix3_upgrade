@@ -255,6 +255,59 @@ proc native_checks {media} {
         }
         set timeout 60
         if {$ready} {native_receipt "MINIX_GMAKE_CORE_STAGED_PREFIX_OK (not installed pkgsrc)"}
+        # OpenSSL requires a real Perl with core modules as well as GNU
+        # make. Give Perl a separate private prefix inside the larger fresh
+        # scratch directory; never install into base /usr/bin or /tmp's
+        # smaller shared staging prefix. Retain the distinct miniperl proof
+        # if the subsequent full interpreter cannot yet complete.
+        if {$ready} {set ready [check perl-source-id {grep -qx 'perl_version=5.44.0' "$qa/media/PERL.txt"}]}
+        if {$ready} {set ready [check perl-recipe-id {grep -qx 'perl_recipe=6400dd17b0a0e818eb3e0e6c11792b7dac19ef3d' "$qa/media/PERL.txt"}]}
+        if {$ready} {set ready [check perl-workdir {perlqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" perl) && test -d "$perlqa"}]}
+        if {$ready} {set ready [check perl-private-prefix {perlprefix="$perlqa/prefix" && mkdir "$perlprefix"}]}
+        if {$ready} {
+            set timeout 900
+            set ready [check perl-unpack {cd "$perlqa" && tar xf "$qa/media/perl.tar" && cd perl-5.44.0}]
+        }
+        if {$ready} {set ready [check perl-configure-prefix {set -- -des -Dprefix="$perlprefix" -Dsiteprefix="$perlprefix" -Dvendorprefix="$perlprefix"}]}
+        if {$ready} {set ready [check perl-configure-scripts {set -- "$@" -Dscriptdir="$perlprefix/bin" -Dsitescript="$perlprefix/bin" -Dvendorscript="$perlprefix/bin"}]}
+        if {$ready} {set ready [check perl-configure-profile {set -- "$@" -Dcc=cc -Dmake="$prefix/bin/gmake" -Uuseithreads -Uuseshrplib -Uusemymalloc}]}
+        if {$ready} {set ready [check perl-configure-install {set -- "$@" -Uinstallusrbinperl -Dman1dir=none -Dman3dir=none}]}
+        # Match the locked recipe's MINIX library search policy without
+        # overriding compiler capability detection or fabricating symbols.
+        if {$ready} {set ready [check perl-configure-libraries {set -- "$@" '-Dlibswanted=m crypt c' -Dglibpth=/usr/lib}]}
+        if {$ready} {
+            set timeout 1200
+            set ready [check perl-configure {PATH="$prefix/bin:$PATH" sh ./Configure "$@"}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check perl-configure-os {grep -qx "osname='minix'" config.sh}]}
+        if {$ready} {set ready [check perl-configure-private {sh "$qa/media/verify-perl-prefix.sh" ./config.sh "$perlprefix"}]}
+        if {$ready} {
+            set timeout 2400
+            set ready [check perl-native-miniperl {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" -j2 miniperl}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check perl-miniperl-consumer {./miniperl -Ilib -Idist/Exporter/lib "$qa/media/perl-miniperl-smoke.pl"}]}
+        if {$ready} {native_receipt "MINIX_PERL_MINIPERL_BOOTSTRAP_OK (not installed Perl)"}
+        if {$ready} {
+            set timeout 3600
+            set ready [check perl-native-build {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" -j2}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check perl-install-private {sh "$qa/media/verify-perl-prefix.sh" ./config.sh "$perlprefix"}]}
+        if {$ready} {
+            set timeout 1200
+            set ready [check perl-stage {PATH="$prefix/bin:$PATH" "$prefix/bin/gmake" install}]
+        }
+        set timeout 60
+        if {$ready} {set ready [check perl-stage-mode {test -x "$perlprefix/bin/perl" && test ! -g "$perlprefix/bin/perl" && test ! -u "$perlprefix/bin/perl"}]}
+        if {$ready} {set ready [check perl-stage-version {test "$("$perlprefix/bin/perl" -e 'print $^V')" = v5.44.0}]}
+        if {$ready} {
+            set timeout 300
+            set ready [check perl-stage-consumer {cd "$qa/consumer" && unset PERL5LIB PERLLIB PERL5OPT && "$perlprefix/bin/perl" "$qa/media/perl-core-smoke.pl" "$perlprefix"}]
+        }
+        set timeout 60
+        if {$ready} {native_receipt "MINIX_PERL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or OpenSSL)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.
         if {$mounted} {check bootstrap-medium-unmount {cd / && umount "$qa/media"}}

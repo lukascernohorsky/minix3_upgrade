@@ -339,3 +339,61 @@ argumentů configure se ověřil pro obě rozhodnutí i cestu s mezerami.
 Součet čtecího média zahrnuje novou zkoušku a upstream archiv se nemění.
 Plán 140 úplných příkazů zůstává omezený na nejvýše 210 bajtů včetně
 potvrzení. Nativní ověření náhradní větve, Perl a OpenSSL 3 zatím čekají.
+
+Cílená [CI #12](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53284849147),
+úloha `165015763727`, commit `abde876990386f1bd552f6725ca58f8e05772539`,
+potvrdila skutečné nativní jádro GNU make 4.4.1. Základní fork/exec prošel,
+nativní `confstr` při linkování chyběl, zvolila se tedy dokumentovaná
+náhradní větev upstream a ověřila se ve výsledné hlavičce. Prošel nativní
+bootstrap i dočasná instalace; skutečný GNU make ověřil paralelní a
+rekurzivní sestavení, pattern/order-only pravidla, inkrementální překlad C
+a přenos chyby (`MINIX_GMAKE_CORE_STAGED_PREFIX_OK`). Dřívější nativní
+bmake/pkgconf/Tcl/zlib/curl zkoušky se úspěšně zopakovaly. Celá kontrola
+instalovaných předpokladů správně stále neprošla; nejde o instalované
+pkgsrc ani TLS.
+
+Dalším skutečným stavebním předpokladem OpenSSL je Perl 5.44.0 z připnutého
+stromu receptu `lang/perl5` (`6400dd17b0a0e818eb3e0e6c11792b7dac19ef3d`).
+Hostitel stáhne přesný upstream CPAN archiv o 21 265 451 bajtech a ověří
+zamčený SHA-512, BLAKE2s a SHA-256 rozbaleného taru. Archiv se nemění,
+kontrolní součty mají i ochrana soukromého prefixu a dva testovací zdroje.
+Upstream INSTALL vyžaduje C89 s minimální podmnožinou C99, nikoli C17;
+obsahuje skutečný `hints/minix.sh` a odpovídá aktuálnímu jménu systému
+`Minix`. Předem nepoužíváme širokou sadu patchů receptu ani nesouvisející
+přepisy nastavení překladače. Nativní Configure zvolí podporovaný
+bezvláknový profil se statickou libperl; seznam knihoven pro MINIX
+`m crypt c` a cesta `/usr/lib` odpovídají připnutému receptu. Samostatný
+prefix Perlu vznikne uvnitř nového většího pracovního adresáře s minimálně
+768 MiB volna, nikoli na malém kořenovém oddílu ve stávajícím prefixu.
+Hostitelské zdroje/sestavení zabraly přibližně 238 MiB, instalace 66 MiB.
+Skutečně ověřený dočasný GNU make je v PATH při Configure, nativním
+bootstrapu, sestavení i instalaci.
+
+První skutečné hostitelské Configure odhalilo závažný výchozí stav:
+`installscript` zůstalo `/usr/local/scripts` přes soukromý `-Dprefix`.
+Sestavení bylo zastaveno před instalací, prefix zůstal prázdný. Opravený
+kandidát explicitně nastaví adresáře script/site/vendor do soukromého
+prefixu a musí před sestavením i bezprostředně před instalací projít
+kontrolou všech vygenerovaných instalačních cest, prázdného prefixu,
+neexistence systémového odkazu `/usr/bin/perl` a zvoleného profilu. Trvalá
+hostitelská regrese odmítá cesty mimo prefix, průchod přes `..`, systémový
+odkaz i opakované použití prefixu. Brání falešnému potvrzení soukromé
+instalace a přepsání základních nástrojů guestu.
+
+S opraveným plánem se přesný hostitelský Perl 5.44.0 skutečně sestavil:
+nejprve miniperl, potom celý upstream interpret a podporovaná výchozí
+rozšíření, a nainstaloval se v soukromém prefixu pomocí přesného GNU make
+4.4.1. Oddělená zkouška miniperl ověřila skutečnou verzi, výpočty a seznamy,
+hash, binární data a regulární výraz bez instalovaných modulů. Zkouška
+instalovaného interpretu ověřuje soukromé nastavení a cesty modulů,
+základní moduly potřebné pro OpenSSL (Config, Cwd, FindBin, File::Spec,
+File::Path, File::Glob, Getopt::Std, IPC::Cmd, POSIX, Fcntl, IO,
+List::Util), skutečná binární souborová I/O a lokální podproces. Vše na
+hostiteli prošlo. Přesný připnutý zdroj OpenSSL 3.6.5 se navíc na hostiteli
+úspěšně nakonfiguroval tímto instalovaným Perlem; vznikly `Makefile` a
+`configdata.pm`. OpenSSL se nepřekládal ani neinstaloval, TLS nebylo
+zkoušeno. Nativní zkoušky miniperl a instalovaného nástroje jsou samostatné
+a čekají; nejde o celou testovací sadu Perlu, registraci pkgsrc, OpenSSL,
+TLS, Tk ani C17. Hostitelská regrese zahrnuje 161 úplných sériových příkazů,
+nejvýše 210 bajtů včetně potvrzení, a nativní etapy i celá 120minutová CI
+mají omezené časy běhu.

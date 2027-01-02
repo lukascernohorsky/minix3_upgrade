@@ -12,7 +12,7 @@ concurrency:
 jobs:
   native-i386-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -36,6 +36,7 @@ jobs:
           tclsh qa/pkgsrc/test-native-preflight.tcl
           sh qa/pkgsrc/test-probe-pkgconf-readlink.sh
           sh qa/pkgsrc/test-probe-gmake-confstr.sh
+          sh qa/pkgsrc/test-verify-perl-prefix.sh
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6
         with:
@@ -48,6 +49,7 @@ jobs:
             devel/pkgconf
             devel/zlib
             devel/gmake
+            lang/perl5
             lang/tcl
             www/curl
             pkgtools/bootstrap-mk-files/files
@@ -63,6 +65,8 @@ jobs:
           sh qa/pkgsrc/prepare-curl-source.sh .ci-pkgsrc "$RUNNER_TEMP/curl-8.24.0.tar.xz" "$RUNNER_TEMP/minix-bmake-source"
           curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/make-4.4.1.tar.gz" https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
           sh qa/pkgsrc/prepare-gmake-source.sh .ci-pkgsrc "$RUNNER_TEMP/make-4.4.1.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
+          curl --fail --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/perl-5.44.0.tar.gz" https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz
+          sh qa/pkgsrc/prepare-perl-source.sh .ci-pkgsrc "$RUNNER_TEMP/perl-5.44.0.tar.gz" "$RUNNER_TEMP/minix-bmake-source"
           xorriso -as mkisofs -R -J -V BMAKEQA -o "$RUNNER_TEMP/minix-bmake.iso" "$RUNNER_TEMP/minix-bmake-source"
           sha256sum "$RUNNER_TEMP/minix-bmake.iso" > "$RUNNER_TEMP/minix-bmake-iso.sha256"
       - name: Boot installed MINIX offline and probe actual build prerequisites
@@ -78,6 +82,8 @@ jobs:
           grep -x 'MINIX_CURL_CORE_STAGED_PREFIX_OK (not TLS or installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_CURL_PKGCONF_STAGED_SDK_OK (not TLS or installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_GMAKE_CORE_STAGED_PREFIX_OK (not installed pkgsrc)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_PERL_MINIPERL_BOOTSTRAP_OK (not installed Perl)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_PERL_CORE_STAGED_PREFIX_OK (not installed pkgsrc or OpenSSL)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
       - name: Verify the source medium was not modified
         if: always()
@@ -103,6 +109,8 @@ jobs:
             ${{ runner.temp }}/minix-bmake-source/ZLIB-SHA256
             ${{ runner.temp }}/minix-bmake-source/GMAKE.txt
             ${{ runner.temp }}/minix-bmake-source/GMAKE-SHA256
+            ${{ runner.temp }}/minix-bmake-source/PERL.txt
+            ${{ runner.temp }}/minix-bmake-source/PERL-SHA256
             ${{ runner.temp }}/minix-bmake-iso.sha256
           if-no-files-found: warn
           retention-days: 7

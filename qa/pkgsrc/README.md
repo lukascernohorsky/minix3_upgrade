@@ -378,3 +378,61 @@ probe and the upstream archive remains unchanged. The 140-command
 complete serial plan remains bounded at 210 bytes including result
 markers. Native proof of the fallback, Perl and OpenSSL 3 still awaits
 qualification.
+
+Targeted [CI #12](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53284849147),
+job `165015763727`, source `abde876990386f1bd552f6725ca58f8e05772539`,
+confirmed the actual native GNU make 4.4.1 core. The fork/exec baseline
+passed, native `confstr` was unavailable at link, and the documented
+upstream fallback was selected and confirmed in its generated header.
+Native shell bootstrap and stage passed; the actual installed GNU make
+consumer verified parallel/recursive, pattern/order-only, incremental C
+rebuild and recipe failure propagation (`MINIX_GMAKE_CORE_STAGED_PREFIX_OK`).
+The earlier native bmake/pkgconf/Tcl/zlib/curl closure proofs repeated
+successfully. The overall installed-consumer gate still correctly failed;
+this remains a staged toolchain proof, not installed pkgsrc or TLS.
+
+The next actual OpenSSL build-tool prerequisite is Perl 5.44.0 from the
+locked `lang/perl5` recipe tree `6400dd17b0a0e818eb3e0e6c11792b7dac19ef3d`.
+The host fetches the exact upstream CPAN archive (21,265,451 bytes), checks
+the locked SHA-512/BLAKE2s and the expanded tar SHA-256. The archive is
+unmodified, and the private-prefix guard and two consumer sources are
+checksummed alongside it. Upstream INSTALL requires C89 plus a minimal
+C99 subset, not C17; it already includes `hints/minix.sh` and matches the
+actual guest's `Minix` system name. No broad recipe patch set or unrelated
+compiler overrides are applied speculatively. The native Configure selects
+its supported nonthreaded, static-libperl profile; its MINIX library list
+`m crypt c` and `/usr/lib` search path follow the locked recipe policy. The
+separate private Perl prefix is inside a fresh, large scratch directory
+with at least 768 MiB free, not in the small existing base-root staging
+prefix. The measured host source/build and install consumed approximately
+238 MiB and 66 MiB respectively. The actual verified staged GNU make is
+on PATH during Configure, native bootstrap, build and install.
+
+The first real host Configure revealed a particularly important default:
+`installscript` was `/usr/local/scripts` despite a private `-Dprefix`.
+That build was stopped before installation and its prefix stayed empty.
+The corrected candidate explicitly sets script/site/vendor destinations
+inside its private prefix and must pass a fail-closed check of *all*
+generated install paths, the empty private prefix, no `/usr/bin/perl`
+link, and the selected profile before building and again immediately
+before installing. A persistent host regression refuses out-of-prefix,
+traversal, system link and reused-prefix fixtures. This prevents a false
+private install claim or any overwrite of the guest's base tools.
+
+With the corrected plan, exact host Perl 5.44.0 actually built miniperl,
+then the full upstream core interpreter and default supported extensions,
+and installed them in the private prefix using the exact GNU make 4.4.1.
+The separate miniperl test checks real version, list/hash arithmetic,
+binary data and regex operations without installed modules. The installed
+interpreter test verifies its private configuration and module paths,
+core OpenSSL-related modules (including Config, Cwd, FindBin, File::Spec,
+File::Path, File::Glob, Getopt::Std, IPC::Cmd, POSIX, Fcntl, IO and
+List::Util), local binary file I/O and an actual child process. All passed
+on the host. The exact locked OpenSSL 3.6.5 source was additionally configured
+on the host with that installed Perl, successfully producing `Makefile`
+and `configdata.pm`; no OpenSSL compilation, installation or TLS test was
+performed. Native miniperl and installed build-tool receipts are independent
+and pending; no full Perl test suite, pkgsrc registration, OpenSSL, TLS,
+Tk or C17 is certified. The host serial regression covers 161 complete
+commands, still at most 210 bytes including result markers, and all actual
+native stages and the 120-minute job have bounded timeouts.
