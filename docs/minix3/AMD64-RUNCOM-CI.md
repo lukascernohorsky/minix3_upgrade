@@ -1887,3 +1887,41 @@ plan, and attaches the private SATA fixture to its existing installer
 BIOS run rather than adding another boot. The artifacts must still be
 integrated into an authorized service lifecycle before claiming guest
 storage I/O.
+
+### Separate storage-only root (stage 1 follow-up)
+
+Attempting to add the four storage binaries to the existing installer
+fixture produced a completely checked 9,326,592-byte MFS image, but
+native MEMORY admission correctly rejected 2,325 ELF/stack plus 64 heap
+pages against its existing 2,304-page limit. Do not increase that limit
+or remove existing installer test inputs. Instead,
+X86_STORAGE_LINK_STAGING=yes with the existing authenticated login
+configuration, X86_STORAGE_LINK=yes, a separate storage link export,
+and X86_ARCHIVE_GUEST_CHECK=no constructs a distinct storage-only root.
+No service is started automatically. The ordinary archive and installer
+profiles remain unchanged. Exact ELF/loadable bytes are checked after
+stripping, fixed SHA-256 file inventory and IPC profile must match, and
+the independent MFS checker expects all four files at their exact
+service paths. The actual host normal/UBSan layout regression preserves
+the archive and installer 24-block reserve and the ordinary storage
+root's 16-block reserve, including independent substitution checks.
+Native boot of the distinct storage-only root is a separate gate.
+
+The actual separate storage-only IPC56 root is 8,892,416 bytes. With
+all four checked service executables staged, MEMORY admission uses
+2,219 payload pages plus 64 heap pages (limit 2,304), and the complete
+twelve-image boot needs 5,067 of the existing 5,376 reserved pages.
+Its native BIOS QEMU trial with the disposable SATA controller/disk
+attached reached authenticated bootqa and finished successfully; the
+entire host scratch disk was unchanged. The ordinary service
+transaction still reported -86: this verifies storage root packaging,
+not activation of the staged executable services.
+
+The independently built IPC120 storage-only root also completed actual
+native BIOS login with the same private QEMU SATA attachment and
+unchanged host image (exit zero). Its MFS is 8,912,896 bytes, MEMORY
+uses 2,235 payload plus 64 heap pages (2,299 of 2,304), and the complete
+boot uses 5,193 of 5,376 reserved pages. The remaining five MEMORY
+pages are not sufficient for indiscriminately adding more programs.
+Both profile images preserve the original limits and do not claim
+service activation.

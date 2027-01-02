@@ -1864,3 +1864,39 @@ vytváří a ověřuje artefakt odděleně od seznamu bootovacích služeb a
 připojuje privátní SATA obraz k již existujícímu instalačnímu BIOS
 testu, místo přidání dalšího startu. Pro skutečné I/O v guestu je
 nutné dokončit autorizovaný životní cyklus služeb.
+
+### Samostatný úložný kořen (pokračování etapy 1)
+
+Pokus přidat čtyři úložné binární soubory do stávajícího instalačního
+testu vytvořil plně ověřený MFS obraz 9 326 592 bajtů, ale nativní
+kontrola MEMORY správně odmítla 2 325 ELF/stack a 64 heap stránek
+proti stávajícímu limitu 2 304 stránek. Tento limit nezvyšujeme
+a neodstraňujeme existující instalační testy. Místo toho
+X86_STORAGE_LINK_STAGING=yes se stávajícím ověřeným přihlášením,
+X86_STORAGE_LINK=yes, samostatným exportem a X86_ARCHIVE_GUEST_CHECK=no
+vytváří oddělený úložný kořen. Automaticky se nestartuje žádná
+služba. Běžné archivní a instalační profily zůstávají nezměněné.
+Po strip se ověřují skutečné ELF/loadable bajty, přesný seznam
+SHA-256 a profil IPC; nezávislá kontrola MFS vyžaduje všechny čtyři
+soubory v přesných cestách služeb. Skutečné hostitelské normální/UBSan
+testy MFS zachovávají rezervu 24 bloků archivního i instalačního
+profilu a obvyklých 16 bloků úložného kořene, včetně kontroly záměn.
+Nativní boot odděleného kořene je samostatný krok ověření.
+
+Skutečný samostatný úložný kořen IPC56 má 8 892 416 bajtů. Se všemi
+čtyřmi ověřenými službami používá MEMORY 2 219 payload stránek a
+64 heap stránek (limit 2 304); celý start dvanácti obrazů potřebuje
+5 067 ze stávající rezervy 5 376. Nativní BIOS zkouška v QEMU s
+privátním SATA řadičem a diskem dosáhla ověřeného přihlášení bootqa
+a skončila úspěšně; celý hostitelský dočasný disk zůstal nezměněný.
+Běžná servisní transakce stále hlásila -86. Jde o ověření sestavení
+úložného kořene, nikoli aktivaci jeho spustitelných služeb.
+
+Samostatně sestavený úložný kořen IPC120 rovněž dokončil skutečný
+BIOS boot a přihlášení s týmž privátním SATA zařízením QEMU a
+nezměněným hostitelským obrazem (návratový kód nula). MFS má
+8 912 896 bajtů, MEMORY používá 2 235 payload a 64 heap stránek
+(2 299 z 2 304) a celý boot využívá 5 193 z rezervy 5 376.
+Zbývajících pět stránek MEMORY nestačí k libovolnému přidávání
+programů. Oba profily zachovávají původní limity a neprohlašují
+aktivaci služeb.

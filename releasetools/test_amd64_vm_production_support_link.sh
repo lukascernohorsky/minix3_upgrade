@@ -1101,7 +1101,8 @@ C
                 cp "$work/storage-$name.elf" "$work/storage-export/$name.elf"
             done
             cp "$work/acpi-link/acpi.elf" "$work/storage-export/acpi.elf"
-            (cd "$work/storage-export" && sha256sum acpi.elf ahci.elf devman.elf pci.elf > SHA256SUMS)
+            printf 'ELF64 IPC%s\n' "$MINIX_IPC_PAYLOAD" > "$work/storage-export/profile"
+            (cd "$work/storage-export" && sha256sum acpi.elf ahci.elf devman.elf pci.elf profile > SHA256SUMS)
             # Use a new directory and verified inventory. This artifact
             # contains native executables only, no configuration or privileges.
             mkdir "$export_dir"
@@ -1467,7 +1468,19 @@ C
                 test "$X86_VM_INSTALL_EXPORT_DIR" != "$X86_VM_BOOT_EXPORT_DIR"
                 cp "$work/memory.elf" "$work/shell-memory.elf"
             fi
-            build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+            case "${X86_STORAGE_LINK_STAGING:-no}" in
+                no) build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE";;
+                yes) test "${X86_STORAGE_LINK:-no}" = yes
+                     test -n "${X86_STORAGE_LINK_EXPORT_DIR:-}"
+                     test "${X86_ARCHIVE_GUEST_CHECK:-no}" = no
+                     test -z "${X86_VM_INSTALL_EXPORT_DIR:-}"
+                     (
+                         export X86_ARCHIVE_GUEST_CHECK=storage
+                         export X86_QUALIFICATION_STORAGE_DIR="$X86_STORAGE_LINK_EXPORT_DIR"
+                         build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+                     );;
+                *) exit 2;;
+            esac
             after=$(page_count "$work/memory-preflight.out")
             login_total=$((full_total-before+after))
             test "$login_total" -le "$reserve" || {

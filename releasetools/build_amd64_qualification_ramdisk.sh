@@ -36,13 +36,34 @@ if [ "$#" -ge 4 ]; then userland=$(cd "$4" && pwd -P); fi
 archive_tools=
 fixture_mode=${X86_ARCHIVE_GUEST_CHECK:-no}
 case "$fixture_mode" in
-    no) ;;
+    no|storage) ;;
     yes|installer) if [ -n "$hashfile" ]; then
              test -n "$startup_rc" && test -n "$userland" || exit 2
              archive_tools=$(cd "${X86_QUALIFICATION_INSTALL_TOOLS:?}" && pwd -P)
          fi;;
     *) exit 2;;
 esac
+# Storage executables may be staged only in their distinct authenticated
+# qualification root. Preserve ordinary/archive/installer roots and
+# the existing memory-service limit; do not activate any service.
+storage_dir=
+storage_names=
+if [ -n "${X86_QUALIFICATION_STORAGE_DIR:-}" ]; then
+    test "$fixture_mode" = storage && test -z "$archive_tools" &&
+        test -n "$hashfile" && test -n "$startup_rc" || exit 2
+    test -d "$X86_QUALIFICATION_STORAGE_DIR" &&
+        test ! -L "$X86_QUALIFICATION_STORAGE_DIR" || exit 2
+    storage_dir=$(cd "$X86_QUALIFICATION_STORAGE_DIR" && pwd -P)
+    storage_names="acpi ahci devman pci"
+    for file in acpi.elf ahci.elf devman.elf pci.elf profile SHA256SUMS; do
+        test -f "$storage_dir/$file" && test ! -L "$storage_dir/$file" || exit 2
+    done
+    printf "ELF64 IPC%s\n" "${X86_IPC_PAYLOAD:?}" | cmp - "$storage_dir/profile"
+    # Compare a fixed list rather than following arbitrary manifest paths.
+    (cd "$storage_dir" && sha256sum acpi.elf ahci.elf devman.elf pci.elf profile | cmp - SHA256SUMS)
+elif [ "$fixture_mode" = storage ]; then
+    exit 2
+fi
 for name in imgrd.mfs imgrd.o; do
     if [ -e "$out/$name" ] || [ -L "$out/$name" ]; then exit 1; fi
 done
@@ -165,6 +186,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             if [ "$name" = vm ]; then src=vm-boot; fi
             "${OBJCOPY:-objcopy}" -S "$mfs_dir/$src.elf" "$name.elf"
         done
+        for name in $storage_names; do
+            "${OBJCOPY:-objcopy}" -S "$storage_dir/$name.elf" "$name.elf"
+            "$work/check-stripped" "$storage_dir/$name.elf" "$name.elf"
+        done
         cp "$root/etc/system.conf" .
         cp "$root/etc/devmand/"usb_hub.cfg "$root/etc/devmand/"usb_storage.cfg .
         cp "$root/etc/devmand/scripts/block" "$root/etc/devmand/scripts/singlechar" .
@@ -208,7 +233,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             test "$(wc -c < install-reference.mfs | tr -d ' ')" = 32768
             rm install-payload install-proto install-repeat.mfs
         fi
-        for program in $apps mfs $services $archive_apps; do
+        for program in $apps mfs $services $storage_names $archive_apps; do
             "${READELF:-readelf}" -hW "$program.elf" > header
             grep -Eq 'Class:[[:space:]]+ELF64' header
             grep -Eq 'Type:[[:space:]]+EXEC' header
@@ -250,6 +275,9 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 # retain exactly 24 free blocks (8 extra), no device I/O.
                 blocks=$((blocks+1+8)) # /archiveqa directory + reserve
             fi
+            # Extra storage inputs are last, after the fixed ordinary
+            # arguments, so every existing independent checker index stays.
+            for name in $storage_names; do extras="$extras $name.elf"; done
             set -- "$@" $extras
             blocks=$((blocks+5))
             if [ -n "$startup_usr" ]; then inodes=128; blocks=$((blocks+1)); fi
@@ -387,7 +415,7 @@ PROTO
         if [ -n "$startup_rc" ]; then
             # VFS mounts the existing DEV_IMGRD (major 1, minor 6)
             # as root in this qualification image. No SATA target is assumed.
-            awk -v services="$services" '
+            awk -v services="$services $storage_names" '
                  /^  mfs ---755 / {
                      print
                      n=split(services,names," ")
@@ -441,7 +469,7 @@ PROTO
     grep -Eq 'Inode[[:space:]]+2: service$' layout.txt
     grep -Eq 'Inode[[:space:]]+3: mfs$' layout.txt
     marker_inode=4
-    for name in $services; do marker_inode=$((marker_inode+1)); done
+    for name in $services $storage_names; do marker_inode=$((marker_inode+1)); done
     grep -Eq "Inode[[:space:]]+$marker_inode: marker$" layout.txt
     "$work/check-mfs" "$@"
     if [ -n "$archive_tools" ]; then
@@ -459,7 +487,7 @@ PROTO
         cp init.elf sh.elf
         if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
         mv saved-sh sh.elf
-        for app in $startup_programs $services $archive_apps; do
+        for app in $startup_programs $services $storage_names $archive_apps; do
             mv "$app.elf" saved-app
             cp sh.elf "$app.elf"
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
@@ -509,7 +537,7 @@ PROTO
     fi
     # Each added service precedes /dev/console in the inode table.
     console_offset=16704
-    for name in $services; do console_offset=$((console_offset+64)); done
+    for name in $services $storage_names; do console_offset=$((console_offset+64)); done
     printf "\000" | dd of=imgrd.mfs bs=1 seek="$console_offset" conv=notrunc 2>/dev/null
     if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
     mv repeat.mfs imgrd.mfs
