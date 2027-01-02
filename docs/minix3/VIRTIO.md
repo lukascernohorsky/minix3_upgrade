@@ -1397,3 +1397,16 @@ on both mounts. All existing read-only, metadata, unmount, export and
 image checks remain. All six host tests passed, including a real
 seekable anonymous file and independent shell references; the new QEMU
 qualification remains pending.
+
+VirtIO-FS CI #9 (53226692403) confirmed two mounts, nonzero offset
+reads, short EOF and exact enumeration of 128 files, with unchanged
+private export and image. The new 9P qualification adds the corresponding
+ordinary operations for both transports and distinct same-name items in
+nested directories. All five host tests passed; the actual 9P guest
+qualification remains pending the full i386 run.
+
+For one complete, cache-free qualification on the existing develop
+branch, an explicit commit message combines `[minix-extended]`,
+`[minix-clean]`, `[minix-virtio-devices]`, `[minix-network]`,
+`[minix-virtio-input-fresh]` and `[minix-virtio-fs-fresh]`. The clean
+marker applies only on develop. Routine commits still avoid a full run.

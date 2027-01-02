@@ -109,7 +109,7 @@ awk '
   active { sub(/^          /, ""); print }
 ' "$flow" > "$tmp/verify-devices.py"
 test -s "$tmp/verify-devices.py"
-printf '%s\n' '{"login":true,"virtio_rng":"two starts, device completion and zero-credit pool ingress, read and stop","virtio_scsi":"guest write/read/close and exact host scratch image persistence","virtio_9p":"two guest mount/read/metadata/unmount cycles, multi-block cmp, write/link denied"}' > "$tmp/devices.json"
+printf '%s\n' '{"login":true,"virtio_rng":"two starts, device completion and zero-credit pool ingress, read and stop","virtio_scsi":"guest write/read/close and exact host scratch image persistence","virtio_9p":"two guest 9P mount/offset/EOF/nested/directory cycles, multi-block cmp, write/link denied"}' > "$tmp/devices.json"
 python3 "$tmp/verify-devices.py" "$tmp/devices.json"
 for remove in login virtio_rng virtio_scsi virtio_9p; do
     python3 - "$tmp/devices.json" "$remove" > "$tmp/bad.json" <<'PY'
@@ -198,3 +198,8 @@ grep -Fq '"transport":"legacy","scope":"devices"' "$tmp/plan"
 grep -Fq '"transport":"modern","scope":"devices"' "$tmp/plan"
 grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]')" "$flow"
 echo 'PASS: fresh-image 9P multi-block lane selection in both transports'
+
+# Explicit clean qualification on the existing develop ref permits a
+# single full push candidate without carrying forward a toolchain cache.
+grep -F "CLEAN_BUILD:" "$flow" | grep -Fq "github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[minix-clean]')"
+grep -Fq "env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true'" "$flow"

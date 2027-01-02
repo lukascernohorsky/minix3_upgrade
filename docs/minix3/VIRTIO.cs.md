@@ -1145,3 +1145,16 @@ a přesný výpis 128 souborů. Dosavadní kontroly pouze pro čtení, metadat,
 odpojení, exportu a obrazu zůstávají. Všech šest hostitelských testů
 prošlo, včetně skutečného seekovatelného anonymního souboru a
 referenčního výstupu shellu; nové QEMU ověření zatím čeká.
+
+VirtIO-FS CI #9 (53226692403) skutečně potvrdilo dvě připojení,
+nenulový offset, krátký konec souboru a přesné vyjmenování 128 souborů
+při nezměněném privátním exportu a obrazu. Nová 9P kvalifikace přidává
+stejné běžné operace pro oba transporty a dvě rozdílné položky ve
+vnořených adresářích. Všech pět hostitelských testů prošlo; skutečná
+9P kvalifikace čeká na plný i386 běh.
+
+Jedinou úplnou kvalifikaci bez cache na stávajícím develop spouští
+explicitní kombinace `[minix-extended]`, `[minix-clean]`,
+`[minix-virtio-devices]`, `[minix-network]`, `[minix-virtio-input-fresh]`
+a `[minix-virtio-fs-fresh]` v commit zprávě. Čistý marker platí pouze
+na develop; běžné commity stále nespouštějí plný build.
